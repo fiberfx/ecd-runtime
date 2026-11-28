@@ -7,9 +7,9 @@
 // The constants have the values of the constants they name, and each sentinel holds the error of its package, so
 // errors.Is matches an error of either name. Each function calls the function of the same name.
 //
-// Open builds a Host: the engine, Jacquard unless Options names another, the owner store brought to the engine's seq,
-// and the Runtime that commits into the store. Close closes the engine and the store. Migrate brings a store of user
-// version 1 to the user version 2 that Open accepts.
+// Open builds a Host: the engine, Jacquard unless Options names another, with every All kind of the catalog hydrated
+// from the owner store and the engine at the store's seq, and the Runtime that commits into the store. Close closes the
+// engine and the store. Migrate brings a store of user version 1 to the user version 2 that Open accepts.
 //
 // The package imports the standard library, package eid and the packages ecd, rt, engine/jacquard and sqlite of
 // Entity Component Runtime. No package of Entity Component Runtime imports ecr. The reference engine of tests is in
@@ -197,10 +197,15 @@ type Host struct {
 	*Runtime
 	Store  *Store
 	Engine Engine
+	// Cold holds each All kind that Open left Cold, with the refusal of its hydration, which matches ErrBudget: its
+	// rows exceed its Budget. The engine answers ErrCold for such a kind, and the host reads it from the store. Cold is
+	// nil when every All kind is Warm.
+	Cold map[Kind]error
 }
 
-// Open builds the engine, opens the owner store at o.Path, brings the engine to the seq of the store and returns the
-// Host whose Runtime commits into the store. It takes these steps in this order:
+// Open builds the engine, opens the owner store at o.Path, hydrates every All kind of the catalog into the engine,
+// brings the engine to the seq of the store and returns the Host whose Runtime commits into the store. It takes these
+// steps in this order:
 //
 //  1. Refuse an empty Path, a nil Catalog, a nil Minter and a DeedKind that is not a kind, with an error that matches
 //     ErrConfig.
@@ -210,14 +215,24 @@ type Host struct {
 //     error that matches ErrExist.
 //  4. Open the store (sqlite.Open), which never makes a file and refuses a file that is not an owner store of user
 //     version 2 with an error that matches ErrSchema; Migrate brings a store of user version 1 to 2 before Open.
-//  5. Bring the engine to the seq of the store with Store.Hydrate, given the catalog without its All kinds: until an
-//     engine is admitted to serve All kinds, a host reads their entities with Store.Rows, and the engine takes the
-//     seq through Start with its All kinds Cold.
+//  5. Hydrate each All kind of the catalog, in catalog order, with Store.Hydrate given a catalog of that kind alone,
+//     so that each kind is read whole from one read transaction of the store at the store's seq; then call
+//     Store.Hydrate with the catalog without its All kinds, which brings the engine to the seq through Start when no
+//     kind was hydrated. Every All kind is then Warm, and its reads and declared queries answer from the engine. An
+//     All kind whose rows exceed its Budget is refused with an error that matches ErrBudget and stays Cold: Open
+//     records the refusal in Host.Cold and goes on, and the host reads that kind from the store. Any other error of a
+//     hydration fails Open, among them an error that matches ErrStale when the engine's Hydrate panicked and the
+//     engine became Stale. The engine of an Engine func is hydrated as Jacquard is, so it serves the All kinds as the
+//     seam states.
 //  6. Build the Runtime over the catalog, the engine, the Minter, the store as its Committer and the DeedKind.
 //
 // A refusal in step 1 or 2 makes no file. An error of a step closes what the earlier steps opened, the engine first,
 // and is returned wrapped with "ecr: open: "; it matches what its cause matches. A store file that step 3 made stays
-// at o.Path when a later step fails.
+// at o.Path when a later step fails. After a failed Open, a new Open builds a new engine and hydrates it again.
+//
+// An entity of an All kind that is alive in the store with no component value is not hydrated, since a hydrated row
+// names a component (decision 21): after Open the engine does not hold it, and a later op on it, which the store
+// commits, makes the engine Stale.
 func Open(o Options) (*Host, error) {
 	if o.Path == "" {
 		return nil, fmt.Errorf("ecr: open: options have no Path: %w", ErrConfig)
@@ -251,14 +266,43 @@ func Open(o Options) (*Host, error) {
 	if err != nil {
 		return nil, fail(err, e, nil)
 	}
-	if _, err := s.Hydrate(e, withoutAll(o.Catalog)); err != nil {
+	cold, err := hydrate(s, e, o.Catalog)
+	if err != nil {
 		return nil, fail(err, e, s)
 	}
 	r, err := rt.New(rt.Config{Catalog: o.Catalog, Engine: e, Minter: o.Minter, Committer: s, DeedKind: o.DeedKind})
 	if err != nil {
 		return nil, fail(err, e, s)
 	}
-	return &Host{Runtime: r, Store: s, Engine: e}, nil
+	return &Host{Runtime: r, Store: s, Engine: e, Cold: cold}, nil
+}
+
+// hydrate is step 5 of Open: it hydrates each All kind of cat into e from one read transaction of s, then brings e to
+// the seq of s. It returns the refusal of each All kind whose rows exceed its Budget, by kind, or nil when there is
+// none; any other error stops it and is returned.
+func hydrate(s *Store, e Engine, cat *Catalog) (map[Kind]error, error) {
+	var cold map[Kind]error
+	for _, k := range cat.Kinds {
+		if k.Residency != All {
+			continue
+		}
+		one := *cat
+		one.Kinds = []KindDef{k}
+		_, err := s.Hydrate(e, &one)
+		switch {
+		case errors.Is(err, ErrBudget):
+			if cold == nil {
+				cold = map[Kind]error{}
+			}
+			cold[k.Kind] = err
+		case err != nil:
+			return nil, err
+		}
+	}
+	if _, err := s.Hydrate(e, withoutAll(cat)); err != nil {
+		return nil, err
+	}
+	return cold, nil
 }
 
 // fail closes the engine e, then the store s when it is not nil, and returns err wrapped with "ecr: open: ", joined
@@ -268,7 +312,8 @@ func fail(err error, e Engine, s *Store) error {
 	return fmt.Errorf("ecr: open: %w", errors.Join(err, h.Close()))
 }
 
-// withoutAll returns a copy of cat that holds only the kinds of cat whose residency is not All, for Store.Hydrate.
+// withoutAll returns a copy of cat that holds only the kinds of cat whose residency is not All, for the Store.Hydrate
+// that brings the engine to the seq of the store.
 func withoutAll(cat *Catalog) *Catalog {
 	c := *cat
 	c.Kinds = nil

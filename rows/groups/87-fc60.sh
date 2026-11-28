@@ -14,8 +14,8 @@
 #            Migrate among them (TestAliases); Open creates, opens and refuses as its steps state, an empty Path and an
 #            Engine func that returns no engine included (TestOpen); Close closes the engine, then the store
 #            (TestClose); NewModel returns the model, to which a deed applies (TestNewModel in ecrtest)
-#   FC-01p   plant: Open hydrates the engine with the whole catalog, so the All kind is Warm after a reopen
-#            (ecr.go; TestOpen, case create)
+#   FC-01p   plant: Open hydrates no All kind, so the All kind is Cold after a reopen (ecr.go; TestOpen, case
+#            create)
 #   FC-01q   plant: Close leaves the store open (ecr.go; TestClose, case both)
 #   FC-01r   plant: the alias QID names ecd.CID (ecr.go; TestAliases, case types)
 #   FC-01s   plant: ErrRef is a new error with the text of rt.ErrRef (ecr.go; TestAliases, case sentinels)
@@ -167,7 +167,7 @@ fc60_leafplant() {
 
 go_row FC-01 fc60 "go test ./... rc=0 in go/ecr" /w/go/ecr test ./...
 fc60_plant FC-01p "TestOpen/create fails on the plant" . TestOpen create ecr.go \
-  's/s\.Hydrate(e, withoutAll(o\.Catalog))/s.Hydrate(e, o.Catalog)/'
+  's/^\(\t*\)one\.Kinds = \[\]KindDef{k}$/\1one.Kinds = nil/'
 fc60_plant FC-01q "TestClose/both fails on the plant" . TestClose both ecr.go \
   's/^\(\t*\)se = h\.Store\.Close()$/\1se = nil/'
 fc60_plant FC-01r "TestAliases/types fails on the plant" . TestAliases types ecr.go \

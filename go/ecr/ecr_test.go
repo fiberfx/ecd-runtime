@@ -1,6 +1,7 @@
 package ecr_test
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -346,7 +347,8 @@ func TestAliases(t *testing.T) {
 }
 
 // TestOpen holds the steps of Open: a Host made with Create commits a deed with its trace id and span id, which a Host
-// opened later reads back through the store with its engine at the seq of the store and the All kind Cold; Open of an
+// opened later reads back through the store with its engine at the seq of the store and the All kind Warm, hydrated
+// with the value of the deed's spawn; Open of an
 // absent path without Create fails, makes no file and closes the engine it built; Open with Create of an existing
 // store fails with ErrExist and closes the engine; an Engine func of the Options builds the engine, and one that
 // returns no engine and no error is refused with ErrConfig before a file is made; and Options without a Path, a
@@ -394,9 +396,16 @@ func TestOpen(t *testing.T) {
 			t.Fatalf("Open of the store without Create: %v", err)
 		}
 		defer h.Close()
-		if at, st := h.Engine.At(), h.Engine.State(kindAll); at != 1 || st != ecr.Cold {
-			t.Errorf("the engine after Open: At %d, State(aaa) %v; want At 1 and the All kind Cold (%v)", at, st,
-				ecr.Cold)
+		if at, st := h.Engine.At(), h.Engine.State(kindAll); at != 1 || st != ecr.Warm || h.Cold != nil {
+			t.Errorf("the engine after Open: At %d, State(aaa) %v, Cold %v; want At 1 and the All kind Warm (%v)", at,
+				st, h.Cold, ecr.Warm)
+		}
+		id, err := res.Spawned(e)
+		if err != nil {
+			t.Fatalf("Spawned: %v", err)
+		}
+		if v, err := h.Engine.Get(id, cidOne, nil); err != nil || !bytes.Equal(v, []byte{1, 2, 3, 4, 5, 6, 7, 8}) {
+			t.Errorf("Get of the spawned entity after Open: %v, %v; want its value from the engine", v, err)
 		}
 		var got []ecr.Deed
 		err = h.Store.Log(0, func(seq uint64, d ecr.Deed) error {
@@ -501,6 +510,9 @@ func TestOpen(t *testing.T) {
 
 	t.Run("nilengine", func(t *testing.T) {
 		o := options(t)
+		// The catalog holds no All kind, so that an Open without the refusal makes the file and reaches rt.New, which
+		// refuses the nil engine, instead of hydrating a kind into the nil engine.
+		o.Catalog = &ecr.Catalog{Components: catalog().Components, Kinds: catalog().Kinds[1:]}
 		o.Engine = func(*ecr.Catalog) (ecr.Engine, error) { return nil, nil }
 		h, err := ecr.Open(o)
 		if err == nil {

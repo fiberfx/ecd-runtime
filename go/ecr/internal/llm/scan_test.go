@@ -1,7 +1,6 @@
 package llm
 
 import (
-	"errors"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -9,9 +8,9 @@ import (
 	"github.com/fiberfx/ecd-runtime/go/ecr"
 )
 
-// TestScanHost holds, on a host that ecr.Open opened over a new owner store, that the All kind cnv is Cold to the
-// engine, so Turn.Iter answers ecr.ErrCold, while Turn.Scan of the store yields every cnv that holds a Turn, in eid
-// order, with the value that was flushed, and no arc.
+// TestScanHost holds, on a host that ecr.Open opened over a new owner store, that Turn.Scan of the store yields every
+// cnv that holds a Turn, in eid order, with the value that was flushed, and no arc, while Turn.Iter answers from the
+// engine, which serves the All kinds cnv and arc: every cnv and arc that holds a Turn, with its flushed value.
 func TestScanHost(t *testing.T) {
 	h, err := ecr.Open(ecr.Options{
 		Path:     filepath.Join(t.TempDir(), "llm.db"),
@@ -38,18 +37,35 @@ func TestScanHost(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Flush: %v", err)
 	}
-	if _, err := Turn.Iter(h.Engine); !errors.Is(err, ecr.ErrCold) {
-		t.Errorf("Turn.Iter on the host's engine: %v, want ecr.ErrCold", err)
+	seq, err := Turn.Iter(h.Engine)
+	if err != nil {
+		t.Fatalf("Turn.Iter on the host's engine: %v, want the engine's answer", err)
 	}
-	var want []ecr.ID
-	for _, i := range []int{0, 2} {
+	var iterated []ecr.ID
+	for id, v := range seq {
+		iterated = append(iterated, id)
+		if v.Seq < 10 || v.Seq > 12 || (ecr.KindOf(id) == KindArc) != (v.Seq == 11) {
+			t.Errorf("Turn.Iter yields %v of kind %v with Seq %d, want 10 or 12 for a cnv and 11 for the arc", id,
+				ecr.KindOf(id).Kind, v.Seq)
+		}
+	}
+	var want, all []ecr.ID
+	for i := range refs {
 		id, err := res.Spawned(refs[i])
 		if err != nil {
 			t.Fatalf("Spawned: %v", err)
 		}
-		want = append(want, id)
+		all = append(all, id)
+		if i != 1 {
+			want = append(want, id)
+		}
 	}
 	slices.SortFunc(want, ecr.ID.Compare)
+	slices.SortFunc(all, ecr.ID.Compare)
+	slices.SortFunc(iterated, ecr.ID.Compare)
+	if !slices.Equal(iterated, all) {
+		t.Errorf("Turn.Iter on the host's engine yields %v, want %v", iterated, all)
+	}
 	var got []ecr.ID
 	if err := Turn.Scan(h.Store, KindCnv, ecr.ID{}, func(id ecr.ID, v TurnValue) error {
 		got = append(got, id)

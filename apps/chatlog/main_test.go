@@ -178,21 +178,35 @@ func TestRefusals(t *testing.T) {
 	})
 }
 
-// TestIter holds what decision 27 leaves a host: in the host, the kind msg is Cold, so Iter answers ErrCold and the
-// journal scans the store; replayed into the model of ecrtest, whose msg is Warm, Iter answers the journal's lines
-// (row AP-03).
+// TestIter holds that Iter answers the journal's lines, which journal scans from the store: in the host, whose engine
+// serves the All kind msg once ecr.Open has hydrated it, and on the model of ecrtest, whose msg is Warm, with the
+// store's deeds replayed into it (row AP-03).
 func TestIter(t *testing.T) {
 	c := newTool(t)
 	world(c)
 	_, journal, _ := c.run("journal")
+	want := strings.Split(strings.TrimSuffix(journal, "\n"), "\n")
+	iterLines := func(where string, e ecr.Engine) {
+		t.Helper()
+		lines, err := chat.Line.Iter(e)
+		if err != nil {
+			t.Fatalf("Iter %s: %v", where, err)
+		}
+		var got []string
+		for id, v := range lines {
+			got = append(got, journalLine(id, v))
+		}
+		slices.Sort(got) // the order of an engine's answer is open (decision 14); the journal is in eid order
+		if len(want) != 2 || !slices.Equal(got, want) {
+			t.Fatalf("Iter %s: %q, journal %q", where, got, want)
+		}
+	}
 
 	h, err := start(c.path, sys, c.m)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := chat.Line.Iter(h.Engine); !errors.Is(err, ecr.ErrCold) {
-		t.Fatalf("Iter in the host: %v, want ErrCold", err)
-	}
+	iterLines("in the host", h.Engine)
 	var seqs []uint64
 	var deeds [][]ecr.Deed
 	err = h.Store.Log(0, func(seq uint64, d ecr.Deed) error {
@@ -219,18 +233,7 @@ func TestIter(t *testing.T) {
 			t.Fatalf("Apply %d: %v", seq, err)
 		}
 	}
-	lines, err := chat.Line.Iter(e)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	for id, v := range lines {
-		got = append(got, journalLine(id, v))
-	}
-	slices.Sort(got) // the order of an engine's answer is open (decision 14); the journal is in eid order
-	if want := strings.Split(strings.TrimSuffix(journal, "\n"), "\n"); len(want) != 2 || !slices.Equal(got, want) {
-		t.Fatalf("Iter on the model: %q, journal %q", got, want)
-	}
+	iterLines("on the model", e)
 }
 
 // noRows is an empty RowSource, to make an All kind Warm.

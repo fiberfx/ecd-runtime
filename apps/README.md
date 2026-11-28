@@ -37,19 +37,20 @@ $C replay                          # each room's total recounted from the commit
 | A read through on `ErrMiss` | `room`: a room not resident is read with `Store.Rows` and made resident with `Engine.Hydrate` |
 | The typed store scan (`Line.Scan`) | `journal` |
 | `Store.Log` | `replay` |
-| Declared queries and `Iter` | `TestIter`, on the model of `ecrtest` |
+| Declared queries and `Iter` | `TestIter`, in the host and on the model of `ecrtest` |
 
-## What decision 27 still withholds
+## The All kind msg in the host
 
-Until an engine is admitted to serve All kinds (rule E9 of the contract), `ecr.Open` keeps every All kind Cold: the
-host's engine holds none of its entities. chatlog's kind `msg` is an All kind, so in the host:
+`ecr.Open` hydrates every All kind of the catalog from the store, so the host's engine holds every message. chatlog's
+kind `msg` is an All kind, so in the host:
 
-- `Line.Iter(h.Engine)` answers `ecr.ErrCold`. `journal` lists the messages with the typed store scan `Line.Scan`,
-  which reads the store, not the engine. `Iter` runs only in a test, on `ecrtest.NewModel` with the kind made Warm
-  and the store's deeds applied (`TestIter`).
-- `GetMsg` and `Pinned.Has` answer `ecr.ErrCold`, so `show` of a message reads the store with `Store.Rows` and
-  decodes each row with the generated `Decode`. A Touched kind has a read through (`room`); an All kind has none,
-  because `Engine.Hydrate` of an All kind takes every row of the kind at once.
-- A write to a message, such as `pin`, commits to the store and changes nothing in the engine.
+- `Line.Iter(h.Engine)` answers every message from the engine; `TestIter` compares its lines with those of `journal`.
+  `journal` lists the messages with the typed store scan `Line.Scan`, which reads the store, not the engine.
+- `GetMsg` and `Pinned.Has` answer from the engine, so `show` of a message reads no store. If `msg` is Cold, because
+  its rows exceed its `Budget` when `Open` hydrates it (the kind is then in `h.Cold`), they answer `ecr.ErrCold`, and
+  `show` reads the message from the store with `Store.Rows` and decodes each row with the generated `Decode`. A
+  Touched kind has a read through (`room`); an All kind has none, because `Engine.Hydrate` of an All kind takes every
+  row of the kind at once.
+- A write to a message, such as `pin`, commits to the store and then reaches the engine through the flush.
 
 The scan's callback runs inside the store's read transaction, so `journal` calls nothing of the store from it.

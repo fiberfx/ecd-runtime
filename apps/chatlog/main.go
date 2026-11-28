@@ -229,8 +229,8 @@ func (a *app) pin(text string) error {
 	return nil
 }
 
-// journal prints every message of the store in eid order, from the typed scan of its line. Until an engine is
-// admitted to serve All kinds, the kind msg stays Cold in the host's engine, so the scan reads the store.
+// journal prints every message of the store in eid order, from the typed scan of its line. The scan reads the store,
+// so it answers whether or not the host's engine serves the kind msg.
 func (a *app) journal() error {
 	return chat.Line.Scan(a.h.Store, chat.KindMsg(a.sys), ecr.ID{}, func(id ecr.ID, v chat.LineValue) error {
 		_, err := fmt.Fprintln(a.out, journalLine(id, v))
@@ -334,9 +334,9 @@ func (a *app) room(id ecr.ID) (chat.RomEntity, error) {
 	return v, nil
 }
 
-// message reads the message id and whether it is pinned. The kind msg is an All kind, Cold in the host's engine
-// (decision 27), so the engine answers ErrCold and the message is read from the store and decoded here; an engine
-// that serves msg answers from itself, and an absent message stays absent.
+// message reads the message id and whether it is pinned from the engine, which serves the All kind msg once ecr.Open
+// has hydrated it; an absent message stays absent. When msg is Cold, as when its rows exceed its Budget at Open
+// (Host.Cold), the engine answers ErrCold and the message is read from the store and decoded here.
 func (a *app) message(id ecr.ID) (v chat.MsgEntity, pinned bool, err error) {
 	v, ok, err := chat.GetMsg(a.h.Engine, id)
 	switch {
