@@ -443,6 +443,17 @@ if err != nil {
 `h.Store` is an `ecr.Scanner`, the interface that package ecd declares and that a test can implement. These blocks are
 excerpts: `example_test.go` does not run them; `TestScanHost` of `go/ecr/internal/llm` runs a scan on a host.
 
+`ScanAt` takes the same arguments and also returns the seq at which the scan read. Each value that `f` receives is the
+value at that seq, so a host that builds an index from a scan knows the seq that the index holds, and a commit from `f`
+does not change it. `Scan` keeps its callback, so a host's callers of `Scan` compile as they did:
+
+```go
+at, err := llm.Turn.ScanAt(h.Store, llm.KindCnv, ecr.ID{}, func(id ecr.ID, v llm.TurnValue) error {
+	index[id] = v.Seq
+	return nil
+})
+```
+
 A kind may list its components in the catalog file, each required unless it carries `"optional": true`:
 
 ```json
@@ -455,7 +466,29 @@ field is true; and `GetCnv(e, id)`, which reads the whole entity: false and nil 
 absent optional one as its zero value with its `Has` field false, and an error that matches `ErrKind` for an eid of
 another kind. `Get<K>` reads the engine, which serves an All kind such as `cnv` after `Open`; for a kind that `Open`
 left Cold it answers `ErrCold`, as `Iter` does, and `Scan` reads that kind from the store. A kind with no required
-component answers false and nil when it holds none of them. With `-registry DIR`, which holds `systems.tsv` and
+component answers false and nil when it holds none of them.
+
+The generator also writes `ReadCnv(s, ids)` and `ReadCnvOne(s, id)`, which read whole entities from the store, not the
+engine, through an `ecr.StoreReader`: a value with the store's `Rows`, `Scan` and `Body`, as `h.Store` has. They serve
+a kind that the engine holds Cold, a Touched kind after a restart, and a reader of the store. `ReadCnv` answers, from
+one read transaction, the store's seq and a map of each entity that is alive and whole, each optional component as its
+`Has` field; an entity that is not alive, or that lacks a required component, is absent from the map. An eid of another
+kind answers `ErrKind` before any read, and a stored value that does not decode answers `ErrValue`, naming the entity and
+the component. `ReadCnvOne` answers the seq, the entity and true, or false. The reads of a detached catalog take the
+system: `ReadMsg(s, sys, ids)`. A body is no member of a kind; its handle's `Get(s, id)` reads it from any `BodyReader`,
+`h.Store` among them. `TestStoreRead` and `TestScanAtHost` of `go/ecr/internal/llm` run these reads on a host:
+
+```go
+at, cnvs, err := llm.ReadCnv(h.Store, ids)
+if err != nil {
+	log.Fatal(err)
+}
+for id, v := range cnvs {
+	fmt.Println(id, v.Turn.Seq, v.HasParent, "at seq", at)
+}
+```
+
+With `-registry DIR`, which holds `systems.tsv` and
 `kinds.tsv` of the ecd-id registry, the generator refuses a catalog whose system is not a live system of the registry or
 whose kinds are not live entity kinds of that system, and a detached catalog, with exit 1 and nothing written. The
 module `github.com/fiberfx/ecd-id/go` ships no registry file, so `DIR` is the `registry/` folder of a checkout of

@@ -66,7 +66,7 @@ kb60_plant KB-02p "TestKindComponents/undeclared fails on the plant" . ./interna
   's/^\t\t\tcase !declared:$/\t\t\tcase false \&\& !declared:/'
 go_row KB-03 kb60 "TestKind kind rc=0" /w/go test -run '^TestKind$/^(model|jacquard)$/^kind$' ./internal/llm/
 kb60_plant KB-03p "TestKind/model/kind fails on the plant" . ./internal/llm/ TestKind model/kind internal/llm/llm_gen.go \
-  's/if id\.System() != System || id\.Kind() != CodeCnv {/if false {/'
+  's/^\tif id\.System() != System || id\.Kind() != CodeCnv {$/\tif false {/'
 go_row KB-04 kb60 "TestKind optional rc=0" /w/go test -run '^TestKind$/^(model|jacquard)$/^optional$' ./internal/llm/
 kb60_plant KB-04p "TestKind/model/optional fails on the plant" . ./internal/llm/ TestKind model/optional internal/llm/llm_gen.go \
   's/^\tif v\.HasParent {$/\tif true {/'

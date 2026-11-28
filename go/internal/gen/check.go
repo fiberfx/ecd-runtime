@@ -529,7 +529,7 @@ func collisions(c *Catalog, named, qnamed []int, texts *[MaxTextN + 1]bool) []Re
 			continue
 		}
 		K := upperFirst(k.Code)
-		for _, id := range []string{K + "Entity", "Spawn" + K, "Get" + K} {
+		for _, id := range []string{K + "Entity", "Spawn" + K, "Get" + K, "Read" + K, "Read" + K + "One"} {
 			if !hold(id) {
 				rs = append(rs, Refusal{fmt.Sprintf("$.kinds[%d].components", i),
 					fmt.Sprintf("kind %q makes the identifier %s, which another declaration of the file holds", k.Code, id)})

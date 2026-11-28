@@ -249,6 +249,7 @@ func (p *printer) emit() {
 	}
 	p.getters()
 	p.iterHelpers()
+	p.readHelpers()
 }
 
 // w writes the parts of s to the file as they stand.

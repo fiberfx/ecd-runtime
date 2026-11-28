@@ -1,9 +1,10 @@
 package gen
 
-// The whole-entity types of the kinds that list components: one struct, one typed spawn and one whole-entity read
-// each.
+// The whole-entity types of the kinds that list components: one struct, one typed spawn and one whole-entity read of
+// an engine each, and the reads of the store (emit_read.go).
 
-// kindEntities writes, for each kind in file order that lists components, the type K Entity, SpawnK and GetK.
+// kindEntities writes, for each kind in file order that lists components, the type K Entity, SpawnK and GetK, then
+// ReadK, ReadKOne and memberK.
 func (p *printer) kindEntities() {
 	for _, k := range p.c.Kinds {
 		if len(k.Components) > 0 {
@@ -115,4 +116,5 @@ func (p *printer) kindEntity(k Kind) {
 			"\t}\n")
 	}
 	p.w("\treturn v, true, nil\n}\n")
+	p.readKind(k, names, required)
 }
