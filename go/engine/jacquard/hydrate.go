@@ -90,7 +90,8 @@ func (en *Engine) Evict(k ecd.Kind, ids []eid.ID) error {
 // Every row is read and checked before any change: a row of another kind answers ecd.ErrKind; a row with a CID
 // that is not declared, a row of a pointer-holding component, and a row whose value is not exactly the
 // component's size (a tag's value is empty) answer an error that matches ecd.ErrOp and names the kind, the eid,
-// the CID, the length got and the length wanted; an error of src is returned wrapped.
+// the CID, the length got and the length wanted; an error of src is returned wrapped. A row of a body names the
+// body's presence: its value, of any length, is not kept.
 //
 // The Budget of an All kind, when above 0, is applied before any change. While the rows are read, stage keeps a
 // lower bound of the kind's Bytes after the hydration and answers ecd.ErrBudget at the first row that takes it
@@ -261,6 +262,9 @@ func (en *Engine) stage(k ecd.Kind, at uint64, limit int64, src ecd.RowSource) (
 		cd := &en.comps[c]
 		if !cd.tag && cd.def.pointers {
 			return nil, fmt.Errorf("%w: row of %s with CID %d, a component that holds pointers and has no byte form", errOp, r.Entity, r.CID)
+		}
+		if cd.body {
+			r.Value = nil // a body's row names its presence; its value, of any length, is not kept
 		}
 		if len(r.Value) != cd.size {
 			return nil, fmt.Errorf("%w: kind %v, entity %s, CID %d: value of %d bytes, want %d", errOp, k, r.Entity, r.CID, len(r.Value), cd.size)

@@ -38,13 +38,15 @@ type Member struct {
 	Optional bool   `json:"optional"`
 }
 
-// Component is one component or tag of a catalog. A component has exactly one of Type and Fields; a tag neither.
+// Component is one component, tag or body of a catalog. A component has exactly one of Type and Fields; a tag and a
+// body neither. A body is a value of any length up to its Cap, which the store holds whole and no engine holds.
 type Component struct {
 	CID    int64   `json:"cid"`
 	Name   string  `json:"name"`
-	Form   string  `json:"form"` // "component" or "tag"
+	Form   string  `json:"form"` // "component", "tag" or "body"
 	Type   string  `json:"type"`
 	Fields []Field `json:"fields"`
+	Cap    *int64  `json:"cap"`   // a body's cap in bytes, 1 to MaxBody; nil: MaxBody
 	Query  bool    `json:"query"` // the handle is also a query of every All kind
 	Doc    string  `json:"doc"`
 }
@@ -97,6 +99,10 @@ const (
 	MaxSize       = 4096 // codec bytes of one value; also the bound of N in bytes[N]
 	MaxTextN      = 255  // N of text[N]: one length byte
 	MaxQueries    = 256  // declared queries and query marks of one catalog; ecd.QID holds 65,536
+	// MaxBody is the bound of a body's cap, and the cap of a body that names none: 1 MiB. The largest value of the first
+	// product is 98 KB, so it leaves ten times that, and the deed body that holds every value of a deed stays far
+	// below SQLite's default limit of 1,000,000,000 bytes for one value.
+	MaxBody = 1 << 20
 )
 
 // FieldType is a parsed field type: its base and, for bytes and text, its N.

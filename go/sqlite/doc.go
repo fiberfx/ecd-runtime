@@ -8,7 +8,7 @@
 //   - entity: one row per spawned entity, with the seq of its last write and, after a destroy, that seq in gone.
 //     The row of a destroyed entity is a tombstone that is never deleted, so its eid is never spawned again.
 //   - state: one row per component value of a live entity, of every kind, keyed by eid and CID. A value of length
-//     0, a tag or a nil value, is stored as NULL.
+//     0, a tag or a nil value, is stored as NULL. A body's value, of any length up to its cap, is a row as well.
 //   - deed: one row per committed deed: its eid, the seq of its transaction, its Ord, the commit time in Unix
 //     milliseconds, which is kept for audit only, and the deed's trace id (16 bytes) and span id (8 bytes), each
 //     NULL for its zero value.
@@ -46,10 +46,12 @@
 // Hydrate reads the store's seq and then, for each All kind of the catalog in catalog order, the values in the
 // kind's eid range in eid order, all in one read transaction on a connection of its own; the engine loads each kind at
 // that seq. The connection reads through SQLite's C interface, so a row allocates nothing and the engine's copy is
-// the hydration's only allocation of a value (G6). A kind that holds an entity alive with no component value is
-// refused with an error that matches ecd.ErrCold, before the engine changes, and stays Cold. Hydrate reads no value of
-// a Touched kind; Rows reads such values back for given entities. Log yields the deeds above a seq, in seq order, then
-// Ord order, from one read transaction.
+// the hydration's only allocation of a value (G6). A row of a body of the catalog is read with a NULL value: it names
+// the body's presence, which the engine keeps as a tag's, and the value stays in the store, where Body reads it. A kind
+// that holds an entity alive with no component value, and no body, is refused with an error that matches
+// ecd.ErrCold, before the engine changes, and stays Cold. Hydrate reads no value of a Touched kind; Rows reads such
+// values back for given entities. Log yields the deeds above a seq, in seq order, then Ord order, from one read
+// transaction.
 //
 // When the catalog has no All kind and the seq is above 0, Hydrate calls the engine's Start at the seq, so that a new
 // engine takes it with no kind loaded. Hydrating an All kind makes the engine serve it from memory. ecr.Open hydrates
@@ -75,7 +77,7 @@
 //   - One state table of opaque values: no typed column, no store-routed query and no index per declared query.
 //     A value is stored whole, whatever its size.
 //   - An entity with no component value is alive in the store, but no hydration can name it: Hydrate refuses an All
-//     kind that holds one, and the kind stays Cold.
+//     kind that holds one, and the kind stays Cold. An entity that holds only bodies is named by their rows.
 //   - Rows yields no row both for an entity that is not alive and for one alive with no component value.
 //   - Conflict is answered only for a deed whose eid is committed; the first seq and Ord of that deed are not
 //     returned.

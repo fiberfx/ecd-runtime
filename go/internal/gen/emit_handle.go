@@ -1,5 +1,7 @@
 package gen
 
+import "strconv"
+
 // The handles of a generated file and the helpers they share: readBuf, readBufs, getValue and has.
 //
 // Get of each handle decodes into a value of its own type, not through a generic helper: a value decoded through a
@@ -9,6 +11,10 @@ package gen
 // handle writes the handle of a component or tag: a var of an unexported type whose methods read and write the
 // component through an engine and a Buffer.
 func (p *printer) handle(k *comp) {
+	if k.body {
+		p.bodyHandle(k)
+		return
+	}
 	var (
 		eng    = p.q("ecd", "Engine")
 		id     = p.q("eid", "ID")
@@ -75,6 +81,50 @@ func (p *printer) handle(k *comp) {
 	}
 }
 
+// bodyHandle writes the handle of a body: a var of an unexported type whose Get reads the value from the store, whose
+// Has reads the presence that an engine keeps, and whose Set records a value of at most the body's cap in a Buffer.
+func (p *printer) bodyHandle(k *comp) {
+	var (
+		eng = p.q("ecd", "Engine")
+		id  = p.q("eid", "ID")
+		buf = "*" + p.q("rt", "Buffer")
+		ref = p.q("rt", "Ref")
+		h   = lowerFirst(k.g) + "Handle"
+		cid = "CID" + k.g
+		cp  = "Cap" + k.g
+	)
+	p.w("\n")
+	p.doc(k.g+" is the handle of the body "+k.c.Name, k.c.Doc)
+	p.w("var ", k.g, " ", h, "\n\n")
+	p.wrap(h + " reads and writes the body " + k.c.Name + ": a value of at most " + cp + " bytes, which the store holds whole" +
+		" and no engine holds.")
+	p.w("type ", h, " struct{}\n\n")
+	p.wrap("Get returns a copy of the " + k.c.Name + " of id, read from the store s at one seq. An entity that holds no " +
+		k.c.Name + " answers nil, false and nil; every other error of s is returned with false.")
+	p.w("func (", h, ") Get(s ", p.q("ecd", "BodyReader"), ", id ", id, ") ([]byte, bool, error) {\n",
+		"\t_, b, ok, err := s.Body(id, ", cid, ", nil)\n",
+		"\treturn b, ok, err\n",
+		"}\n\n")
+	p.wrap("Has reports whether id holds the " + k.c.Name + ", from the presence that e keeps. Absent answers false and nil;" +
+		" every other error of e is returned.")
+	p.w("func (", h, ") Has(e ", eng, ", id ", id, ") (bool, error) { return has(e, id, ", cid, ") }\n\n")
+	p.wrap("Set records in b a set of the " + k.c.Name + " of r to a copy of v. A v of more than " + cp + " bytes is refused" +
+		" with an error that matches " + p.q("ecd", "ErrValue") + ", and nothing is recorded.")
+	p.w("func (", h, ") Set(b ", buf, ", r ", ref, ", v []byte) error {\n",
+		"\tif len(v) > ", cp, " {\n",
+		"\t\treturn errCap(", strconv.Quote(k.c.Name), ", len(v), ", cp, ")\n",
+		"\t}\n",
+		"\tb.Set(r, ", cid, ", v)\n",
+		"\treturn nil\n",
+		"}\n\n")
+	p.wrap("SetString records in b a set of the " + k.c.Name + " of r to the bytes of s, as Set does.")
+	p.w("func (h ", h, ") SetString(b ", buf, ", r ", ref, ", s string) error { return h.Set(b, r, []byte(s)) }\n\n")
+	p.cm("Unset records in b an unset of the " + k.c.Name + " of r.")
+	p.w("func (", h, ") Unset(b ", buf, ", r ", ref, ") { b.Unset(r, ", cid, ") }\n\n")
+	p.cm("CID returns " + cid + ".")
+	p.w("func (", h, ") CID() ", p.q("ecd", "CID"), " { return ", cid, " }\n")
+}
+
 // getters writes readBuf, readBufs and getValue, when a component has a value to read, and has.
 func (p *printer) getters() {
 	eng := p.q("ecd", "Engine")
@@ -85,7 +135,7 @@ func (p *printer) getters() {
 		// big is the component of the largest value, the first in CID order of equal ones.
 		var big *comp
 		for i := range p.comps {
-			if k := &p.comps[i]; !k.tag && (big == nil || k.size > big.size) {
+			if k := &p.comps[i]; !k.tag && !k.body && (big == nil || k.size > big.size) {
 				big = k
 			}
 		}

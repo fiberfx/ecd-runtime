@@ -30,13 +30,14 @@ const (
 	Component Form = iota + 1
 	Tag            // presence only: no value
 	Edge           // never resident in v1; routed to the store
+	Body           // a value of any length up to Size, its cap, held whole by the store; an engine keeps its presence only
 )
 
 type ComponentDef struct {
 	CID      CID
 	Name     string
 	Form     Form
-	Size     int  // bytes of the value in the Entity Component Runtime codec; 0 for a tag
+	Size     int  // bytes of the value in the Entity Component Runtime codec; 0 for a tag; for a body, its cap
 	Pointers bool // the value holds a pointer word: pointer, unsafe.Pointer, string, slice, map, chan, func
 	// or interface, found through struct fields and array elements
 }
@@ -138,9 +139,10 @@ type Engine interface {
 	// Apply applies one committed transaction, all or nothing, in two passes.
 	// Check pass, before any change: seq == At()+1 (else ErrGap); every op's entity of a declared
 	// kind (else ErrKind); every CID declared, every value of a component without Pointers exactly
-	// Size bytes, a tag's value nil, a Spawn's OpSet ops after its OpSpawn, no op on an eid after
-	// its OpDestroy, and no Destroy and Spawn of one eid in the transaction (else ErrOp). A refusal
-	// here returns its error with the engine and At() unchanged; the check pass creates nothing.
+	// Size bytes, a tag's value nil, a body's value of any length, a Spawn's OpSet ops after its OpSpawn,
+	// no op on an eid after its OpDestroy, and no Destroy and Spawn of one eid in the transaction (else
+	// ErrOp). A refusal here returns its error with the engine and At() unchanged; the check pass
+	// creates nothing.
 	// Commit pass: ops apply in Ord order, then list order. On success At() == seq. Any error or
 	// panic after the first change makes the engine Stale; Apply then returns an error that
 	// matches ErrStale and its cause.
@@ -148,6 +150,8 @@ type Engine interface {
 	// a Spawn of a Touched kind makes the entity resident. A Spawn with no OpSet, or with tags only,
 	// makes an entity with no component value. An Unset of an entity's last component leaves the
 	// entity alive; only OpDestroy removes it.
+	// A body is held as a tag is: a Set of a body makes the entity hold it and keeps none of its value, which the store
+	// answers (BodyReader); the value's length is the Runtime's check against the cap, not the engine's.
 	Apply(seq uint64, deeds []Deed) error
 
 	// Hydrate loads rows read from the store at seq at, which must equal At(); a new engine
@@ -155,7 +159,8 @@ type Engine interface {
 	// the kind becomes Warm. For a Touched kind, src holds the rows of the entities to make
 	// resident, as after a miss. All kinds start Cold; Touched kinds start Warm and empty.
 	// Hydrate is all or nothing per call: a row of an undeclared CID or a value of the wrong length refuses the
-	// call with an error that matches ErrOp, the kind stays as it was, and the engine does not become Stale.
+	// call with an error that matches ErrOp, the kind stays as it was, and the engine does not become Stale. A row of
+	// a body names the body's presence: its value, of any length and nil as Store.Hydrate reads it, is not kept.
 	Hydrate(k Kind, at uint64, src RowSource) error
 
 	// Start brings a new engine (At() == 0, no kind loaded) to the seq at without loading a kind: At() becomes at,
@@ -166,7 +171,7 @@ type Engine interface {
 	// Evict drops resident entities of a Touched kind; it has no store meaning.
 	Evict(k Kind, ids []eid.ID) error
 
-	// Get appends a copy of the component's value to dst and returns it.
+	// Get appends a copy of the component's value to dst and returns it; a tag, and a body, append nothing.
 	// ErrMiss: not resident (Touched). ErrAbsent: resident, and the entity or component is absent.
 	Get(id eid.ID, c CID, dst []byte) ([]byte, error)
 

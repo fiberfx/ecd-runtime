@@ -176,6 +176,8 @@ func checkKindComponents(c *Catalog) []Refusal {
 				rs = append(rs, Refusal{p, fmt.Sprintf("component %q is not declared", name)})
 			case form == "tag":
 				rs = append(rs, Refusal{p, fmt.Sprintf("%q is a tag: a kind lists components that hold a value", name)})
+			case form == "body":
+				rs = append(rs, Refusal{p, fmt.Sprintf("%q is a body: a kind lists components that an engine holds", name)})
 			default:
 				if at, dup := seen[name]; dup {
 					rs = append(rs, Refusal{p, fmt.Sprintf("component %q is listed at $.kinds[%d].components[%d]", name, i, at)})
@@ -232,9 +234,14 @@ func checkComponents(c *Catalog) (rs []Refusal, named []int, texts [MaxTextN + 1
 			named = append(named, i)
 		}
 
-		isTag, isComponent := comp.Form == "tag", comp.Form == "component"
-		if !isTag && !isComponent {
-			rs = append(rs, Refusal{p + ".form", fmt.Sprintf("form %q: want \"component\" or \"tag\"", comp.Form)})
+		isTag, isComponent, isBody := comp.Form == "tag", comp.Form == "component", comp.Form == "body"
+		if !isTag && !isComponent && !isBody {
+			rs = append(rs, Refusal{p + ".form", fmt.Sprintf("form %q: want \"component\", \"tag\" or \"body\"", comp.Form)})
+		}
+		if isBody {
+			rs = append(rs, checkBody(p, comp)...)
+		} else if comp.Cap != nil {
+			rs = append(rs, Refusal{p + ".cap", "only a body has a cap"})
 		}
 
 		size := 0 // the codec bytes of the types that parsed
@@ -248,7 +255,7 @@ func checkComponents(c *Catalog) (rs []Refusal, named []int, texts [MaxTextN + 1
 			if comp.Fields != nil {
 				rs = append(rs, Refusal{p + ".fields", "a tag holds no value"})
 			}
-		} else {
+		} else if !isBody {
 			if comp.Type != "" {
 				if ft, err := ParseType(comp.Type); err != nil {
 					rs = append(rs, Refusal{p + ".type", err.Error()})
@@ -283,6 +290,25 @@ func checkComponents(c *Catalog) (rs []Refusal, named []int, texts [MaxTextN + 1
 	return rs, named, texts
 }
 
+// checkBody checks a body, $.components[I] at the path p: it holds no type and no fields, it is no query, and its cap,
+// when it names one, is 1 to MaxBody.
+func checkBody(p string, comp *Component) []Refusal {
+	var rs []Refusal
+	if comp.Type != "" {
+		rs = append(rs, Refusal{p + ".type", "a body is bytes of any length up to its cap: it has no type"})
+	}
+	if comp.Fields != nil {
+		rs = append(rs, Refusal{p + ".fields", "a body is bytes of any length up to its cap: it has no fields"})
+	}
+	if comp.Query {
+		rs = append(rs, Refusal{p + ".query", "a body is never resident, so it is no query"})
+	}
+	if comp.Cap != nil && (*comp.Cap < 1 || *comp.Cap > MaxBody) {
+		rs = append(rs, Refusal{p + ".cap", fmt.Sprintf("cap %d is out of range 1 to %d", *comp.Cap, MaxBody)})
+	}
+	return rs
+}
+
 // checkQueries checks $.queries and each query in file order. It returns the refusals and the indexes of the queries
 // whose name passed the grammar, the length and the declared-before check, in file order.
 func checkQueries(c *Catalog) ([]Refusal, []int) {
@@ -302,9 +328,11 @@ func checkQueries(c *Catalog) ([]Refusal, []int) {
 			kinds[k.Code] = k
 		}
 	}
-	comps := make(map[string]bool, len(c.Components)) // the name of every component and tag
+	comps := make(map[string]string, len(c.Components)) // the name of every component, tag and body to its form
 	for _, comp := range c.Components {
-		comps[comp.Name] = true
+		if _, ok := comps[comp.Name]; !ok {
+			comps[comp.Name] = comp.Form
+		}
 	}
 	declared := make(map[string]int, len(c.Queries))
 	var qnamed []int // the queries whose name passed the grammar, the length and the declared-before check
@@ -350,10 +378,12 @@ func checkQueries(c *Catalog) ([]Refusal, []int) {
 		}{{"all", q.All}, {"none", q.None}, {"any", q.Any}} {
 			for j, name := range group.names {
 				jp := fmt.Sprintf("%s.%s[%d]", p, group.key, j)
-				_, compDeclared := comps[name]
+				form, compDeclared := comps[name]
 				switch {
 				case !compDeclared:
 					rs = append(rs, Refusal{jp, fmt.Sprintf("component %q is not declared", name)})
+				case form == "body":
+					rs = append(rs, Refusal{jp, fmt.Sprintf("query %q names the body %q: a body is never resident, so it is no query term", q.Name, name)})
 				default:
 					if at, dup := seenComp[name]; dup {
 						rs = append(rs, Refusal{jp, fmt.Sprintf("component %q is named at %s.%s[%d]", name, p, at.key, at.j)})
@@ -452,8 +482,11 @@ func collisions(c *Catalog, named, qnamed []int, texts *[MaxTextN + 1]bool) []Re
 		comp := &c.Components[i]
 		g := GoName(comp.Name)
 		ids := []string{"CID" + g, g}
-		if comp.Form == "component" {
+		switch comp.Form {
+		case "component":
 			ids = append(ids, "Size"+g, g+"Value")
+		case "body":
+			ids = append(ids, "Cap"+g)
 		}
 		clash := ""
 		for _, id := range ids {

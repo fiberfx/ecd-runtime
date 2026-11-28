@@ -58,6 +58,7 @@ var (
 		{"form", wantName, true, nil},
 		{"type", wantName, false, nil},
 		{"fields", wantArray, false, &fieldShape},
+		{"cap", wantInt, false, nil},
 		{"query", wantFlag, false, nil},
 		{"doc", wantString, false, nil},
 	}

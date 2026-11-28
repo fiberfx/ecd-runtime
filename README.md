@@ -458,6 +458,55 @@ whose kinds are not live entity kinds of that system, and a detached catalog, wi
 module `github.com/fiberfx/ecd-id/go` ships no registry file, so `DIR` is the `registry/` folder of a checkout of
 `github.com/fiberfx/ecd-id`.
 
+### Body components
+
+A component value has a fixed size of at most 4096 bytes. A text or a JSON document of any length is a body: a value of
+any length up to its cap, which the owner store holds whole and no engine holds. Declare it with the form `"body"` and,
+optionally, a cap in bytes from 1 to 1,048,576; a body that names no cap takes 1 MiB:
+
+```json
+{"cid": 2, "name": "lesson_text", "form": "body", "doc": "the text of a lesson"},
+{"cid": 3, "name": "figures", "form": "body", "cap": 131072, "doc": "the figures of a lesson, as JSON"}
+```
+
+The generator writes the cap (`CapFigures`) and a handle whose `Set` takes a `[]byte` and whose `SetString` takes a
+`string`, of any length up to the cap. A longer value is refused with an error that matches `ErrValue` and names the
+body, the length and the cap, and nothing is recorded. `Get` reads the value from the store, which `h.Store` is
+(`ecr.BodyReader`); `Has` reads the engine:
+
+```go
+b, err := h.Register(0, "lessons")
+if err != nil {
+	log.Fatal(err)
+}
+r := b.Spawn(lesson.KindEch)
+if err := lesson.LessonText.SetString(b, r, text); err != nil {
+	log.Fatal(err)
+}
+res, err := h.Flush()
+if err != nil {
+	log.Fatal(err)
+}
+id, _ := res.Spawned(r)
+v, ok, err := lesson.LessonText.Get(h.Store, id) // the whole value, from the store
+```
+
+`h.Store.Body(id, c, dst)` reads the stored value of any component by entity and CID at the store's seq, as `Get` does.
+
+- A deed that sets bodies and components commits whole, as any deed does. The Runtime refuses a flush whose buffer holds
+  a body over its cap, set with `Buffer.Set` past the handle, with an error that matches `ErrOp`, and nothing commits.
+- An engine keeps a body's presence as it keeps a tag's, never its value: `Has` answers from the engine, `Engine.Get`
+  of a body appends no byte, and a body adds nothing to `KindStats.Bytes`. `Open` hydrates no body value.
+- An entity of an All kind that holds only bodies loads, and its kind stays Warm. An entity that holds nothing at all,
+  no component and no body, still leaves its kind Cold.
+- A body is no query term and no member of a kind's `components`; the generator refuses either, and a `"query": true`
+  on a body, with its path and reason.
+- Each `Set` carries the whole value, so a rewrite adds the whole value to the store's deed log again. A range read, an
+  append and compression are not offered.
+
+The repository's example is `go/ecr/internal/lesson`, whose kind `ech` mixes entities with a title and entities with
+bodies only. Rows BD-01 to BD-06, in `rows/groups/96-bd46.sh`, measure bodies.
+
 ## Modules and versions
 
 | Module | Directory | What it is | Require it when |
@@ -746,7 +795,8 @@ deed whose transaction failed. Only a deed answered `Committed` reaches the engi
   component; the store keeps no residency.
 - An entity with no component value is alive in the store, and `Hydrate` cannot load it, since a `Row` of the hydration
   cannot name it. `Hydrate` refuses its All kind, before the engine changes, with an error that matches `ErrCold` and
-  names the entity, and the kind stays Cold.
+  names the entity, and the kind stays Cold. A body's row names the entity with no value, so an entity that holds only
+  bodies loads.
 - `Hydrate` reads on a connection of its own, which it opens with the reader's settings and closes before it returns,
   through the C interface of SQLite that `modernc.org/sqlite` compiles to Go, so that a stored row allocates nothing
   and the engine's copy is the only allocation of a value (gate G6, row AD-06).
