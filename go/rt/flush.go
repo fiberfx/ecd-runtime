@@ -12,6 +12,11 @@ type Result struct {
 	Seq      uint64    // the seq of the committed transaction; 0 when no deed was committed
 	Deeds    []eid.ID  // the eid of each deed, in ord order
 	Outcomes []Outcome // the outcome of each deed, in ord order
+	// Committed holds the deeds answered Committed, in ord order, each with its ord, its trace id, its span id and its
+	// ops, as the store keeps them: what Store.Log of the store of package sqlite returns for Seq. It holds no deed
+	// answered Conflict, Refused or Unknown, and it is nil when Seq is 0. The deeds are those that the flush applied to
+	// the engine, and the Runtime keeps none of them, so the host owns them.
+	Committed []ecd.Deed
 
 	spawns []spawnSet // the spawns of each deed, in ord order, which Spawned reads
 }
@@ -24,7 +29,20 @@ type Result struct {
 // the zero Result and an error that names each stage with the number of records dropped and matches its cause:
 // ErrRef, the Minter's error, ecd.ErrKind, ecd.ErrOp or the Committer's error. An error of Apply is returned
 // unchanged beside the Result. Every buffer that held a record is empty when Flush returns, on every path.
+//
+// The resolve step also refuses a SetRef record with ErrRef, naming the record and its component, when its target is
+// not an entity of its buffer as SetRef states, or its component is not eid-typed. The build step writes the eid of a
+// SetRef's target as the value of its op: the eid minted for the spawn of a placeholder, or the eid of an entity that
+// exists.
+//
+// In a build with the tag ecrdebug, the first call of Flush makes its goroutine the owner of the Runtime, and a later
+// call from another goroutine returns the zero Result and an error that matches ecd.ErrOwner, with every buffer as it
+// was. The check is by goroutine, not by overlap: a Runtime handed on to another goroutine after its first Flush answers
+// ErrOwner there too, and so does a Flush in a subtest after the test flushed. Without the tag no check runs.
 func (r *Runtime) Flush() (Result, error) {
+	if err := r.own.claim("Flush"); err != nil {
+		return Result{}, err
+	}
 	var bufs []*Buffer
 	for _, name := range r.order {
 		b := r.byName[name]
@@ -52,6 +70,11 @@ func (r *Runtime) Flush() (Result, error) {
 			}
 			if rec.ref.buf != b || rec.ref.epoch != b.epoch {
 				return Result{}, dropped(bufs, fmt.Errorf("rt: system %q record %d: %w", b.name, i, ErrRef))
+			}
+		}
+		if b.links > 0 {
+			if err := r.index.links(b); err != nil {
+				return Result{}, dropped(bufs, err)
 			}
 		}
 	}
@@ -85,7 +108,15 @@ func (r *Runtime) Flush() (Result, error) {
 			if rec.ref.buf != nil {
 				e = spawned[rec.ref.n]
 			}
-			ops[i] = ecd.Op{Code: rec.code, Entity: e, CID: rec.cid, Value: rec.val}
+			v := rec.val
+			if rec.link {
+				to := rec.to.id
+				if rec.to.buf != nil {
+					to = spawned[rec.to.n]
+				}
+				v = append(make([]byte, 0, len(to)), to[:]...)
+			}
+			ops[i] = ecd.Op{Code: rec.code, Entity: e, CID: rec.cid, Value: v}
 		}
 		deeds[ord] = ecd.Deed{ID: deedID, Ord: uint32(ord), TraceID: b.trace, SpanID: b.span, Ops: ops}
 		sets[ord] = spawnSet{buf: b, epoch: b.epoch, ord: ord, ids: spawned}
@@ -112,6 +143,7 @@ func (r *Runtime) Flush() (Result, error) {
 	if len(committed) == 0 {
 		return res, nil
 	}
+	res.Committed = committed
 	err = r.engine.Apply(seq, committed)
 	return res, err
 }

@@ -25,18 +25,22 @@ type Buffer struct {
 	stage  int         // the stage of the buffer's system
 	epoch  uint32      // raised by each flush that empties the buffer
 	spawns uint32      // the number of spawn records since the last flush
+	links  uint32      // the number of SetRef records since the last flush
 	recs   []record    // the records since the last flush, in record order
 	trace  ecd.TraceID // the trace id of the buffer's next deed; zero for none
 	span   ecd.SpanID  // the span id of the buffer's next deed; zero for none
 }
 
-// record is one write of a system. For a spawn, ref is the placeholder that Spawn returned.
+// record is one write of a system. For a spawn, ref is the placeholder that Spawn returned. For a SetRef, link is
+// set and to names the entity whose eid the flush writes as the value.
 type record struct {
 	code ecd.OpCode
 	ref  Ref
 	kind ecd.Kind // the kind of a spawn
 	cid  ecd.CID
 	val  []byte // a copy of the value; nil for a length of 0
+	link bool   // a SetRef: the value is the eid of to
+	to   Ref    // the target of a SetRef
 }
 
 // Spawn records a spawn of an entity of kind k and returns its placeholder, valid in this buffer until its next
@@ -53,6 +57,24 @@ func (b *Buffer) Set(e Ref, c ecd.CID, v []byte) {
 	val := append([]byte(nil), v...)
 	b.recs = append(b.recs, record{code: ecd.OpSet, ref: e, cid: c, val: val})
 }
+
+// SetRef records a set of component c of e to the eid of the entity that target names: an entity that exists, by its
+// eid, or the entity of a placeholder that a Spawn of this buffer returned since its last flush, whose eid the flush
+// writes once it has minted it. So an entity can name, in one deed, an entity that the same buffer spawns. c must be
+// eid-typed: a component declared with Size 16 and no Pointers, not a tag, whose value is the 16 bytes of an eid.
+//
+// Like every record method SetRef returns no error: the flush refuses, with an error that matches ErrRef and names the
+// record and the component, a target that is the zero Ref, a placeholder that another buffer or an earlier flush
+// issued, or an entity that a Destroy record of this buffer names, and a component c that is not eid-typed.
+func (b *Buffer) SetRef(e Ref, c ecd.CID, target Ref) {
+	b.links++
+	b.recs = append(b.recs, record{code: ecd.OpSet, ref: e, cid: c, link: true, to: target})
+}
+
+// Discard drops the records of the buffer as a flush that empties it does, and commits nothing: the trace id and span
+// id return to the zero values, and every placeholder that the buffer issued before is refused afterwards. A host
+// discards the records of a unit of work it abandons, or that it does not flush before Host.Close.
+func (b *Buffer) Discard() { b.empty() }
 
 // Unset records an unset of component c of e.
 func (b *Buffer) Unset(e Ref, c ecd.CID) {
@@ -79,6 +101,7 @@ func (b *Buffer) empty() {
 	clear(b.recs)
 	b.recs = b.recs[:0]
 	b.spawns = 0
+	b.links = 0
 	b.trace, b.span = ecd.TraceID{}, ecd.SpanID{}
 	b.epoch++
 }

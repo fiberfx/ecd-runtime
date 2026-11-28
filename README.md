@@ -175,6 +175,11 @@ from the store with `h.Store.Rows(kind, ids, f)`. It calls `f` once with the sto
 rows of those eids, and `f` passes both to `h.Engine.Hydrate(kind, seq, src)`, after which `Get` answers from the
 engine. `Hydrate` answers `ErrGap` when the store has committed a transaction that the engine has not applied.
 
+Do not read an All kind through in the same way. `Hydrate` of an All kind replaces every entity of that kind with the
+rows it is given, and the kind becomes Warm: after a `Hydrate` of the rows of some entities that `Rows` read, every
+other entity of the kind answers `ErrAbsent`, as if it did not exist, a false 404. `Open` hydrates every All kind whole,
+so after `Open` a host does not call `Hydrate` for an All kind; it reads a kind that `Open` left Cold from the store.
+
 Three cases leave an All kind out of the engine:
 
 - **Over budget.** An All kind whose stored rows exceed its `Budget` stays Cold: `Open` returns the host, and
@@ -195,7 +200,9 @@ The rules are in Reference, under "Starting a host".
 `Buffer.Span(trace, span)` sets the W3C ids that the buffer's next deed carries, and the store keeps them with the
 deed. The zero values mean no trace and no span. The flush that empties the buffer resets them, but a buffer that
 records nothing keeps them until its next deed, so a host that traces only some units of work calls `Span` with the
-zero values for the others. From `Example_span`:
+zero values for the others. `ecr.ParseTraceparent(header)` returns both ids from a W3C `traceparent` header,
+`00-<trace id>-<span id>-<flags>`, and refuses a header with another field count, version `ff` or an id that
+`ParseTraceID` or `ParseSpanID` refuses. From `Example_span`:
 
 ```go
 dir, err := os.MkdirTemp("", "ecr-span")
@@ -289,13 +296,15 @@ Every sentinel of ecr holds the error of the package that defines it, so `errors
 | `ErrConfig` | `Open` with no `Path`, `Catalog` or `Minter`, a `DeedKind` that is not a kind, or an `Engine` func that returns no engine; `Register` with an empty or repeated name. Nothing is made. |
 | `ErrExist` | `Open` with `Create` at a path where anything exists. |
 | `ErrSchema` | `Open` of a file that is not an owner store of the current schema (a v0.5.x store needs `Migrate`). |
-| `ErrRef` | `Flush` of a record that names no entity of its buffer. Every collected buffer's records are dropped. Also `Result.Spawned` of a `Ref` that is not the placeholder of a spawn that the flush committed. |
+| `ErrRef` | `Flush` of a record that names no entity of its buffer, or of a `SetRef` whose target is not an entity of its buffer (the zero `Ref`, a placeholder of another buffer or an earlier flush, an entity that the buffer destroys) or whose component is not eid-typed; the error names the record and the component. Every collected buffer's records are dropped. Also `Result.Spawned` of a `Ref` that is not the placeholder of a spawn that the flush committed. |
 | `ErrKind` | `Flush` of an op on an entity whose kind the catalog does not declare, or a spawn eid of another kind than the spawn's. Nothing is committed, and every collected buffer's records are dropped. |
 | `ErrOp` | `Flush` of an op the catalog does not allow: an unknown op code, an undeclared CID, a value of the wrong length (a component's value is exactly its `Size`, a tag's is empty), or ops out of order (an op before the spawn, after the destroy, or a spawn and destroy of one eid in one flush). Nothing is committed, and every collected buffer's records are dropped. The engine's `Hydrate` answers it for such a stored row. |
 | `ErrMiss` | `Engine.Get` of an entity of a Touched kind that is not resident, as after a restart. Read it from the store (see "Reading after a restart"). |
 | `ErrCold` | `Engine.Get` of an entity, or a query, of an All kind that is not hydrated: one that `Open` left Cold because its rows exceed its `Budget` or it holds an entity alive with no component value. Read the store. Also `h.Cold[kind]` after `Open` for the second case, naming the entity. |
 | `ErrBudget` | `h.Cold[kind]` after `Open`: the stored rows of that All kind exceed its `Budget`, so it stays Cold. `Open` itself returns no error for it. |
 | `ErrStale` | `Open` when the engine panicked while it loaded an All kind; the engine and the store are closed, and a new `Open` builds a new engine. Also every read, and the error of `Flush`, once the engine failed in `Apply`. |
+| `ErrPending` | `Host.Close` while a buffer holds a record that no `Flush` has taken. The error names each such system with its number of records, and nothing is closed: `Flush`, or `Buffer.Discard` each such buffer, then `Close` again. |
+| `ErrOwner` | In a build with the tag `ecrdebug` (`go test -tags ecrdebug`, `go build -tags ecrdebug`), `Flush` or `Register` from a goroutine other than the owner, the goroutine of the first `Flush`; the refused `Flush` leaves every buffer as it was. Without the tag no check runs. |
 | `Refused`, `Conflict` | Not errors: `Flush` returns nil and `Result.Outcomes` names each deed's outcome. `Refused`: the store's state does not allow the deed. `Conflict`: the deed's eid is already committed (a retry). Only `Committed` deeds reach the engine. |
 | An error of the store's transaction | `Flush` returns an error that wraps `rt: commit:` and the zero `Result`; every collected buffer's records are dropped and nothing reaches the engine. The outcome `Unknown` is answered only by a `Committer` that reports per deed; on the SQLite store a failed transaction is this error instead. |
 
@@ -503,13 +512,25 @@ imports the standard library, `github.com/fiberfx/ecd-id/go` and `github.com/fib
   before, with an error that matches `ErrConfig`. A stage is any `int`; stages flush in ascending order.
 - `Buffer.Spawn`, `Buffer.Set`, `Buffer.Unset` and `Buffer.Destroy` record a write, and `Buffer.Len` is the number of
   records. `Set` records a copy of its value. No record method returns an error, mints an eid or touches an engine.
+- `Buffer.SetRef(e, c, target)` records a set of the eid-typed component `c` of `e` to the eid of `target`: an entity
+  that exists, by `Of`, or the placeholder of a spawn of the same buffer since its last flush, whose eid the flush writes
+  once it has minted it. So a course and the lessons that name it commit in one deed, all or nothing. A component is
+  eid-typed when the catalog declares it a component or an edge of `Size` 16 with no pointers; the catalog keeps no field
+  types, so 16 plain bytes pass as well. A target that is the zero `Ref`, a placeholder of another buffer or of an
+  earlier flush, or an entity that a `Destroy` of the same buffer names, and a component that is not eid-typed, refuse
+  the flush with `ErrRef`, naming the record and the component.
+- `Buffer.Discard` drops the buffer's records as a flush that empties it does, and commits nothing: its placeholders
+  are refused afterwards, and its trace id and span id reset. `Runtime.Pending` answers nil while no buffer holds a
+  record, and otherwise an error that matches `ErrPending` and names each such system with its number of records.
 - `Buffer.Span(t, s)` sets the trace id and span id that the buffer's next deed carries, and the flush that empties the
   buffer resets them; a buffer that records nothing keeps them until its next deed, so a host that traces only some
   units of work calls `Span` with the zero values for the others.
 - `Ref` names the entity of a record. `Of(id)` is the `Ref` of an entity that exists, by its eid. `Spawn` returns a
   placeholder `Ref`, valid in the buffer that issued it until the next flush of that buffer.
 - `Runtime.Flush` runs the flush and returns a `Result`: `Seq`, the seq of the committed transaction, or 0 when no deed
-  was committed; `Deeds`, the eid of each deed in ord order; and `Outcomes`, the `Outcome` of each deed in ord order.
+  was committed; `Deeds`, the eid of each deed in ord order; `Outcomes`, the `Outcome` of each deed in ord order; and
+  `Committed`, the deeds answered `Committed` with their ord, ids and ops, which is what the SQLite store's `Log`
+  returns for `Seq`, so a host needs no `Log` after a flush; it holds no other deed, and is nil when `Seq` is 0.
   `Result.Spawned(ref)` answers the eid that the flush minted for the spawn whose placeholder is `ref`, when its deed
   was answered `Committed`, and an error that matches `ErrRef` for every other `Ref`.
 - `Committer` is the owner store as the flush sees it. `Commit(deeds, out)` commits the deeds of one flush in one store
@@ -517,6 +538,12 @@ imports the standard library, `github.com/fiberfx/ecd-id/go` and `github.com/fib
   `Committed`, `Conflict`, `Refused` and `Unknown`; only a deed answered `Committed` reaches the engine.
 - `ErrConfig` is matched by every error of `New` and `Register`. `ErrRef` is matched by a flush refused because a
   record names no entity of its buffer, and by `Result.Spawned` of a `Ref` that it does not answer.
+- The owner check: in a build with the tag `ecrdebug`, the goroutine of the first `Flush` owns the `Runtime`, and a
+  `Flush` or a `Register` from any other goroutine answers an error that matches `ecd.ErrOwner`, with every buffer as
+  it was. Before the first `Flush` any goroutine registers. A host enables it with `-tags ecrdebug` on `go test` or `go
+  build`; without the tag no check runs and it costs nothing. The record methods of a `Buffer` are not checked. The check
+  tells goroutines apart, not overlapping calls: a `Runtime` handed on to another goroutine after its first `Flush`
+  answers `ErrOwner` there, and so does a `Flush` in a subtest (`t.Run`) after its test flushed.
 
 #### The order of a flush
 
@@ -525,11 +552,15 @@ imports the standard library, `github.com/fiberfx/ecd-id/go` and `github.com/fib
 1. Collect the buffers that hold a record, in flush order: stage ascending, then registration order within a stage.
    With none, `Flush` returns an empty `Result` and a nil error, and mints, commits and applies nothing.
 2. Resolve, before any mint or change: every record names an entity by a non-zero eid, or by a placeholder of its own
-   buffer issued since that buffer's last flush. Any other `Ref` refuses the flush with `ErrRef`.
+   buffer issued since that buffer's last flush. Any other `Ref` refuses the flush with `ErrRef`. So does a `SetRef`
+   whose target is not such an entity, or names one that a `Destroy` of its buffer names, or whose component is not
+   eid-typed.
 3. Mint from the `Minter`, in flush order: for each buffer the eid of its deed, of `Config.DeedKind`, then one eid per
    spawn in record order. A spawn eid of another kind than the spawn's refuses the flush with `ecd.ErrKind`.
 4. Build one `ecd.Deed` per buffer: its ord is the buffer's index among the collected buffers, and its ops follow
-   record order. A spawn is one `OpSpawn`, and the `Set` records that name its placeholder follow as `OpSet` ops.
+   record order. A spawn is one `OpSpawn`, and the `Set` records that name its placeholder follow as `OpSet` ops. The
+   value of a `SetRef`'s `OpSet` is the eid of its target: the eid minted in step 3 for a placeholder, so no deed holds
+   a placeholder.
 5. Check the deeds against the catalog. A refusal matches `ecd.ErrKind` or `ecd.ErrOp`, and nothing is committed.
 6. Commit the deeds in one call of `Committer.Commit`. An error of `Commit` is returned, and nothing is applied.
 7. Apply the deeds answered `Committed`, with their ord unchanged, in one `Apply` of the engine at the seq of the
@@ -571,6 +602,9 @@ func tick(cfg rt.Config, mover ecd.Kind, pos ecd.CID, known eid.ID) (rt.Result, 
 - The store is the interface `Committer`. Package `rt` holds no owner store: the module `go/sqlite` implements
   `Committer`, and the tests of package `rt` use a fake.
 - A record names an entity by its eid or by a placeholder of its own buffer. No hot handle for an entity exists.
+- A `SetRef` names a placeholder of its own buffer only: a reference across buffers or flushes is refused, and the
+  flush does not check that an existing eid it names is alive. A retried flush mints anew, so its references resolve to
+  the new eids.
 - The package runs no scheduler, no parallel stage and no observer. The host calls `Flush` at its sync points.
 - After the flush, `Result.Spawned(ref)` returns the eid minted for the spawn whose placeholder is `ref` when its deed
   was answered `Committed`, and refuses any other `Ref` with `ErrRef`.
@@ -738,8 +772,8 @@ Runtime. A host imports this one package and requires this one module. Every typ
 the package that defines it: the ids of `github.com/fiberfx/ecd-id/go`, the seam types of package `ecd`, the `Runtime`,
 `Buffer`, `Ref`, `Result`, `Outcome`, `Committer` and `Config` of package `rt`, and the `Store` of `go/sqlite`. The
 constants have the values of the constants they name, every sentinel holds the error of its package, so `errors.Is`
-matches an error of either name, and each function calls the function of the same name. No package of Entity Component
-Runtime imports `ecr`.
+matches an error of either name, and each function calls the function of the same name, but `ParseTraceparent`. No
+package of Entity Component Runtime imports `ecr`.
 
 - `Open(Options)` returns a `Host`. `Options` holds `Path`, `Create`, `Catalog`, `Minter`, `DeedKind` and `Engine`,
   a func that builds the engine from the catalog; a nil `Engine` builds Jacquard. `Path` is required, with or without
@@ -755,7 +789,15 @@ Runtime imports `ecr`.
   `Cold`, each All kind that `Open` left Cold with its refusal, which matches `ErrBudget` or, for an entity alive with
   no component value, `ErrCold`; `Cold` is nil when every All kind is Warm.
 - `Host.Close` closes the engine, then the store, and returns `errors.Join` of their errors. The store is closed
-  whatever the engine answers.
+  whatever the engine answers. While a buffer holds a record that no flush has taken, `Close` closes nothing and
+  answers an error that matches `ErrPending`, naming each such system: flush the records, or `Discard` each such
+  buffer, and `Close` again.
+- `Host.Engine` holds every All kind whole after `Open`. `Hydrate` of an All kind replaces every entity of that kind,
+  so after `Open` a host does not call `Hydrate` for an All kind (see "Reading after a restart").
+- `ParseTraceparent(header)` is the facade's own: it returns the trace id and span id of a W3C `traceparent` header
+  with `ParseTraceID` and `ParseSpanID`, and refuses a wrong field count, version `ff`, flags that are not two
+  lowercase hex characters and an id that those refuse, with the zero ids and an error that matches `ErrSpanID` for
+  the span id and `ErrTraceID` otherwise.
 - `New(Config)` is `rt.New`, for a host that builds its `Runtime` over an engine and a `Committer` of its own.
 - `Migrate(path)` is `sqlite.Migrate`: it brings a store of user version 1 to user version 2, which `Open` accepts, and
   leaves a store of user version 2 as it is. A host calls it before `Open` on a store of an earlier release, which
@@ -812,6 +854,12 @@ Rows AD-01 to AD-05, L11-jacquard, L13-jacquard and L14-jacquard, in `rows/group
 serves the All kinds on Jacquard: each All kind Warm after one hydration, reads through generated handles and
 `ecd.Engine` equal to the store, declared queries equal to their SQL twins, a kind over its `Budget` left Cold, and a
 panic in a hydration that fails `Open`; and rows L11, L13 and L14 of the contract through `Open`.
+
+Rows RF-01 to RF-09, in `rows/groups/97-rf48.sh`, measure `Buffer.SetRef` and its refusals, on the fake store and
+through `Open` on the SQLite store; the doc of `Hydrate` of an All kind with the replacement it names; `ParseTraceparent`;
+`Result.Committed` against the store's `Log`; the owner check with the tag `ecrdebug` and without it; and the
+`ErrPending` of `Host.Close`, with `Buffer.Discard` and `Runtime.Pending`. Each has a plant that changes one line of a
+copy.
 
 ### Rows
 
