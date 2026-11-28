@@ -44,15 +44,32 @@ const opHead = 1 + 16 + 2 + 4
 // a deed with an op the store's state refuses is answered Refused; both are rolled back to their savepoint and
 // leave nothing. Commit returns the transaction's seq, the store's seq plus one, or 0 with the transaction rolled
 // back when no deed committed. A SQL error rolls the transaction back, answers every deed Unknown and returns 0
-// and the error. Commit keeps no deed and no value after it returns.
+// and the error. Commit keeps no deed and no value after it returns. Commit runs on the writer, so a Commit from the
+// callback of Rows, Scan, Log or LogTime succeeds.
 func (s *Store) Commit(deeds []ecd.Deed, out []rt.Outcome) (seq uint64, err error) {
+	return s.commitIf(false, 0, deeds, out)
+}
+
+// CommitAt commits as Commit does, only at the seq want: inside the transaction, before any deed is written, a store
+// whose seq plus one is not want refuses with an error that matches ErrSeq and names both seqs, rolls back and
+// commits nothing, and every deed is answered Unknown, as on any error of Commit. A want of 0, which no transaction
+// has, is always refused. With no deed CommitAt returns 0 and nil, as Commit does, and claims no seq. So a replay of
+// Log into a new store, one CommitAt per seq with the deeds of that seq, keeps each deed's seq, and a seq missing
+// from the replay, or a group whose every deed is refused, stops it at the next CommitAt instead of shifting every
+// later deed. A replayed deed's commit time is not restored.
+func (s *Store) CommitAt(want uint64, deeds []ecd.Deed, out []rt.Outcome) (seq uint64, err error) {
+	return s.commitIf(true, want, deeds, out)
+}
+
+// commitIf is Commit, and CommitAt when expect is true.
+func (s *Store) commitIf(expect bool, want uint64, deeds []ecd.Deed, out []rt.Outcome) (seq uint64, err error) {
 	if len(out) != len(deeds) {
 		return 0, fmt.Errorf("sqlite: commit: %d outcomes for %d deeds", len(out), len(deeds))
 	}
 	if len(deeds) == 0 {
 		return 0, nil
 	}
-	seq, err = s.commit(deeds, out)
+	seq, err = s.commit(deeds, out, expect, want)
 	if err != nil {
 		for i := range out {
 			out[i] = rt.Unknown
@@ -62,8 +79,9 @@ func (s *Store) Commit(deeds []ecd.Deed, out []rt.Outcome) (seq uint64, err erro
 	return seq, nil
 }
 
-// commit runs the transaction of Commit. Every error it returns is a SQL error, and the transaction is rolled back.
-func (s *Store) commit(deeds []ecd.Deed, out []rt.Outcome) (uint64, error) {
+// commit runs the transaction of Commit, and refuses a transaction whose seq is not want when expect is true. Every
+// error it returns but that refusal is a SQL error, and the transaction is rolled back.
+func (s *Store) commit(deeds []ecd.Deed, out []rt.Outcome, expect bool, want uint64) (uint64, error) {
 	tx, err := s.w.Begin()
 	if err != nil {
 		return 0, err
@@ -74,6 +92,9 @@ func (s *Store) commit(deeds []ecd.Deed, out []rt.Outcome) (uint64, error) {
 		return 0, err
 	}
 	next := prev + 1
+	if expect && next != want {
+		return 0, fmt.Errorf("the expected seq is %d and the transaction's seq %d: %w", want, next, ErrSeq)
+	}
 	at := time.Now().UnixMilli()
 	committed := 0
 	for i := range deeds {

@@ -25,7 +25,7 @@ const sqlEntity = `SELECT id, cid, value FROM state WHERE id = ?1 ORDER BY cid`
 // sqlBodyValue reads the stored value of one component of one entity. ?1 is the eid and ?2 the cid.
 const sqlBodyValue = `SELECT value FROM state WHERE id = ?1 AND cid = ?2`
 
-const sqlLog = `SELECT d.seq, d.ord, d.id, d.trace_id, d.span_id, b.body FROM deed d JOIN deed_body b ON b.id = d.id
+const sqlLog = `SELECT d.seq, d.ord, d.id, d.trace_id, d.span_id, b.body, d.at FROM deed d JOIN deed_body b ON b.id = d.id
 WHERE d.seq > ?1 ORDER BY d.seq, d.ord`
 
 // Hydrate loads every All kind of cat into e from one read transaction on a connection of its own, with the reader's
@@ -42,11 +42,15 @@ WHERE d.seq > ?1 ORDER BY d.seq, d.ord`
 // returns with no change to the engine, as for any error of its source (E7), and the kind stays Cold; the host reads
 // it with Rows and Scan. An error stops, rolls the transaction back and is returned wrapped with its kind, or with
 // "start" for e.Start; for a kind with a live entity with no component value it is that refusal. Hydrate returns the
-// seq.
+// seq. A Hydrate from the callback of Rows, Scan, Log or LogTime answers an error that matches ErrNested at once.
 func (s *Store) Hydrate(e ecd.Engine, cat *ecd.Catalog) (seq uint64, err error) {
 	if cat == nil {
 		return 0, errors.New("sqlite: hydrate: catalog is nil")
 	}
+	if err := s.enter("hydrate"); err != nil {
+		return 0, err
+	}
+	defer s.leave()
 	if err := s.r.Ping(); err != nil { // a closed store refuses, as the reader does
 		return 0, fmt.Errorf("sqlite: hydrate: %w", err)
 	}
@@ -83,8 +87,10 @@ func (s *Store) Hydrate(e ecd.Engine, cat *ecd.Catalog) (seq uint64, err error) 
 // Rows calls f once, inside one read transaction on the reader, with the store's seq and a RowSource of the stored
 // values of the entities ids of kind k, in eid order, then CID order. ids may be in any order and may repeat. An
 // eid of another kind than k is an error before f is called. An entity that is not alive in the store, or alive with
-// no component value, yields no row. f runs inside the transaction, so it must not call Hydrate, Log or Rows; the
-// source is valid only until f returns. An error of f is returned unchanged.
+// no component value, yields no row. f runs inside the transaction on the one reader connection: a call of Hydrate,
+// Rows, Scan, Log, LogTime or Body from f answers an error that matches ErrNested at once, and a Commit from f
+// succeeds while the source goes on yielding the values at seq at. The source is valid only until f returns. An error
+// of f is returned unchanged.
 func (s *Store) Rows(k ecd.Kind, ids []eid.ID, f func(at uint64, src ecd.RowSource) error) error {
 	for _, id := range ids {
 		if ecd.KindOf(id) != k {
@@ -94,6 +100,10 @@ func (s *Store) Rows(k ecd.Kind, ids []eid.ID, f func(at uint64, src ecd.RowSour
 	ids = slices.Clone(ids)
 	slices.SortFunc(ids, func(a, b eid.ID) int { return bytes.Compare(a[:], b[:]) })
 	ids = slices.Compact(ids)
+	if err := s.enter("rows"); err != nil {
+		return err
+	}
+	defer s.leave()
 	tx, err := s.r.Begin()
 	if err != nil {
 		return fmt.Errorf("sqlite: rows: %w", err)
@@ -117,8 +127,13 @@ func (s *Store) Rows(k ecd.Kind, ids []eid.ID, f func(at uint64, src ecd.RowSour
 // returns the store's seq, the extended slice and true. An entity that holds no value of c, which includes an entity
 // that is not alive, answers the seq, dst and false; a value stored as NULL, of length 0, appends nothing and answers
 // true. Body reads no catalog: it answers the value of any component, and it is how a host reads a body, the value of
-// any length that the store holds whole and no engine holds. Body implements ecd.BodyReader.
+// any length that the store holds whole and no engine holds. A Body from the callback of Rows, Scan, Log or LogTime
+// answers an error that matches ErrNested at once. Body implements ecd.BodyReader.
 func (s *Store) Body(id eid.ID, c ecd.CID, dst []byte) (at uint64, b []byte, ok bool, err error) {
+	if err := s.enter("body"); err != nil {
+		return 0, dst, false, err
+	}
+	defer s.leave()
 	tx, err := s.r.Begin()
 	if err != nil {
 		return 0, dst, false, fmt.Errorf("sqlite: body: %w", err)
@@ -262,38 +277,55 @@ func (s rowSource) Next(r *ecd.Row) (bool, error) {
 }
 
 // Log calls f with each committed deed whose seq is above after, in seq order, then ord order, from one read
-// transaction on the reader. f runs inside that transaction, so it must not call Hydrate, Log or Rows. An error of f
-// stops and is returned unchanged; a malformed deed is an error that matches ErrSchema.
+// transaction on the reader, so a deed committed while Log runs is not yielded. f runs inside that transaction: a
+// call of Hydrate, Rows, Scan, Log, LogTime or Body from f answers an error that matches ErrNested at once, and a
+// Commit from f succeeds. An error of f stops and is returned unchanged; a malformed deed is an error that matches
+// ErrSchema.
 func (s *Store) Log(after uint64, f func(seq uint64, d ecd.Deed) error) error {
+	return s.log("log", after, func(seq uint64, _ int64, d ecd.Deed) error { return f(seq, d) })
+}
+
+// LogTime calls f as Log does, with each deed's commit time as well: the Unix milliseconds that Commit stored for the
+// deed, which every deed of one transaction shares. The time is kept for audit; no read of the store depends on it.
+func (s *Store) LogTime(after uint64, f func(seq uint64, ms int64, d ecd.Deed) error) error {
+	return s.log("log time", after, f)
+}
+
+// log is Log and LogTime, op naming the call in its errors.
+func (s *Store) log(op string, after uint64, f func(seq uint64, ms int64, d ecd.Deed) error) error {
 	if after >= math.MaxInt64 {
 		return nil // no stored seq is above it
 	}
+	if err := s.enter(op); err != nil {
+		return err
+	}
+	defer s.leave()
 	tx, err := s.r.Begin()
 	if err != nil {
-		return fmt.Errorf("sqlite: log: %w", err)
+		return fmt.Errorf("sqlite: %s: %w", op, err)
 	}
 	defer tx.Rollback() // the reader writes nothing
 	rows, err := tx.Query(sqlLog, int64(after))
 	if err != nil {
-		return fmt.Errorf("sqlite: log: %w", err)
+		return fmt.Errorf("sqlite: %s: %w", op, err)
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var seq, ord int64
+		var seq, ord, at int64
 		var id, trace, span, body []byte
-		if err := rows.Scan(&seq, &ord, &id, &trace, &span, &body); err != nil {
-			return fmt.Errorf("sqlite: log: %w", err)
+		if err := rows.Scan(&seq, &ord, &id, &trace, &span, &body, &at); err != nil {
+			return fmt.Errorf("sqlite: %s: %w", op, err)
 		}
 		d, err := decodeDeed(id, ord, trace, span, body)
 		if err != nil {
-			return fmt.Errorf("sqlite: log: seq %d: %w", seq, err)
+			return fmt.Errorf("sqlite: %s: seq %d: %w", op, seq, err)
 		}
-		if err := f(uint64(seq), d); err != nil {
+		if err := f(uint64(seq), at, d); err != nil {
 			return err
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return fmt.Errorf("sqlite: log: %w", err)
+		return fmt.Errorf("sqlite: %s: %w", op, err)
 	}
 	return nil
 }

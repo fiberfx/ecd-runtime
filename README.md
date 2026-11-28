@@ -294,7 +294,8 @@ Every sentinel of ecr holds the error of the package that defines it, so `errors
 | Error or outcome | When |
 |---|---|
 | `ErrConfig` | `Open` with no `Path`, `Catalog` or `Minter`, a `DeedKind` that is not a kind, or an `Engine` func that returns no engine; `Register` with an empty or repeated name. Nothing is made. |
-| `ErrExist` | `Open` with `Create` at a path where anything exists. |
+| `ErrExist` | `Open` with `Create` at a path where anything exists, or where no file is but a `-wal` or `-shm` file, which `Create` never removes. |
+| `ErrHeld` | `Open` of a store that another owner holds, through an `Open` in this process or another; the error names the store, and nothing is opened. The kernel drops the lock on `Close`, on exit and on a kill, so a standby retries `Open`. A lock file that cannot be opened for writing is another error, which names it and its cause. |
 | `ErrSchema` | `Open` of a file that is not an owner store of the current schema (a v0.5.x store needs `Migrate`). |
 | `ErrRef` | `Flush` of a record that names no entity of its buffer, or of a `SetRef` whose target is not an entity of its buffer (the zero `Ref`, a placeholder of another buffer or an earlier flush, an entity that the buffer destroys) or whose component is not eid-typed; the error names the record and the component. Every collected buffer's records are dropped. Also `Result.Spawned` of a `Ref` that is not the placeholder of a spawn that the flush committed. |
 | `ErrKind` | `Flush` of an op on an entity whose kind the catalog does not declare, or a spawn eid of another kind than the spawn's. Nothing is committed, and every collected buffer's records are dropped. |
@@ -303,6 +304,8 @@ Every sentinel of ecr holds the error of the package that defines it, so `errors
 | `ErrCold` | `Engine.Get` of an entity, or a query, of an All kind that is not hydrated: one that `Open` left Cold because its rows exceed its `Budget` or it holds an entity alive with no component value. Read the store. Also `h.Cold[kind]` after `Open` for the second case, naming the entity. |
 | `ErrBudget` | `h.Cold[kind]` after `Open`: the stored rows of that All kind exceed its `Budget`, so it stays Cold. `Open` itself returns no error for it. |
 | `ErrStale` | `Open` when the engine panicked while it loaded an All kind; the engine and the store are closed, and a new `Open` builds a new engine. Also every read, and the error of `Flush`, once the engine failed in `Apply`. |
+| `ErrNested` | A read of the store, or of a `Reader` (`Hydrate`, `Rows`, `Scan`, `Log`, `LogTime`, `Body`), from the callback of its `Rows`, `Scan`, `Log` or `LogTime`, or from another goroutine while such a read runs: the reader is one connection, which the running read holds, so the call answers at once where it would wait forever. A `Commit` from a callback succeeds. |
+| `ErrSeq` | `Store.CommitAt` at a seq other than the store's seq plus one; nothing is committed. |
 | `ErrPending` | `Host.Close` while a buffer holds a record that no `Flush` has taken. The error names each such system with its number of records, and nothing is closed: `Flush`, or `Buffer.Discard` each such buffer, then `Close` again. |
 | `ErrOwner` | In a build with the tag `ecrdebug` (`go test -tags ecrdebug`, `go build -tags ecrdebug`), `Flush` or `Register` from a goroutine other than the owner, the goroutine of the first `Flush`; the refused `Flush` leaves every buffer as it was. Without the tag no check runs. |
 | `Refused`, `Conflict` | Not errors: `Flush` returns nil and `Result.Outcomes` names each deed's outcome. `Refused`: the store's state does not allow the deed. `Conflict`: the deed's eid is already committed (a retry). Only `Committed` deeds reach the engine. |
@@ -672,13 +675,28 @@ the parent directory. The main module `go/` does not require the driver.
 
 #### What the store gives
 
-- `Create(path)` makes the store file. It refuses a path at which anything exists, with an error that matches
-  `ErrExist`, and changes nothing. It sets the page size to 4096 bytes and auto-vacuum to incremental before the first
-  table, then the journal to WAL, then creates the schema and sets `user_version` to 2. After a failure it removes the
-  files it made.
-- `Open(path)` returns the `Store`. It never creates a file, and a missing path is an error. It refuses a file whose
-  `user_version` is not 2 or whose journal mode is not WAL, with an error that matches `ErrSchema`. It opens one writer
-  connection and one reader connection, and each holds a connection before `Open` returns.
+- `Create(path)` makes the store file. It refuses a path at which anything exists, and a path with no file but a
+  `-wal` or `-shm` file, with an error that matches `ErrExist` and names the file, and changes nothing. It then takes
+  the store's lock (below), looks again under it, sets the page size to 4096 bytes and auto-vacuum to incremental
+  before the first table, then the journal to WAL, then creates the schema, sets `user_version` to 2 and drops the
+  lock. After a failure it removes the files it made; the lock file stays.
+- `Open(path)` returns the `Store`. It never creates the store file: a missing path is an error that makes no file. It
+  takes the store's lock: an exclusive `flock` on `<path>.lock`, beside the store's real path, which it makes, for an
+  existing store, when it is absent. While another owner holds it, through `Open` or `Create` in this process or another, `Open` answers an
+  error that names the store and matches `ErrHeld`, before it opens a connection; a lock file that cannot be opened
+  for writing answers an error that names it and its cause. It refuses a file whose `user_version` is not 2 or whose
+  journal mode is not WAL, with an error that matches `ErrSchema`. It opens one writer connection and one reader
+  connection, and each holds a connection before `Open` returns. The lock is held until `Close`, and the kernel drops
+  it when the process exits or is killed, so a standby's next `Open` succeeds with no file removed by hand.
+- `OpenReader(path)` returns a `Reader`: the store opened to read only, beside the owner that holds it, for a standby
+  server or an agent that diagnoses an entity. It takes no lock. Its one connection is opened in mode `ro` with
+  `busy_timeout` of 2000 ms and `query_only` on, so the database refuses any write through it, and it never creates,
+  repairs or migrates a file: a missing path is an error that makes no file, and a file that is not an owner store of
+  user version 2 matches `ErrSchema` and is left as it is. Its methods are `Rows`, `Scan`, `Log`, `LogTime` and
+  `Body`, the `Store`'s with the `Store`'s signatures, each from one read transaction, so that every row or deed it
+  yields is that of one seq while the owner commits, and `Close`; it has no `Commit` and no `Hydrate`. `*Reader` is an
+  `ecd.Scanner` and an `ecd.BodyReader`. A `Reader` is used by one goroutine at a time; a goroutine that reads
+  concurrently opens its own.
 - The writer opens an immediate transaction, with `busy_timeout` of 2000 ms, foreign keys on and `synchronous` FULL.
   The reader has `busy_timeout` of 2000 ms and `query_only` on.
 - `Migrate(path)` brings the store at `path` to the user version that `Open` accepts, in one transaction of its own
@@ -689,6 +707,10 @@ the parent directory. The main module `go/` does not require the driver.
   that matches `ErrSchema`, and nothing changes. No `Store` may be open on `path` while it runs.
 - `Store.Commit(deeds, out)` is the `rt.Committer`. It commits the deeds of one flush in one SQLite transaction and
   writes one `rt.Outcome` per deed into `out`.
+- `Store.CommitAt(seq, deeds, out)` commits as `Commit` does, only at the seq `seq` the caller expects: a store whose
+  seq plus one is another refuses with an error that matches `ErrSeq` and names both seqs, commits nothing and answers
+  every deed `Unknown`. A replay of `Log` into a new store, one `CommitAt` per seq, keeps every eid and seq, and a
+  missing seq stops it instead of shifting every later deed. A replayed deed's commit time is not restored.
 - `Store.Hydrate(e, cat)` loads every kind of residency `All` of the catalog into a fresh engine and returns the seq.
   When the catalog has no All kind and the seq is above 0, it calls the engine's `Start` with the seq.
 - `Store.Rows(k, ids, f)` calls `f` once, inside one read transaction, with the seq of the store and a `RowSource` of
@@ -698,12 +720,20 @@ the parent directory. The main module `go/` does not require the driver.
   unchanged.
 - `Store.Scan(k, c, after, f)` calls `f` once, inside one read transaction, with the seq of the store and the stored
   values of component `c` of the entities of kind `k` above `after`, in eid order; `*Store` is an `ecd.Scanner`.
-- `Store.Log(after, f)` calls `f` with each committed deed of a seq above `after`, in seq order and then ord order. An
-  error of `f` stops the walk and is returned unchanged. A body that does not decode matches `ErrSchema`.
-- `Store.Close` closes both connections, and a second `Close` returns nil.
-- `ErrExist` is matched by a `Create` that finds a file at its path. `ErrSchema` is matched by an `Open` of a file that
-  is not an owner store of user version 2, by a `Migrate` of a file that is not an owner store of user version 1 or 2
-  and by a `Log` that reads a malformed body, trace id or span id.
+- `Store.Log(after, f)` calls `f` with each committed deed of a seq above `after`, in seq order and then ord order,
+  from one read transaction. An error of `f` stops the walk and is returned unchanged. A body that does not decode
+  matches `ErrSchema`. `Store.LogTime(after, f)` is `Log` with each deed's commit time as well, the Unix milliseconds
+  that `Commit` stored, which the deeds of one transaction share; `Log` is unchanged.
+- The reader of a `Store` is one connection, which `Rows`, `Scan`, `Log` and `LogTime` hold while their callback runs.
+  A call of `Hydrate`, `Rows`, `Scan`, `Log`, `LogTime` or `Body` from that callback answers, at once, an error that
+  names the call and matches `ErrNested`, and the outer read returns it as the callback's error; a `Commit` from the
+  callback runs on the writer and succeeds. The same holds for a `Reader`.
+- `Store.Close` closes both connections, then drops the lock, and a second `Close` returns nil.
+- `ErrExist` is matched by a `Create` that finds a file, a `-wal` or a `-shm` file at its path. `ErrHeld` is matched by
+  an `Open` or a `Create` of a store that another owner holds. `ErrSchema` is matched by an `Open` or an `OpenReader`
+  of a file that is not an owner store of user version 2, by a `Migrate` of a file that is not an owner store of user
+  version 1 or 2 and by a `Log` that reads a malformed body, trace id or span id. `ErrNested` and `ErrSeq` are matched
+  as above.
 
 A `Store` is used on the owner goroutine only. The tables are `entity` (one row per entity, with the seq of its last
 change and the seq of its destroy), `state` (one row per component value of an entity, whatever its kind), `deed` and
@@ -777,6 +807,9 @@ that the engine has not applied.
 5. With no committed deed the transaction is rolled back, and `Commit` returns 0 and a nil error.
 6. Otherwise the transaction commits, and `Commit` returns its seq.
 
+`CommitAt` adds one check to step 2: when the seq of the transaction is not the seq the caller expects, it rolls back
+before any deed is written, writes `Unknown` into every outcome and returns 0 and an error that matches `ErrSeq`.
+
 An SQL error in step 2 to 6 rolls the transaction back, writes `Unknown` into every outcome and returns 0 and the error
 wrapped with the text `sqlite: commit: `. A value of length 0 is stored as NULL. `Commit` keeps no deed and no value
 after it returns.
@@ -804,16 +837,21 @@ deed whose transaction failed. Only a deed answered `Committed` reaches the engi
   index per declared query.
 - `Conflict` is answered only for a deed whose eid is committed. With one writer there is no revision conflict, and an
   entity row carries no revision. The seq of the first commit of a retried deed is not returned.
-- The store takes no file lock and expects one owner process per file. Two processes would keep the seq consistent, but
-  each engine would miss the deeds of the other.
+- The lock is a `flock` of one machine: it does not hold across machines, and two hard links of one file, or a
+  filesystem that emulates `flock`, are not measured. `Migrate` takes no lock, so no `Store` may be open while it runs.
+  On Windows the lock is `LockFileEx` on the first byte of the lock file, which builds and is not measured.
+- A `Reader` is one connection. On a store that no owner holds it makes the `-wal` and `-shm` files that a WAL reader
+  needs when they are absent, and leaves them after `Close`; in a folder it cannot write, with no `-shm` file,
+  `OpenReader` fails, so a read-only mount is not served.
 - A value is stored in the row of its component whatever its size; a large value is not split into a separate table.
 - The deed kind is provisional: the tests of the module use kind `ded` of system `tst`, a code registered nowhere.
 - On macOS the writer also sets `fullfsync` and `checkpoint_fullfsync`. The rows run on Linux and do not measure them.
 
 Rows SQ-01 to SQ-14, in `rows/groups/78-sq40.sh`, SQ-20 to SQ-22, in `rows/groups/79-sq50.sh`, SQ-30 with the
 plants SQ-22q and SQ-22r, in `rows/groups/80-fx51.sh`, SP-03 to SP-06 with the plants SP-05p to SP-05s of `Migrate`,
-in `rows/groups/86-sp60.sh`, L12-model, in `rows/groups/50-j0m.sh`, and MQ-01, in `rows/groups/85-mq60.sh`, measure
-the module. They load the driver and its modules from the offline module inputs.
+in `rows/groups/86-sp60.sh`, L12-model, in `rows/groups/50-j0m.sh`, MQ-01, in `rows/groups/85-mq60.sh`, and LK-01 to
+LK-05, RD-01 to RD-05, NG-01, LT-01 and CA-01, in `rows/groups/98-st44.sh` (the lock, `Create`'s stale files, the
+reader, the nested-call guard, `LogTime` and `CommitAt`), measure the module. They load the driver and its modules from the offline module inputs.
 
 ### One import for a host
 
@@ -848,6 +886,9 @@ package of Entity Component Runtime imports `ecr`.
   with `ParseTraceID` and `ParseSpanID`, and refuses a wrong field count, version `ff`, flags that are not two
   lowercase hex characters and an id that those refuse, with the zero ids and an error that matches `ErrSpanID` for
   the span id and `ErrTraceID` otherwise.
+- `OpenReader(path)` is `sqlite.OpenReader`, and `Reader` is `sqlite.Reader`: a standby or an agent reads the store of
+  a `Host` that holds it, with `Rows`, `Scan`, `Log`, `LogTime` and `Body`, and cannot write. A second `Open` of a held
+  store answers `ErrHeld`; `ErrNested` and `ErrSeq` are the store's (see "Checking errors").
 - `New(Config)` is `rt.New`, for a host that builds its `Runtime` over an engine and a `Committer` of its own.
 - `Migrate(path)` is `sqlite.Migrate`: it brings a store of user version 1 to user version 2, which `Open` accepts, and
   leaves a store of user version 2 as it is. A host calls it before `Open` on a store of an earlier release, which

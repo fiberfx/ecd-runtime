@@ -1,7 +1,23 @@
 // Package sqlite is an owner store of Entity Component Runtime in one SQLite file. A host passes a *Store to the
 // Runtime as its rt.Committer, so that committed deeds outlive the process. After a restart, Hydrate brings a fresh
 // engine to the store's seq with every All kind as it was committed, Log yields the committed deeds for replay, and
-// Rows reads given entities of one kind at the store's seq.
+// Rows reads given entities of one kind at the store's seq. One owner holds a store at a time, and a Reader reads it
+// beside the owner and never writes.
+//
+// # One owner and readers
+//
+// Open and Create take an exclusive flock on the lock file "<path>.lock", beside the store's real path, without
+// waiting; a second Open or Create while another owner holds it, in this process or another, answers an error that
+// matches ErrHeld before any connection is opened. Open holds the lock until Close, which drops it after both
+// connections have closed; the kernel drops it when the process exits or is killed, so the next Open succeeds with no
+// file removed. The lock file stays. A standby that waits for the lock retries Open. OpenReader takes no lock: it opens
+// one connection in mode ro with query_only, which reads the store while its owner holds it, refuses every write and
+// never creates, repairs or migrates a file. Its reads are the Store's Rows, Scan, Log, LogTime and Body.
+//
+// The reader of a Store, and of a Reader, is one connection, and each read holds it for its read transaction, while
+// its callback runs. A read of the same store made then, from the callback or from another goroutine, answers an
+// error that matches ErrNested at once, where it would wait for the connection forever; a Commit from a callback runs
+// on the writer and succeeds.
 //
 // # Tables
 //
@@ -29,6 +45,10 @@
 //  3. Commit when at least one deed committed, and return the transaction's seq. Otherwise roll back and
 //     return 0.
 //
+// CommitAt takes the seq the caller expects and refuses, after step 1 and before any deed is written, a transaction
+// whose seq is another, with an error that matches ErrSeq; nothing is committed. A replay of Log through CommitAt
+// keeps every seq, and a missing seq stops it instead of shifting every later deed.
+//
 // Each deed is answered one rt.Outcome. Conflict and Refused are read from a statement that changed no row, never
 // from the text of an error:
 //
@@ -51,7 +71,7 @@
 // that holds an entity alive with no component value, and no body, is refused with an error that matches
 // ecd.ErrCold, before the engine changes, and stays Cold. Hydrate reads no value of a Touched kind; Rows reads such
 // values back for given entities. Log yields the deeds above a seq, in seq order, then Ord order, from one read
-// transaction.
+// transaction, and LogTime yields each with its commit time in Unix milliseconds.
 //
 // When the catalog has no All kind and the seq is above 0, Hydrate calls the engine's Start at the seq, so that a new
 // engine takes it with no kind loaded. Hydrating an All kind makes the engine serve it from memory. ecr.Open hydrates
@@ -61,7 +81,8 @@
 //
 // # Settings
 //
-// Create refuses a path where anything exists. It sets page_size 4096 and auto_vacuum INCREMENTAL before the first
+// Create refuses a path where anything exists, and a path with no file but a -wal or a -shm file, which it never
+// removes. It sets page_size 4096 and auto_vacuum INCREMENTAL before the first
 // table, then journal_mode WAL, and writes the schema and user_version 2 in one transaction. Open never creates or
 // migrates a file, and refuses a file whose user_version is not 2 or whose journal_mode is not wal. Migrate brings
 // a store of user_version 1, whose deed table has no trace_id and span_id, to user_version 2. The writer is one
@@ -81,6 +102,11 @@
 //   - Rows yields no row both for an entity that is not alive and for one alive with no component value.
 //   - Conflict is answered only for a deed whose eid is committed; the first seq and Ord of that deed are not
 //     returned.
-//   - No file lock: one owner process per file. Two processes keep the seq consistent, since it is read inside
-//     BEGIN IMMEDIATE, but each engine misses the other's deeds.
+//   - The lock is a flock of one machine: it does not hold across machines, and two hard links of one file, or a
+//     file on a filesystem that emulates flock, are not measured. Migrate takes no lock. On Windows the lock is
+//     LockFileEx on the first byte of the lock file, built and not measured.
+//   - A Reader opens one connection: it is used by one goroutine at a time, and a goroutine that reads concurrently
+//     opens a Reader of its own. On a store that no owner holds, a Reader makes the -wal and -shm files that a WAL
+//     reader needs when they are absent, and leaves them after Close. In a folder it cannot write, with no -shm file,
+//     OpenReader fails (SQLite answers SQLITE_READONLY_DIRECTORY): a read-only mount is not served.
 package sqlite
