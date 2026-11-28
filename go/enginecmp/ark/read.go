@@ -11,7 +11,7 @@ import (
 )
 
 // value returns the bytes that a live entity holds for a component it has: the array of a component without
-// pointers, the slice of a component with pointers and nil for a tag. The result aliases the Ark column and is
+// pointers, the slice of a component with pointers, which no Set fills (ENG-2), and nil for a tag. The result aliases the Ark column and is
 // valid until the next change of the world.
 func (ks *kindState) value(ent ecs.Entity, d ecd.ComponentDef) []byte {
 	u := ks.world.Unsafe()

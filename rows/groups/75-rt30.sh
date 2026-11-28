@@ -93,7 +93,7 @@ rt30_plant RT-31cp "TestL31Cascade fails on the plant" TestL31Cascade flush.go \
 go_row RT-32 rt30 "TestCheck and TestFlush rc=0" /w/go test -run '^(TestCheck|TestFlush)' ./rt/
 rt30_plant RT-32p "TestCheck fails on the plant" TestCheck check.go 's/if st\.destroyed {/if false {/'
 rt30_plant RT-32q "TestCheck fails on the plant" TestCheck check.go \
-  's/case def\.Form != ecd\.Tag && !def\.Pointers && len(op\.Value) != def\.Size:/case false:/'
+  's/case def\.Form != ecd\.Tag && len(op\.Value) != def\.Size:/case false:/'
 rt30_plant RT-32r "TestFlushDropped fails on the plant" TestFlushDropped flush.go 's/n += bufs\[i\]\.Len()/n++/'
 
 # RT-37: the engine packages do not depend on package rt. PASS when the list has a line and none is that package.

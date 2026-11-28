@@ -4,8 +4,8 @@
 //
 // The adapter holds one Ark world per declared kind. Each declared CID maps to one Ark component per world, whose Go
 // type is made with reflect.StructOf and holds one field named after the CID, so two CIDs never share a type. A
-// Component or an Edge without Pointers holds a byte array of its Size, one with Pointers holds a byte slice of any
-// length, and a Tag holds an empty struct. A kind keeps the map from eid to Ark entity and its reverse. An entity
+// Component or an Edge without Pointers holds a byte array of its Size, one with Pointers a byte slice that stays
+// empty, since the adapter refuses a Set and a row of it (ENG-2), and a Tag holds an empty struct. A kind keeps the map from eid to Ark entity and its reverse. An entity
 // with no component is an Ark entity with no component, held and counted.
 //
 // New accepts the catalogs that the reference model (go/engine/jacquard/model) accepts, with two exceptions: it
@@ -155,7 +155,7 @@ func repeats[T comparable](list []T) bool {
 
 // componentType returns the Go type of a component: a struct with one field named after the CID, so that two CIDs
 // never share a type. The field is a byte array of Size bytes for a component without Pointers, a byte slice for a
-// component with Pointers and an empty struct for a tag.
+// component with Pointers, which no Set fills (ENG-2), and an empty struct for a tag.
 func componentType(d ecd.ComponentDef) (t reflect.Type, err error) {
 	defer func() {
 		if r := recover(); r != nil {

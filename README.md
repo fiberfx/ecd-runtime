@@ -201,8 +201,9 @@ The rules are in Reference, under "Starting a host".
 deed. The zero values mean no trace and no span. The flush that empties the buffer resets them, but a buffer that
 records nothing keeps them until its next deed, so a host that traces only some units of work calls `Span` with the
 zero values for the others. `ecr.ParseTraceparent(header)` returns both ids from a W3C `traceparent` header,
-`00-<trace id>-<span id>-<flags>`, and refuses a header with another field count, version `ff` or an id that
-`ParseTraceID` or `ParseSpanID` refuses. From `Example_span`:
+`00-<trace id>-<span id>-<flags>`, and refuses a version `00` header with another field count, version `ff` or an id
+that `ParseTraceID` or `ParseSpanID` refuses; a higher version reads its first four fields and accepts anything after
+a dash that follows the flags, as W3C Trace Context's versioning asks. From `Example_span`:
 
 ```go
 dir, err := os.MkdirTemp("", "ecr-span")
@@ -916,8 +917,8 @@ package of Entity Component Runtime imports `ecr`.
 - `Host.Engine` holds every All kind whole after `Open`. `Hydrate` of an All kind replaces every entity of that kind,
   so after `Open` a host does not call `Hydrate` for an All kind (see "Reading after a restart").
 - `ParseTraceparent(header)` is the facade's own: it returns the trace id and span id of a W3C `traceparent` header
-  with `ParseTraceID` and `ParseSpanID`, and refuses a wrong field count, version `ff`, flags that are not two
-  lowercase hex characters and an id that those refuse, with the zero ids and an error that matches `ErrSpanID` for
+  with `ParseTraceID` and `ParseSpanID`, and refuses a version `00` header of another field count, a higher version
+  with no dash after the flags, version `ff`, flags that are not two lowercase hex characters and an id that those refuse, with the zero ids and an error that matches `ErrSpanID` for
   the span id and `ErrTraceID` otherwise.
 - `OpenReader(path)` is `sqlite.OpenReader`, and `Reader` is `sqlite.Reader`: a standby or an agent reads the store of
   a `Host` that holds it, with `Rows`, `Scan`, `Log`, `LogTime` and `Body`, and cannot write. A second `Open` of a held

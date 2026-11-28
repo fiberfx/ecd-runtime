@@ -30,6 +30,9 @@
 #   WA-11    TestParseTraceparent (go/ecr), A6: a version above 00 reads the first four fields and anything after a
 #            dash that follows the flags
 #   WA-11p   plant: every version is held to exactly four fields (ecr/trace.go; TestParseTraceparent)
+#   WA-12    TestCheck (go/rt), A4 before the commit: the runtime's check refuses a Set of a component with Pointers,
+#            of any length and of its Size, with ErrOp, as every engine does, so no deed an engine refuses commits (E7)
+#   WA-12p   plant: the check accepts a Set of a component with Pointers of its Size (rt/check.go; TestCheck)
 #
 # wa25_plant id expect mod pkg test case file sedexpr: copies /w/go to a temporary directory, applies the one-line sed
 # to go/<file> there and runs only the named test of package pkg in module directory go/<mod> of the copy. The copy is
@@ -101,3 +104,6 @@ go_row WA-10 wa25 "FuzzDecodeDeed seeds rc=0" /w/go/sqlite test -run '^FuzzDecod
 go_row WA-11 wa25 "TestParseTraceparent rc=0" /w/go/ecr test -run '^TestParseTraceparent$' .
 wa25_plant WA-11p "TestParseTraceparent fails on the plant" ecr . TestParseTraceparent "" ecr/trace.go \
   's/^\(\t*\)if f\[0\] == "00" && len(f) != 4 {$/\1if len(f) != 4 {/'
+go_row WA-12 wa25 "TestCheck rc=0" /w/go test -run '^TestCheck$' ./rt/
+wa25_plant WA-12p "TestCheck fails on the plant" . ./rt/ TestCheck "" rt/check.go \
+  's/^\(\t*\)case def\.Form != ecd\.Tag && def\.Pointers:$/\1case false:/'

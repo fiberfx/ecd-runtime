@@ -12,7 +12,7 @@ import (
 const (
 	cidWord = ecd.CID(1) // a component of 8 bytes
 	cidMark = ecd.CID(2) // a tag
-	cidText = ecd.CID(3) // a component with pointers, of any length
+	cidText = ecd.CID(3) // a component with pointers, which has no byte form
 	cidNone = ecd.CID(9) // not declared
 )
 
@@ -70,8 +70,8 @@ func TestCheck(t *testing.T) {
 		{"no deed", nil},
 		{"a deed without an op", []ecd.Deed{deed(0)}},
 		{"every op code", []ecd.Deed{
-			deed(0, spawn(a), set(a, cidWord, word), set(a, cidMark, nil), set(a, cidText, []byte("abc"))),
-			deed(1, unset(a, cidMark), set(b, cidWord, word), set(b, cidText, nil), unset(b, cidWord), destroy(c)),
+			deed(0, spawn(a), set(a, cidWord, word), set(a, cidMark, nil)),
+			deed(1, unset(a, cidMark), set(b, cidWord, word), unset(b, cidText), unset(b, cidWord), destroy(c)),
 		}},
 		{"an empty value for a tag", []ecd.Deed{deed(0, set(a, cidMark, []byte{}))}},
 		{"a set of an eid across deeds", []ecd.Deed{deed(0, set(a, cidWord, word)), deed(1, set(a, cidWord, word))}},
@@ -107,6 +107,9 @@ func TestCheck(t *testing.T) {
 		{"set after destroy, two deeds", []ecd.Deed{deed(0, destroy(a)), deed(1, set(a, cidWord, word))}, ecd.ErrOp},
 		{"unset after destroy", []ecd.Deed{deed(0, destroy(a), unset(a, cidWord))}, ecd.ErrOp},
 		{"destroy after destroy", []ecd.Deed{deed(0, destroy(a), destroy(a))}, ecd.ErrOp},
+		{"set of a component with pointers", []ecd.Deed{deed(0, set(a, cidText, []byte("abc")))}, ecd.ErrOp},
+		{"set of a component with pointers, of its Size", []ecd.Deed{deed(0, set(a, cidText, make([]byte, 16)))}, ecd.ErrOp},
+		{"set of a component with pointers, with no value", []ecd.Deed{deed(0, set(a, cidText, nil))}, ecd.ErrOp},
 	}
 	for _, g := range bad {
 		err := x.check(g.deeds)
