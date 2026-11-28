@@ -123,7 +123,7 @@ if sel SP-07p sp60; then
     say SP-07p "$sp60_want" "go/engine/jacquard/engine.go is absent" CNM
   else
     cp "$sp60_f" "$sp60_pd/orig.go"
-    sed -i 's/^\t\tcase a\.Ord < b\.Ord:$/\t\tcase a.TraceID == b.TraceID:/' "$sp60_f"
+    sed -i 's/{ return cmp\.Compare(a\.Ord, b\.Ord) }$/{ return cmp.Compare(a.TraceID[0], b.TraceID[0]) }/' "$sp60_f"
     sp60_c=$(diff "$sp60_pd/orig.go" "$sp60_f" | grep -c '^>')
     sp60_n=$(sp60_reads "$sp60_pd/go/engine" "$sp60_pd/go/enginecmp" | wc -l | tr -d ' ')
     if [ "$sp60_c" -ne 1 ]; then

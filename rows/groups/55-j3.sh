@@ -90,8 +90,8 @@ go_row J3-03 j3 "TestJ3_03 rc=0" /w/go test -run '^TestJ3_03$' ./engine/jacquard
 j3_plant J3-03p "TestJ3_03 fails on the plant" TestJ3_03 engine.go 's/if _, dup := en\.byCID\[c\.cid\]; dup {/if false {/'
 
 go_row J3-04 j3 "TestJ3_04 rc=0" /w/go test -run '^TestJ3_04$' ./engine/jacquard/
-j3_plant J3-04p "TestJ3_04 fails on the plant" TestJ3_04 engine.go 's/if err := en\.check(seq, deeds); err != nil {/if err := en.check(seq, deeds[:0]); err != nil {/'
-j3_plant J3-04pf "TestJ3_04 fails on the plant" TestJ3_04 engine.go '/^func (en \*Engine) check(/,/inOrder/s/range inOrder(deeds) {/range deeds {/'
+j3_plant J3-04p "TestJ3_04 fails on the plant" TestJ3_04 engine.go 's/if err := en\.check(seq, order); err != nil {/if err := en.check(seq, order[:0]); err != nil {/'
+j3_plant J3-04pf "TestJ3_04 fails on the plant" TestJ3_04 engine.go 's/if err := en\.check(seq, order); err != nil {/if err := en.check(seq, deeds); err != nil {/'
 
 go_row J3-05 j3 "TestJ3_05 rc=0" /w/go test -run '^TestJ3_05$' ./engine/jacquard/
 j3_plant J3-05p "TestJ3_05 fails on the plant" TestJ3_05 engine.go 's/^\ten\.stale = true$/\t_ = cause/'
@@ -100,5 +100,5 @@ go_row J3-06 j3 "TestJ3_06 rc=0" /w/go test -run '^TestJ3_06$' ./engine/jacquard
 j3_plant J3-06p "TestJ3_06 fails on the plant" TestJ3_06 engine.go 's/return fmt\.Errorf("%w: destroy and spawn of %s in one transaction", errOp, op\.Entity)/_ = fmt.Errorf("%w", errOp)/'
 
 go_row J3-07 j3 "TestJ3Ord rc=0" /w/go test -run '^TestJ3Ord$' ./engine/jacquard/
-j3_plant J3-07p "TestJ3Ord fails on the plant" TestJ3Ord engine.go 's/if slices\.IsSortedFunc(deeds, cmp) {/if true {/'
-j3_plant J3-07pc "TestJ3Ord fails on the plant" TestJ3Ord engine.go '/en\.stamp = seq/,/inOrder/s/range inOrder(deeds) {/range deeds {/'
+j3_plant J3-07p "TestJ3Ord fails on the plant" TestJ3Ord engine.go 's/if slices\.IsSortedFunc(deeds, byOrd) {/if true {/'
+j3_plant J3-07pc "TestJ3Ord fails on the plant" TestJ3Ord engine.go 's/if err := en\.applyDeed(&order\[i\]); err != nil {/if err := en.applyDeed(\&deeds[i]); err != nil {/'

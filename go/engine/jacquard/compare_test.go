@@ -18,8 +18,9 @@ var _ ecd.Engine = (*Engine)(nil)
 // jcSteps is the number of transactions that TestCompare runs for each seed.
 const jcSteps = 2000
 
-// jcCIDs are the components that every comparison reads: the five declared ones and one that is not declared.
-var jcCIDs = []ecd.CID{j3U64, j3U32, j3B3, j3TagA, j3TagB, 99}
+// jcCIDs are the components that every comparison reads: the six declared ones and one that is not declared. The
+// first five are those that a Set may give an entity.
+var jcCIDs = []ecd.CID{j3U64, j3U32, j3B3, j3TagA, j3TagB, j3Str, 99}
 
 // jcRows is an empty RowSource.
 type jcRows struct{}
@@ -43,7 +44,8 @@ func (l *jcRowList) Next(r *ecd.Row) (bool, error) {
 	return true, nil
 }
 
-// jcComponents returns the components of the comparison: the five components of j3Comps that hold no pointer.
+// jcComponents returns the components of the comparison: those of j3Comps, the five that hold no pointer and str,
+// declared with Pointers. str has no byte form: every engine refuses a Set of it and a row of it, and accepts an Unset.
 func jcComponents() []ecd.ComponentDef {
 	return []ecd.ComponentDef{
 		{CID: j3U64, Name: "u64", Form: ecd.Component, Size: 8},
@@ -51,6 +53,7 @@ func jcComponents() []ecd.ComponentDef {
 		{CID: j3B3, Name: "b3", Form: ecd.Component, Size: 3},
 		{CID: j3TagA, Name: "taga", Form: ecd.Tag},
 		{CID: j3TagB, Name: "tagb", Form: ecd.Tag},
+		{CID: j3Str, Name: "str", Form: ecd.Component, Size: 16, Pointers: true},
 	}
 }
 
@@ -107,7 +110,7 @@ func jcPair(t testing.TB) (*Engine, ecd.Engine, ecd.Engine) {
 // kind and Warm, both empty at seq 0.
 func jcPlainPair(t testing.TB) (*Engine, ecd.Engine) {
 	t.Helper()
-	en, err := newEngine(j1Kinds(), j3Comps()[:5])
+	en, err := newEngine(j1Kinds(), j3Comps())
 	if err != nil {
 		t.Fatalf("newEngine: %v", err)
 	}
@@ -196,10 +199,10 @@ func (p *jcPlan) want() string {
 // and a store (a model that holds every kind whole) receives each transaction that the Engine accepts and supplies
 // the rows of each hydration. A plain sim builds the Engine with no residency declaration, so that every kind is Warm.
 //
-// The calls keep to the domain on which the Engine and the model agree. Two known differences stay out of every
-// history. A Set of a component that holds pointers, and a hydrated row of such a component, are refused by the
-// Engine and accepted by the model, so the catalog declares none. After Close the model drops its entities and the
-// Engine keeps its counts, so a history compares only State and the order of the kinds of Stats after Close.
+// The calls keep to the domain on which the Engine and the model agree. One known difference stays out of every
+// history: after Close the model drops its entities and the Engine keeps its counts, so a history compares only
+// State and the order of the kinds of Stats after Close. The catalog declares str with Pointers; a Set of it and a
+// hydrated row of it are faults that both refuse, an Unset of it changes nothing, and a Get of it answers ErrAbsent.
 //
 //	touched   the kinds that are Touched
 //	warm      the All kinds that are hydrated
@@ -322,12 +325,13 @@ func (s *jcSim) value(c ecd.CID) []byte {
 	return v
 }
 
-// randOp returns a Set (three in five) or an Unset of a random declared component of id.
+// randOp returns a Set (three in five) of a random declared component of id other than str, or an Unset of any
+// declared component, str included.
 func (s *jcSim) randOp(id eid.ID) ecd.Op {
-	c := ecd.CID(1 + s.rng.IntN(5))
 	if s.rng.IntN(5) >= 3 {
-		return j3Unset(id, c)
+		return j3Unset(id, ecd.CID(1+s.rng.IntN(6)))
 	}
+	c := ecd.CID(1 + s.rng.IntN(5))
 	return j3Set(id, c, s.value(c))
 }
 
@@ -446,7 +450,7 @@ func (s *jcSim) build() *jcPlan {
 // checkFault adds one fault that the check pass refuses, and sets the class that both engines must answer.
 func (s *jcSim) checkFault(p *jcPlan, acts [][][]ecd.Op, touched map[eid.ID]bool) {
 	x := s.fresh()
-	switch s.rng.IntN(11) {
+	switch s.rng.IntN(12) {
 	case 0: // an op on an undeclared kind
 		s.next++
 		bad := j1ID(s.t, s.other, s.next)
@@ -495,6 +499,10 @@ func (s *jcSim) checkFault(p *jcPlan, acts [][][]ecd.Op, touched map[eid.ID]bool
 	case 9: // a gap ahead
 		p.seq = s.en.appliedAt() + 2
 		p.wants = append(p.wants, "ErrGap")
+	case 10: // a Set of str, which holds pointers and has no byte form, of its Size or of another length
+		s.put(acts, []ecd.Op{j3Spawn(x), j3Set(x, j3Str, make([]byte, []int{16, 1 + s.rng.IntN(20)}[s.rng.IntN(2)]))})
+		p.wants = append(p.wants, "ErrOp")
+		s.counts["set pointers"]++
 	default: // a repeat of the applied seq
 		p.seq = s.en.appliedAt()
 		p.wants = append(p.wants, "ErrGap")
@@ -779,19 +787,22 @@ func (s *jcSim) evict(step int) {
 }
 
 // refuseHydrate calls a Hydrate that both engines refuse: a seq other than the Engine's, a row of another kind, a row
-// whose value has the wrong length, or a kind that is not declared. It requires the class that the contract names,
-// and the later comparisons show that nothing changed.
+// whose value has the wrong length, a row of str, which has no byte form, or a kind that is not declared. It requires
+// the class that the contract names, and the later comparisons show that nothing changed.
 func (s *jcSim) refuseHydrate(step int) {
 	s.t.Helper()
 	k, at, want := s.kinds[s.rng.IntN(len(s.kinds))], s.en.appliedAt(), "ErrKind"
 	var rows []ecd.Row
-	switch x := s.rng.IntN(4); {
+	switch x := s.rng.IntN(5); {
 	case x == 0 && (at > 0 || s.loaded):
 		at, want = at+1, "ErrGap"
 	case x == 1:
 		rows = []ecd.Row{{Entity: j1ID(s.t, s.other, 1), CID: j3U64, Value: j3Num(1)}}
 	case x == 2:
 		rows, want = s.badLength(k), "ErrOp"
+	case x == 3:
+		rows, want = append(s.rowsOf(s.liveOf(k)), ecd.Row{Entity: s.freshOf(k), CID: j3Str, Value: make([]byte, 16)}), "ErrOp"
+		s.counts["hydrate refused pointers"]++
 	default:
 		k = s.other
 	}
@@ -956,13 +967,15 @@ func (s *jcSim) applyStore(step int, seq uint64, deeds []ecd.Deed) {
 // TestCompare (JC-01): four seeds of 2,000 random transactions run through the Engine that build returns for a
 // catalog with two All kinds, which start Cold, and a Touched kind, and through the reference model. Between the
 // transactions the calls hydrate an All kind and Touched entities from the store, evict Touched entities, and
-// refuse a hydration, among them hydrations refused for a row of the wrong length. After each transaction the answer
+// refuse a hydration, among them hydrations refused for a row of the wrong length and for a row of str, which is
+// declared with Pointers. After each transaction the answer
 // class, the sentinels of package ecd that each Apply error matches, At(), every Get, byte for byte on success and on
 // error, State and the Entities and Evictions of Stats are equal. The transactions include spawns that stay bare, tag
 // Sets with a nil and with an empty value, Ord that differs from the list order, one entity touched from several
 // deeds of different Ord, ops on a Cold kind and on Touched entities that are not resident, which change nothing,
-// the faults that the check pass refuses (one or several in one transaction, among them an undeclared kind and an
-// op fault in one transaction, where the first in commit order answers), and the faults that make both engines
+// the faults that the check pass refuses (one or several in one transaction, among them a Set of str, and an
+// undeclared kind and an op fault in one transaction, where the first in commit order answers), Unsets of str, which
+// change nothing, and the faults that make both engines
 // stale and start a new episode, a Spawn of a held entity and a Set of an entity that was never spawned. Before a
 // stale engine is rebuilt, a query on it is compared too.
 func TestCompare(t *testing.T) {
@@ -975,12 +988,29 @@ func TestCompare(t *testing.T) {
 		for _, class := range []string{"nil", "ErrGap", "ErrKind", "ErrOp", "ErrStale", "multi", "mixed", "split",
 			"get ErrCold", "get ErrMiss", "skip cold", "skip touched", "hydrate all", "hydrate touched", "hydrate refused",
 			"hydrate refused ErrGap", "hydrate refused ErrKind", "hydrate refused ErrOp", "stale+ErrStale",
-			"stale+ErrStale+ErrAbsent", "evict"} {
+			"stale+ErrStale+ErrAbsent", "evict", "set pointers", "hydrate refused pointers"} {
 			if s.counts[class] == 0 {
 				t.Errorf("seed %d: no call counted as %s", seed, class)
 			}
 		}
 	}
+}
+
+// jcFuzzSteps is the number of transactions that FuzzCompare runs for each seed.
+const jcFuzzSteps = 300
+
+// FuzzCompare (J7) runs the seam sim of TestCompare from a fuzzed seed for jcFuzzSteps transactions, with the same
+// comparisons after each call. Its corpus starts with the seeds 1 to 4 of TestCompare.
+func FuzzCompare(f *testing.F) {
+	for seed := uint64(1); seed <= 4; seed++ {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, seed uint64) {
+		s := jcNewSeamSim(t, seed)
+		for n := 1; n <= jcFuzzSteps; n++ {
+			s.step(n)
+		}
+	})
 }
 
 // do applies one transaction to the Engine and to the model at the next seq, and requires the class want from each

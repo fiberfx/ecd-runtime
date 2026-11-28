@@ -589,6 +589,28 @@ func TestHasPointers(t *testing.T) {
 	}
 }
 
+// TestNewColDef (ENG-1): newColDef derives pointers from the element type, so a table puts a column in its scanned
+// block exactly when the column's type holds a pointer word, and the type of the unscanned block never holds one.
+func TestNewColDef(t *testing.T) {
+	for _, typ := range []reflect.Type{
+		reflect.TypeFor[uint64](), reflect.TypeFor[[16]byte](), reflect.TypeFor[*int](), reflect.TypeFor[string](),
+		reflect.TypeFor[ttHolder](),
+	} {
+		d := newColDef(typ)
+		if d.typ != typ || d.pointers != hasPointers(typ) {
+			t.Errorf("newColDef(%v) = %v, pointers %v; want %v, pointers %v", typ, d.typ, d.pointers, typ, hasPointers(typ))
+		}
+		var at uint64
+		tb := newTable([]compID{1}, []colDef{d}, &at)
+		if hasPointers(tb.memType) {
+			t.Errorf("%v: the type of the unscanned block holds pointers", typ)
+		}
+		if got := tb.ptrType != nil; got != d.pointers {
+			t.Errorf("%v: the table has a scanned block: %v, want %v", typ, got, d.pointers)
+		}
+	}
+}
+
 // TestSetBytes checks the byte paths (J2C-09): setBytes copies in and appendBytes copies out, a length that
 // differs from the element size is refused, and a pointer-holding column has no byte form.
 func TestSetBytes(t *testing.T) {

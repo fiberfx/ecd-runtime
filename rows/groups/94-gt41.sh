@@ -16,8 +16,8 @@
 #            in new memory; its eids stay equal to the twin's (engine/jacquard/query.go)
 #   G3-01    Apply of one deed of 8 sets on a resident entity allocates 0 times per call at steady state
 #            (TestG3Allocs in go/enginecmp/gj)
-#   G3-01p   plant: inOrder copies deeds that are already in order, once in the check pass and once in the commit
-#            pass of every Apply (engine/jacquard/engine.go)
+#   G3-01p   plant: inOrder copies deeds that are already in order into new memory, once per Apply
+#            (engine/jacquard/engine.go)
 #   G5-01    1,000,000 resident entities of 8 pointer-free components of 8 bytes add less than 1% of their column
 #            bytes to /gc/scan/heap:bytes (TestG5Scan in go/enginecmp/gj)
 #   G5-01p   plant: a column's array in a chunk's block is typed as pointers of the component's type, of the same
@@ -94,7 +94,7 @@ gt41_plant G2-01p "KILLED" sqlite . TestG2Query engine/jacquard/query.go \
   's/^\(\t\)start := len(out\.IDs)$/\1start := len(out.IDs); out.IDs = slices.Clip(out.IDs)/'
 go_row G3-01 gt41 "TestG3Allocs rc=0" /w/go/enginecmp test -run '^TestG3Allocs$' ./gj/
 gt41_plant G3-01p "KILLED" enginecmp ./gj/ TestG3Allocs engine/jacquard/engine.go \
-  's/^\(\t\)if slices\.IsSortedFunc(deeds, cmp) {$/\1if false \&\& slices.IsSortedFunc(deeds, cmp) {/'
+  '/^func (en \*Engine) inOrder(/,/^}/s/^\(\t\t\)return deeds$/\1return slices.Clone(deeds)/'
 go_row G5-01 gt41 "TestG5Scan rc=0" /w/go/enginecmp test -run '^TestG5Scan$' ./gj/
 gt41_plant G5-01p "KILLED" enginecmp ./gj/ TestG5Scan engine/jacquard/table.go \
   's/Type: reflect\.ArrayOf(n, d\.typ)}/Type: reflect.ArrayOf(n, reflect.PointerTo(d.typ))}/'

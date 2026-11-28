@@ -691,6 +691,44 @@ func TestJ5PApplyDestroy(t *testing.T) {
 	}
 }
 
+// TestJ5PHydrateClock (ENG-9): a hydration of a Touched kind frees each resident entity of its rows and spawns it
+// again. A Get marks the index of the first entity. A hydration refused for its seq leaves the mark; one that succeeds
+// clears it, so the entity that takes the index does not inherit a mark.
+func TestJ5PHydrateClock(t *testing.T) {
+	log := j1Kinds()[2]
+	ids := []eid.ID{j1ID(t, log, 1), j1ID(t, log, 2)}
+	p := j5pNew(t, j5pCatalog(1<<20))
+	store := jcStore(t)
+	ki := p.idx.kinds[log]
+	j5pApply(t, p, store, j5pSpawnAll(ids))
+	first, ok := p.idx.entity(ids[0])
+	if !ok {
+		t.Fatalf("the first entity is not resident")
+	}
+	if _, err := p.Get(ids[0], j3U64, nil); err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if !p.clocks[ki].marked(first.index) {
+		t.Fatalf("index %d is not marked after a read", first.index)
+	}
+	err := p.Hydrate(log, p.At()+1, &jcRowList{rows: j5pRows(t, store, ids[:1])})
+	if !errors.Is(err, ecd.ErrGap) {
+		t.Fatalf("Hydrate with a seq ahead answers %v, want ErrGap", err)
+	}
+	if !p.clocks[ki].marked(first.index) {
+		t.Errorf("the refused hydration cleared the mark of index %d", first.index)
+	}
+	if err := j5pHydrate(t, p, store, ids[0]); err != nil {
+		t.Fatalf("Hydrate: %v", err)
+	}
+	if _, ok := p.idx.entity(ids[0]); !ok {
+		t.Fatalf("the hydrated entity is not resident")
+	}
+	if p.clocks[ki].marked(first.index) {
+		t.Errorf("index %d keeps the mark of the entity that the hydration freed", first.index)
+	}
+}
+
 // TestJ5PZero (J5P-02): a Touched kind with Budget 0 keeps no entity. After a transaction that spawns three
 // entities, and after a hydration of two of them from the store, every Get answers ErrMiss, the kind holds no entity,
 // and Evictions counts each entity that was dropped. A nil catalog, and a catalog that declares a CID twice, answer an

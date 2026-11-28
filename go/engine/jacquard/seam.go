@@ -20,8 +20,9 @@ const engineName = "jacquard"
 // is refused.
 //
 // A Tag is a component with no column, and so is a Body, whose Size is its cap: the entity holds it and the store
-// holds its value. A Component and an Edge are one column of Size bytes, and a Pointers flag
-// is kept on the column, so a Set of such a component is refused at the check pass. The kinds keep the order of the
+// holds its value. A Component and an Edge are one column of Size bytes, which hold no pointer. A component declared
+// with Pointers has no byte form: its noBytes flag makes the check pass refuse a Set of it and hydrate refuse a row of
+// it, so no entity holds it. The kinds keep the order of the
 // catalog, their residency is declared before any query is compiled, and an All kind starts Cold and a Touched
 // kind starts Warm and empty. The catalog is copied: the Engine keeps nothing that the caller may change.
 //
@@ -67,9 +68,9 @@ func compOf(c ecd.ComponentDef) (compDef, error) {
 	case ecd.Body:
 		return compDef{cid: c.CID, tag: true, body: true}, nil
 	case ecd.Component, ecd.Edge:
-		cd := compDef{cid: c.CID, size: c.Size}
+		cd := compDef{cid: c.CID, size: c.Size, noBytes: c.Pointers}
 		if c.Size > 0 {
-			cd.def = colDef{typ: reflect.ArrayOf(c.Size, reflect.TypeFor[byte]()), pointers: c.Pointers}
+			cd.def = newColDef(reflect.ArrayOf(c.Size, reflect.TypeFor[byte]()))
 		}
 		return cd, nil
 	}

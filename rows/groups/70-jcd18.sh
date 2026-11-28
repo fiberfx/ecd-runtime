@@ -52,7 +52,7 @@ jcd18_plant() {
 jcd18_plant JC-01ph "TestCompare fails on the plant" TestCompare hydrate.go \
   's/if len(r\.Value) != cd\.size {/if false {/'
 jcd18_plant JC-01pn "TestCompare fails on the plant" TestCompare model/model.go \
-  's/if def\.Form != ecd\.Tag && !def\.Pointers && len(r\.Value) != def\.Size {/if false {/'
+  's/if def\.Form != ecd\.Tag && len(r\.Value) != def\.Size {/if false {/'
 jcd18_plant JC-01pa "TestCompare fails on the plant" TestCompare engine.go \
   's/op\.Entity, ecd\.ErrAbsent)$/op.Entity, errExists)/'
 jcd18_plant JC-01pe "TestCompare fails on the plant" TestCompare engine.go \
@@ -60,4 +60,4 @@ jcd18_plant JC-01pe "TestCompare fails on the plant" TestCompare engine.go \
 jcd18_plant JC-05h "TestCompareSeam fails on the plant" TestCompareSeam hydrate.go \
   's/if len(r\.Value) != cd\.size {/if false {/'
 jcd18_plant J5H-02q "TestJ5HRefused fails on the plant" TestJ5HRefused model/model.go \
-  's/if def\.Form != ecd\.Tag && !def\.Pointers && len(r\.Value) != def\.Size {/if false {/'
+  's/if def\.Form != ecd\.Tag && len(r\.Value) != def\.Size {/if false {/'

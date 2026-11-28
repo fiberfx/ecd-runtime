@@ -48,6 +48,6 @@ go_row AR-02 ark19 "TestArk New, Apply, Hydrate, Query, Stats rc=0" /w/go/engine
 ark19_plant AR-02p "TestArkNew fails on the plant" TestArkNew ark.go 's/if k\.Budget < 0 {/if false {/'
 ark19_plant AR-02q "TestArkNew fails on the plant" TestArkNew ark.go 's/if k\.Residency == ecd\.Touched {/if false {/'
 ark19_plant AR-02r "TestArkApply fails on the plant" TestArkApply apply.go \
-  's/case def\.Form != ecd\.Tag && !def\.Pointers && len(op\.Value) != def\.Size:/case false:/'
+  's/case def\.Form != ecd\.Tag && len(op\.Value) != def\.Size:/case false:/'
 ark19_plant AR-03p "TestArkCompare fails on the plant" TestArkCompare read.go 's/f = f\.Exclusive()/_ = f/'
 ark19_plant AR-03q "TestArkCompare fails on the plant" TestArkCompare apply.go 's/u\.Remove(ent, id)/_ = u/'
