@@ -311,6 +311,44 @@ func GetEch(e ecr.Engine, id ecr.ID) (EchEntity, bool, error) {
 	return v, true, nil
 }
 
+// ReadEch reads the whole entities ids of the kind ech from the store s, from one read transaction, and returns
+// the store's seq and each entity that is alive and holds every required component, by eid; an entity absent
+// from the map is not alive, or not whole. ids may be in any order and may repeat. An id of another kind
+// answers an error that matches ecr.ErrKind before any read; a stored value that does not decode answers an
+// error that matches ecr.ErrValue and names the entity and the component; every other error of s is returned.
+func ReadEch(s ecr.StoreReader, ids []ecr.ID) (uint64, map[ecr.ID]EchEntity, error) {
+	for _, id := range ids {
+		if id.System() != System || id.Kind() != CodeEch {
+			return 0, nil, fmt.Errorf("lesson: ReadEch: %v is not of the kind ech: %w", id, ecr.ErrKind)
+		}
+	}
+	m := make(map[ecr.ID]EchEntity, len(ids))
+	at, err := readEntities(s, KindEch, ids, 1, memberEch, m)
+	if err != nil {
+		return 0, nil, err
+	}
+	return at, m, nil
+}
+
+// ReadEchOne reads the whole entity id of the kind ech from the store s as ReadEch does, and returns the
+// store's seq, the entity and true; an entity that is not alive, or not whole, answers the seq, the zero
+// EchEntity and false.
+func ReadEchOne(s ecr.StoreReader, id ecr.ID) (uint64, EchEntity, bool, error) {
+	at, m, err := ReadEch(s, []ecr.ID{id})
+	v, ok := m[id]
+	return at, v, ok, err
+}
+
+// memberEch decodes the row r into v when r holds a component that the kind ech lists, and reports whether it
+// does and whether that component is required.
+func memberEch(v *EchEntity, r *ecr.Row) (bool, bool, error) {
+	switch r.CID {
+	case CIDTitle:
+		return true, true, decodeMember(&v.Title, r.Value, "title")
+	}
+	return false, false, nil
+}
+
 // Titled is the declared query titled: the entities with a title.
 var Titled titledQuery
 
@@ -446,4 +484,60 @@ func readValue[T any, P decoder[T]](e ecr.Engine, id ecr.ID, c ecr.CID, v *T) er
 		return err
 	}
 	return P(v).Decode(b)
+}
+
+// readEntities reads the stored values of the entities ids of kind k from s, from one read transaction, and
+// returns the store's seq. member decodes each row of an entity into the entity's T and reports whether the row
+// holds a component that the kind lists and whether that component is required; m receives each entity that
+// holds the required components, of which there are required, and at least one listed component. A value that
+// does not decode stops the read with an error that names the entity and the component; every other error of s
+// is returned.
+func readEntities[T any](s ecr.StoreReader, k ecr.Kind, ids []ecr.ID, required int, member func(v *T, r *ecr.Row) (bool, bool, error), m map[ecr.ID]T) (uint64, error) {
+	var at uint64
+	err := s.Rows(k, ids, func(seq uint64, src ecr.RowSource) error {
+		at = seq
+		var (
+			r      ecr.Row
+			id     ecr.ID
+			v      T
+			n, req int // the listed components of id read so far, and the required ones among them
+		)
+		for {
+			ok, err := src.Next(&r)
+			if err != nil {
+				return err
+			}
+			if !ok || r.Entity != id {
+				if n > 0 && req == required {
+					m[id] = v
+				}
+				if !ok {
+					return nil
+				}
+				id, v, n, req = r.Entity, *new(T), 0, 0
+			}
+			listed, isRequired, err := member(&v, &r)
+			if err != nil {
+				return fmt.Errorf("lesson: read of %v: %w", r.Entity, err)
+			}
+			if listed {
+				n++
+			}
+			if isRequired {
+				req++
+			}
+		}
+	})
+	if err != nil {
+		return 0, err
+	}
+	return at, nil
+}
+
+// decodeMember sets the value p from its codec bytes b. An error names the component name.
+func decodeMember(p interface{ Decode(b []byte) error }, b []byte, name string) error {
+	if err := p.Decode(b); err != nil {
+		return fmt.Errorf("component %s: %w", name, err)
+	}
+	return nil
 }
