@@ -81,6 +81,7 @@ const (
 // Op is one change. Value is the component's value in the Entity Component Runtime codec, or nil for a tag,
 // an unset, a spawn's header op and a destroy. A spawn is one OpSpawn followed by its OpSet ops.
 // Every write, value or structural, reaches an engine only as an op of a committed deed (E1).
+// Value belongs to the caller of Apply: an engine must not retain it after Apply returns.
 type Op struct {
 	Code   OpCode
 	Entity eid.ID
@@ -98,14 +99,17 @@ type Deed struct {
 	Ops     []Op
 }
 
-// Row is one stored component value, as hydration reads it.
+// Row is one stored component value, as hydration reads it. Value belongs to the RowSource that filled the Row: the
+// source may overwrite it on its next call of Next, and an engine must not retain it after Hydrate returns.
 type Row struct {
 	Entity eid.ID
 	CID    CID
 	Value  []byte
 }
 
-// RowSource yields the rows of one kind in eid order, from one read transaction at one seq.
+// RowSource yields the rows of one kind in eid order, from one read transaction at one seq. Next fills r and reports
+// whether it did. It may set r.Value to a buffer of its own that its next call of Next overwrites, so a caller that
+// keeps a value copies it before it calls Next again.
 type RowSource interface {
 	Next(r *Row) (bool, error)
 }
@@ -152,6 +156,7 @@ type Engine interface {
 	// entity alive; only OpDestroy removes it.
 	// A body is held as a tag is: a Set of a body makes the entity hold it and keeps none of its value, which the store
 	// answers (BodyReader); the value's length is the Runtime's check against the cap, not the engine's.
+	// Apply must not retain deeds, or the Value of any of their ops, after it returns: it copies each value it keeps.
 	Apply(seq uint64, deeds []Deed) error
 
 	// Hydrate loads rows read from the store at seq at, which must equal At(); a new engine
@@ -161,6 +166,8 @@ type Engine interface {
 	// Hydrate is all or nothing per call: a row of an undeclared CID or a value of the wrong length refuses the
 	// call with an error that matches ErrOp, the kind stays as it was, and the engine does not become Stale. A row of
 	// a body names the body's presence: its value, of any length and nil as Store.Hydrate reads it, is not kept.
+	// Hydrate must not retain a Row's Value after its next call of src.Next or after it returns: it copies each value it
+	// keeps before it reads the next row.
 	Hydrate(k Kind, at uint64, src RowSource) error
 
 	// Start brings a new engine (At() == 0, no kind loaded) to the seq at without loading a kind: At() becomes at,

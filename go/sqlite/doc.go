@@ -90,7 +90,8 @@
 // checkpoint_fullfsync; each of its transactions begins BEGIN IMMEDIATE. The reader is one connection with
 // busy_timeout 2000 ms and query_only. Each Hydrate opens a connection of its own with the reader's settings, mode=rw,
 // busy_timeout 2000 ms and query_only, through SQLite's C interface as modernc.org/sqlite compiles it, and closes it
-// before it returns. wal_autocheckpoint keeps SQLite's default.
+// before it returns. An error of SQLite keeps its result code on every connection: errors.As with a target of type
+// interface{ Code() int } finds it, from Hydrate as from Rows. wal_autocheckpoint keeps SQLite's default.
 //
 // # Limits
 //

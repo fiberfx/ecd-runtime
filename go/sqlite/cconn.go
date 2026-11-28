@@ -71,10 +71,24 @@ func (c *cconn) close() {
 // fail is the error of the result code rc, with SQLite's message for the connection.
 func (c *cconn) fail(rc int32) error {
 	if c.db == 0 {
-		return fmt.Errorf("%s (%d)", libc.GoString(sqlite3.Xsqlite3_errstr(c.tls, rc)), rc)
+		return &cError{code: int(rc), msg: libc.GoString(sqlite3.Xsqlite3_errstr(c.tls, rc))}
 	}
-	return fmt.Errorf("%s (%d)", libc.GoString(sqlite3.Xsqlite3_errmsg(c.tls, c.db)), rc)
+	return &cError{code: int(rc), msg: libc.GoString(sqlite3.Xsqlite3_errmsg(c.tls, c.db))}
 }
+
+// cError is an error of SQLite on a cconn: its result code and SQLite's message. Code answers the code as the Code of
+// modernc.org/sqlite's Error does for an error of the reader or the writer, so one errors.As with a target of type
+// interface{ Code() int } finds the result code of an error of Hydrate as of Rows, Scan, Log, Body or Commit, a
+// busy store's SQLITE_BUSY among them. It wraps no other error.
+type cError struct {
+	code int
+	msg  string
+}
+
+func (e *cError) Error() string { return fmt.Sprintf("%s (%d)", e.msg, e.code) }
+
+// Code returns SQLite's result code.
+func (e *cError) Code() int { return e.code }
 
 // exec runs the statements of q, which yield no row.
 func (c *cconn) exec(q string) error {
