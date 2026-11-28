@@ -19,6 +19,7 @@ type golden struct {
 var goldens = []golden{
 	{"core", "../llm/llm.catalog.json", "core", "../llm/llm_gen.go"},
 	{"detached", "testdata/detached.catalog.json", "core", "testdata/detached_gen.golden"},
+	{"body", "testdata/lesson.catalog.json", "core", "testdata/lesson_gen.golden"},
 }
 
 // TestGolden generates the file of each case twice and requires both outputs to equal each other and the committed file.

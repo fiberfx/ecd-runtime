@@ -138,3 +138,29 @@ func TestCheck(t *testing.T) {
 		t.Errorf("a spawn after a destroy in an earlier transaction: check = %v, want nil", err)
 	}
 }
+
+// TestCheckBody holds the Runtime's half of the first bad input of story 46: check takes a set of a body with a value
+// of any length from 0 to Size, its cap, and refuses one byte more with an error that matches ecd.ErrOp and names the
+// body's CID and name, the value's length and the cap; an unset of the body is taken.
+func TestCheckBody(t *testing.T) {
+	cat := checkCatalog()
+	cat.Components = append(cat.Components, ecd.ComponentDef{CID: 4, Name: "lesson", Form: ecd.Body, Size: 100})
+	x := newIndex(cat)
+	a := checkID(t, checkKind, 1)
+	deed := func(ops ...ecd.Op) []ecd.Deed { return []ecd.Deed{{Ops: ops}} }
+	for _, n := range []int{0, 1, 99, 100} {
+		v := make([]byte, n)
+		if err := x.check(deed(ecd.Op{Code: ecd.OpSpawn, Entity: a}, ecd.Op{Code: ecd.OpSet, Entity: a, CID: 4, Value: v})); err != nil {
+			t.Fatalf("a body of %d bytes, cap 100: %v", n, err)
+		}
+	}
+	if err := x.check(deed(ecd.Op{Code: ecd.OpUnset, Entity: a, CID: 4})); err != nil {
+		t.Fatalf("an unset of the body: %v", err)
+	}
+	err := x.check(deed(ecd.Op{Code: ecd.OpSet, Entity: a, CID: cidWord, Value: make([]byte, 8)},
+		ecd.Op{Code: ecd.OpSet, Entity: a, CID: 4, Value: make([]byte, 101)}))
+	want := `body 4 "lesson" holds 101 bytes, at most 100`
+	if !errors.Is(err, ecd.ErrOp) || !strings.Contains(err.Error(), want) {
+		t.Fatalf("a body of 101 bytes, cap 100: %v; want an error that matches ErrOp and holds %q", err, want)
+	}
+}

@@ -4,8 +4,9 @@
 // A kind holds its entities in a map from eid to the entity's components, and a component is its CID and a
 // private copy of its value. The model keeps no byte budget and never answers ecd.ErrBudget: an entity of a
 // Touched kind leaves residency only through Evict, and an All kind is hydrated whole. New refuses a kind whose
-// Budget is below 0 with an error that matches ecd.ErrOp. A tag is a component whose value is nil. An entity with
-// no component is held and counted, and a Row cannot name one, so Hydrate never creates it.
+// Budget is below 0 with an error that matches ecd.ErrOp. A tag is a component whose value is nil, and so is a body,
+// whose value of any length the store holds and the model never keeps. An entity with no component is held and
+// counted, and a Row cannot name one, so Hydrate never creates it.
 //
 // Calls that change the model (Apply, Hydrate, Evict and Close) come from one goroutine, at a sync point, with
 // no other call running. Get, Query, State, At and Stats only read, and may run in parallel between sync points.
@@ -40,7 +41,7 @@ var _ ecd.Engine = (*Model)(nil)
 
 // New returns an empty model for the catalog. An All kind starts Cold and a Touched kind starts Warm and empty.
 // The model copies what it keeps from the catalog. It refuses a CID 0, a CID or a kind declared twice, a form
-// other than Component, Tag and Edge, a tag with a nonzero Size, a component of form Component or Edge with a
+// other than Component, Tag, Edge and Body, a tag with a nonzero Size, a component of form Component or Edge with a
 // Size of 0 or less, an Exact query whose All repeats a CID, a query whose Kinds repeat a kind, and a kind whose
 // Budget is below 0, and returns the error without a model. The error for a Budget below 0 matches ecd.ErrOp. The
 // model holds an Edge as it holds a Component.
@@ -63,7 +64,7 @@ func New(cat *ecd.Catalog) (ecd.Engine, error) {
 		if _, dup := m.comps[c.CID]; dup {
 			return nil, fmt.Errorf("model: CID %d is declared twice", c.CID)
 		}
-		if c.Form != ecd.Component && c.Form != ecd.Tag && c.Form != ecd.Edge {
+		if c.Form != ecd.Component && c.Form != ecd.Tag && c.Form != ecd.Edge && c.Form != ecd.Body {
 			return nil, fmt.Errorf("model: component %q has form %d", c.Name, c.Form)
 		}
 		if c.Form == ecd.Tag && c.Size != 0 {
@@ -74,6 +75,9 @@ func New(cat *ecd.Catalog) (ecd.Engine, error) {
 		}
 		if c.Form == ecd.Edge && c.Size <= 0 {
 			return nil, fmt.Errorf("model: edge %q has Size %d, want more than 0", c.Name, c.Size)
+		}
+		if c.Form == ecd.Body {
+			c.Size = 0 // the model holds a body as a tag, with no byte of its value; the Size of a body is its cap
 		}
 		m.comps[c.CID] = c
 	}
@@ -210,7 +214,8 @@ type opSeen struct {
 // op the faults are tested in this order: an undeclared kind (ecd.ErrKind); an unknown op code, an undeclared
 // CID or a value of the wrong length (ecd.ErrOp); then, for the op's eid, a Destroy and a Spawn of one eid in
 // the transaction, a Spawn that is not the first op of its eid, and an op after the Destroy of its eid
-// (ecd.ErrOp). A tag takes a value of length 0, and a component without pointers takes exactly Size bytes.
+// (ecd.ErrOp). A tag takes a value of length 0, a body a value of any length, and a component without pointers takes
+// exactly Size bytes.
 func (m *Model) checkOps(deeds []ecd.Deed) error {
 	seen := map[eid.ID]*opSeen{}
 	for _, d := range deeds {
@@ -261,6 +266,7 @@ func (m *Model) checkOp(op ecd.Op) error {
 		return nil
 	}
 	switch {
+	case def.Form == ecd.Body:
 	case def.Form == ecd.Tag && len(op.Value) != 0:
 		return fmt.Errorf("model: tag %d with a value of %d bytes: %w", op.CID, len(op.Value), ecd.ErrOp)
 	case def.Form != ecd.Tag && !def.Pointers && len(op.Value) != def.Size:
@@ -289,7 +295,8 @@ func (m *Model) commit(deeds []ecd.Deed) (err error) {
 	return nil
 }
 
-// applyOp applies one checked op. A Set copies the value, so the model never holds a slice of the caller.
+// applyOp applies one checked op. A Set copies the value, so the model never holds a slice of the caller; a Set of a
+// body keeps no value.
 func (m *Model) applyOp(op ecd.Op) error {
 	k := ecd.KindOf(op.Entity)
 	def, ok := m.kinds[k]
@@ -316,6 +323,9 @@ func (m *Model) applyOp(op ecd.Op) error {
 	}
 	switch op.Code {
 	case ecd.OpSet:
+		if m.comps[op.CID].Form == ecd.Body {
+			op.Value = nil // the store holds a body's value; the model keeps its presence
+		}
 		vals[op.CID] = append([]byte(nil), op.Value...)
 	case ecd.OpUnset:
 		delete(vals, op.CID)
@@ -327,7 +337,7 @@ func (m *Model) applyOp(op ecd.Op) error {
 
 // rows reads every row of src into entities of kind k. It changes nothing in the model. A row of another kind
 // answers ecd.ErrKind; a row of an undeclared CID, a tag's row with a value and a row whose value is not the Size
-// of a component without pointers answer an error that matches ecd.ErrOp.
+// of a component without pointers answer an error that matches ecd.ErrOp. A body's row of any length keeps no value.
 func (m *Model) rows(k ecd.Kind, src ecd.RowSource) (map[eid.ID]map[ecd.CID][]byte, error) {
 	got := map[eid.ID]map[ecd.CID][]byte{}
 	var r ecd.Row
@@ -345,6 +355,9 @@ func (m *Model) rows(k ecd.Kind, src ecd.RowSource) (map[eid.ID]map[ecd.CID][]by
 		def, ok := m.comps[r.CID]
 		if !ok {
 			return nil, fmt.Errorf("model: row with CID %d is not declared: %w", r.CID, ecd.ErrOp)
+		}
+		if def.Form == ecd.Body {
+			r.Value = nil // a body's row names its presence; its value, of any length, is not kept
 		}
 		if def.Form == ecd.Tag && len(r.Value) != 0 {
 			return nil, fmt.Errorf("model: row of %v: tag %d with a value of %d bytes: %w", r.Entity, r.CID, len(r.Value),

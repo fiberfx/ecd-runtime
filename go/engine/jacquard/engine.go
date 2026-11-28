@@ -25,11 +25,13 @@ var errOp = fmt.Errorf("jacquard: op refused: %w", ecd.ErrOp)
 //
 //	cid   the component's id, from 1
 //	tag   presence only: the component has no column
+//	body  a body, held as a tag: a Set or a row of it takes a value of any length, which is not kept
 //	size  the byte size of the value; 0 for a tag
 //	def   the column's element type; unused for a tag
 type compDef struct {
 	cid  ecd.CID
 	tag  bool
+	body bool
 	size int
 	def  colDef
 }
@@ -190,10 +192,10 @@ type opSeen struct {
 // check is the check pass: it refuses a transaction before any change. It answers ecd.ErrGap when seq is not
 // appliedAt()+1; ecd.ErrKind for an op on an entity of an undeclared kind; and errOp for a Set or Unset of an
 // undeclared CID, a Set of a pointer-holding component, a Set whose value is not exactly the component's size
-// (a tag's value is empty), a Spawn that is not the first op of its eid in the transaction, an op after the
-// Destroy of its eid, and a Destroy and a Spawn of one eid. It changes no state and creates no graph node. What it
-// has seen of each eid is kept in the scratch. The kind of an eid is checked at its first op only: a later op of
-// the same eid has the same kind.
+// (a tag's value is empty; a body takes any length), a Spawn that is not the first op of its eid in the transaction,
+// an op after the Destroy of its eid, and a Destroy and a Spawn of one eid. It changes no state and creates no graph
+// node. What it has seen of each eid is kept in the scratch. The kind of an eid is checked at its first op only: a
+// later op of the same eid has the same kind.
 func (en *Engine) check(seq uint64, deeds []ecd.Deed) error {
 	if seq != en.applied+1 {
 		return fmt.Errorf("%w: seq %d, applied %d", ecd.ErrGap, seq, en.applied)
@@ -246,6 +248,7 @@ func (en *Engine) checkValue(op *ecd.Op) error {
 	}
 	cd := &en.comps[c]
 	switch {
+	case cd.body:
 	case cd.tag && len(op.Value) != 0:
 		return fmt.Errorf("%w: tag %d set with a value of %d bytes", errOp, op.CID, len(op.Value))
 	case !cd.tag && cd.def.pointers:

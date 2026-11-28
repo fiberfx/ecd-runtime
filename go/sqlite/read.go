@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
+	"strings"
 
 	eid "github.com/fiberfx/ecd-id/go"
 	"github.com/fiberfx/ecd-runtime/go/ecd"
@@ -20,6 +22,9 @@ WHERE e.id >= ?1 AND e.id < ?2 AND (s.id IS NOT NULL OR e.gone IS NULL) ORDER BY
 
 const sqlEntity = `SELECT id, cid, value FROM state WHERE id = ?1 ORDER BY cid`
 
+// sqlBodyValue reads the stored value of one component of one entity. ?1 is the eid and ?2 the cid.
+const sqlBodyValue = `SELECT value FROM state WHERE id = ?1 AND cid = ?2`
+
 const sqlLog = `SELECT d.seq, d.ord, d.id, d.trace_id, d.span_id, b.body FROM deed d JOIN deed_body b ON b.id = d.id
 WHERE d.seq > ?1 ORDER BY d.seq, d.ord`
 
@@ -29,6 +34,8 @@ WHERE d.seq > ?1 ORDER BY d.seq, d.ord`
 // that seq. Touched kinds are skipped. When cat has no All kind and the seq is above 0, Hydrate calls e.Start with the
 // seq, so that a new engine takes it with no kind loaded. Hydrating an All kind makes the engine serve it from memory;
 // a row read from the store allocates nothing, and its Value is valid until the next row, so the engine copies it.
+// A row of a body of cat names the body's presence with a nil Value: no body's value is read for the engine, which
+// holds a body as a tag, so an entity that holds only bodies is named by their rows and loads.
 //
 // A kind that holds a live entity with no component value cannot be hydrated, since no Row can name the entity
 // (decision 21): its rows end with an error that names the entity and matches ecd.ErrCold, which the engine's Hydrate
@@ -54,12 +61,12 @@ func (s *Store) Hydrate(e ecd.Engine, cat *ecd.Catalog) (seq uint64, err error) 
 	if seq, err = c.seq(); err != nil {
 		return 0, fmt.Errorf("sqlite: hydrate: %w", err)
 	}
-	all := 0
+	all, q := 0, rowsSQL(cat)
 	for _, k := range cat.Kinds {
 		if k.Residency != ecd.All {
 			continue
 		}
-		if err := hydrate(c, e, k.Kind, seq); err != nil {
+		if err := hydrate(c, e, k.Kind, seq, q); err != nil {
 			return 0, fmt.Errorf("sqlite: hydrate kind %v: %w", k.Kind, err)
 		}
 		all++
@@ -105,6 +112,40 @@ func (s *Store) Rows(k ecd.Kind, ids []eid.ID, f func(at uint64, src ecd.RowSour
 	defer src.end()
 	return f(seq, src)
 }
+
+// Body appends the stored value of component c of entity id to dst, from one read transaction on the reader, and
+// returns the store's seq, the extended slice and true. An entity that holds no value of c, which includes an entity
+// that is not alive, answers the seq, dst and false; a value stored as NULL, of length 0, appends nothing and answers
+// true. Body reads no catalog: it answers the value of any component, and it is how a host reads a body, the value of
+// any length that the store holds whole and no engine holds. Body implements ecd.BodyReader.
+func (s *Store) Body(id eid.ID, c ecd.CID, dst []byte) (at uint64, b []byte, ok bool, err error) {
+	tx, err := s.r.Begin()
+	if err != nil {
+		return 0, dst, false, fmt.Errorf("sqlite: body: %w", err)
+	}
+	defer tx.Rollback() // the reader writes nothing
+	if err := tx.QueryRow(sqlSeq).Scan(&at); err != nil {
+		return 0, dst, false, fmt.Errorf("sqlite: body: %w", err)
+	}
+	rows, err := tx.Query(sqlBodyValue, id[:], int64(c))
+	if err != nil {
+		return 0, dst, false, fmt.Errorf("sqlite: body: %w", err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return 0, dst, false, fmt.Errorf("sqlite: body: %w", err)
+		}
+		return at, dst, false, nil
+	}
+	var v sql.RawBytes
+	if err := rows.Scan(&v); err != nil {
+		return 0, dst, false, fmt.Errorf("sqlite: body: %w", err)
+	}
+	return at, append(dst, v...), true, nil
+}
+
+var _ ecd.BodyReader = (*Store)(nil)
 
 // entitySource yields the rows of sqlEntity for each of its ids in turn. It holds at most one open rows, which it
 // closes before it queries the next id. An error is kept and answered by every later call.
@@ -158,11 +199,26 @@ func (s *entitySource) end() {
 	s.ids = nil
 }
 
-// hydrate loads the rows of kind k, read through c, into e at seq. The statement is finalized however far e reads
-// it. When the rows end with the refusal of a live entity with no component value, hydrate returns that refusal,
-// whatever e answers.
-func hydrate(c *cconn, e ecd.Engine, k ecd.Kind, seq uint64) error {
-	stmt, err := c.prepare(sqlRows)
+// rowsSQL returns the hydration's query for cat: sqlRows when cat declares no body, and otherwise sqlRows with the
+// value of each row of a body read as NULL, so that the row names the body's presence and its value stays in the store.
+func rowsSQL(cat *ecd.Catalog) string {
+	var list []string
+	for _, c := range cat.Components {
+		if c.Form == ecd.Body {
+			list = append(list, strconv.Itoa(int(c.CID)))
+		}
+	}
+	if len(list) == 0 {
+		return sqlRows
+	}
+	return strings.Replace(sqlRows, "s.value", "CASE WHEN s.cid IN ("+strings.Join(list, ", ")+") THEN NULL ELSE s.value END", 1)
+}
+
+// hydrate loads the rows of kind k, read through c with the query q of rowsSQL, into e at seq. The statement is
+// finalized however far e reads it. When the rows end with the refusal of a live entity with no component value,
+// hydrate returns that refusal, whatever e answers.
+func hydrate(c *cconn, e ecd.Engine, k ecd.Kind, seq uint64, q string) error {
+	stmt, err := c.prepare(q)
 	if err != nil {
 		return err
 	}

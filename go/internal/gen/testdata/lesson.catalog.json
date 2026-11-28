@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "package": "lesson",
+  "system": "lsn",
+  "kinds": [
+    {"code": "ech", "residency": "all", "budget": 0, "doc": "an entity of the learning system, told apart by its components", "components": [{"name": "title"}]},
+    {"code": "drf", "residency": "touched", "budget": 1048576, "doc": "a draft, resident while it is edited"}
+  ],
+  "components": [
+    {"cid": 1, "name": "title", "form": "component", "type": "text[64]", "doc": "the title of a lesson"},
+    {"cid": 2, "name": "lesson_text", "form": "body", "doc": "the text of a lesson"},
+    {"cid": 3, "name": "figures", "form": "body", "cap": 131072, "doc": "the figures of a lesson, as JSON"},
+    {"cid": 4, "name": "done", "form": "tag", "doc": "read to the end"}
+  ],
+  "queries": [
+    {"name": "titled", "kinds": ["ech"], "all": ["title"], "doc": "the entities with a title"},
+    {"name": "untitled", "kinds": ["ech"], "none": ["title"], "doc": "the entities with no title, those with bodies only among them"}
+  ]
+}

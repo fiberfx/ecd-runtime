@@ -41,8 +41,9 @@ type checkSeen struct {
 // number is not tested. At each op the faults are tested in this order: an undeclared kind (ecd.ErrKind); an
 // unknown op code, an undeclared CID or a value of the wrong length (ecd.ErrOp); then, for the op's eid, a
 // destroy and a spawn of one eid in the transaction, a spawn that is not the first op of its eid, and an op
-// after the destroy of its eid (ecd.ErrOp). A tag takes a value of length 0 and a component without pointers
-// takes exactly Size bytes. The error names the fault only.
+// after the destroy of its eid (ecd.ErrOp). A tag takes a value of length 0, a body a value of at most Size bytes,
+// its cap, and a component without pointers takes exactly Size bytes. The error names the fault only; for a body over
+// its cap, the body's CID and name, the value's length and the cap.
 func (x *index) check(deeds []ecd.Deed) error {
 	byID := map[eid.ID]*checkSeen{}
 	for _, d := range deeds {
@@ -76,7 +77,7 @@ func (x *index) check(deeds []ecd.Deed) error {
 	return nil
 }
 
-// checkOp refuses an op with an unknown code, an undeclared CID or a value of the wrong length.
+// checkOp refuses an op with an unknown code, an undeclared CID, a value of the wrong length or a body over its cap.
 func (x *index) checkOp(op ecd.Op) error {
 	switch op.Code {
 	case ecd.OpSpawn, ecd.OpDestroy:
@@ -93,6 +94,9 @@ func (x *index) checkOp(op ecd.Op) error {
 		return nil
 	}
 	switch {
+	case def.Form == ecd.Body && len(op.Value) > def.Size:
+		return fmt.Errorf("rt: body %d %q holds %d bytes, at most %d: %w", op.CID, def.Name, len(op.Value), def.Size, ecd.ErrOp)
+	case def.Form == ecd.Body:
 	case def.Form == ecd.Tag && len(op.Value) != 0:
 		return fmt.Errorf("rt: tag %d with a value of %d bytes: %w", op.CID, len(op.Value), ecd.ErrOp)
 	case def.Form != ecd.Tag && !def.Pointers && len(op.Value) != def.Size:

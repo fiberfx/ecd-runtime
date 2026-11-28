@@ -32,6 +32,13 @@ func (p *printer) cm(lines ...string) {
 	}
 }
 
+// wrap writes text as comment lines, wrapped at commentWidth.
+func (p *printer) wrap(text string) {
+	for _, l := range wrapComment(text) {
+		p.w(l, "\n")
+	}
+}
+
 // doc writes the comment of a declaration: the subject, then ": " and the doc when there is one, then a full stop
 // unless the text ends with one already. A long comment wraps at commentWidth.
 func (p *printer) doc(subject, doc string) {
@@ -111,7 +118,11 @@ func (p *printer) kinds() {
 // cids writes the CID of each component and tag, in CID order.
 func (p *printer) cids() {
 	p.w("\n")
-	p.cm("The CIDs of the components and tags of the catalog.")
+	if p.need.body {
+		p.cm("The CIDs of the components, tags and bodies of the catalog.")
+	} else {
+		p.cm("The CIDs of the components and tags of the catalog.")
+	}
 	p.w("const (\n")
 	for i := range p.comps {
 		k := &p.comps[i]
@@ -129,8 +140,24 @@ func (p *printer) sizes() {
 	p.cm("The sizes of the component values in the codec, in bytes.")
 	p.w("const (\n")
 	for i := range p.comps {
-		if k := &p.comps[i]; !k.tag {
+		if k := &p.comps[i]; !k.tag && !k.body {
 			p.w("\tSize", k.g, " = ", strconv.Itoa(k.size), "\n")
+		}
+	}
+	p.w(")\n")
+}
+
+// caps writes the Cap of each body, in CID order: the most bytes of its value.
+func (p *printer) caps() {
+	if !p.need.body {
+		return
+	}
+	p.w("\n")
+	p.cm("The caps of the bodies, in bytes: the most bytes of a body's value.")
+	p.w("const (\n")
+	for i := range p.comps {
+		if k := &p.comps[i]; k.body {
+			p.w("\tCap", k.g, " = ", strconv.Itoa(k.cap), "\n")
 		}
 	}
 	p.w(")\n")
@@ -152,6 +179,8 @@ func (p *printer) catalog() {
 		p.w("\t\t\t{CID: CID", k.g, ", Name: ", strconv.Quote(k.c.Name), ", Form: ")
 		if k.tag {
 			p.w(p.q("ecd", "Tag"), "},\n")
+		} else if k.body {
+			p.w(p.q("ecd", "Body"), ", Size: Cap", k.g, "},\n")
 		} else {
 			p.w(p.q("ecd", "Component"), ", Size: Size", k.g, "},\n")
 		}
@@ -373,6 +402,13 @@ func (p *printer) helpers() {
 		p.cm("errLength is the refusal of a value of n bytes where the codec takes want.")
 		p.w("func errLength(name string, n, want int) error {\n",
 			"\treturn fmt.Errorf(\"%w: %s: %d bytes, want %d\", ", ev, ", name, n, want)\n",
+			"}\n")
+	}
+	if p.need.body {
+		p.w("\n")
+		p.cm("errCap is the refusal of a body value of n bytes over its cap.")
+		p.w("func errCap(name string, n, limit int) error {\n",
+			"\treturn fmt.Errorf(\"%w: %s: %d bytes, at most %d\", ", ev, ", name, n, limit)\n",
 			"}\n")
 	}
 	if p.need.anyText {

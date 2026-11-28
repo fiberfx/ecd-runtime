@@ -96,11 +96,13 @@ func baseName(name string) bool {
 	return true
 }
 
-// comp is a component or tag of the catalog with the names and the layout that the emitter derives from it.
+// comp is a component, tag or body of the catalog with the names and the layout that the emitter derives from it.
 type comp struct {
 	c      *Component
 	g      string    // GoName of the name
 	tag    bool      // a tag holds no value
+	body   bool      // a body holds a value of any length up to cap, which the store holds and no engine
+	cap    int       // the cap of a body in bytes; 0 otherwise
 	single bool      // a component of one type, not of fields
 	ft     FieldType // the type of a single-type component
 	fields []field   // the fields of a component of fields, in declared order
@@ -118,6 +120,7 @@ type field struct {
 type needs struct {
 	binary, math bool // the imports encoding/binary and math
 	component    bool // a component with a value: fmt, sync, errLength, readBuf, readBufs and getValue
+	body         bool // a body: fmt, the Cap constants and errCap
 	query        bool // a marked handle or a declared query: iter, fmt, the QIDs and the helpers of Iter
 	anyText      bool // decodeText
 	text         [MaxTextN + 1]bool
@@ -164,9 +167,15 @@ func newPrinter(c *Catalog, name string, mode Mode) (*printer, error) {
 	p.comps = make([]comp, len(sorted))
 	for i := range sorted {
 		x := &sorted[i]
-		k := comp{c: x, g: GoName(x.Name), tag: x.Form == "tag"}
+		k := comp{c: x, g: GoName(x.Name), tag: x.Form == "tag", body: x.Form == "body"}
 		switch {
 		case k.tag:
+		case k.body:
+			k.cap = MaxBody
+			if x.Cap != nil {
+				k.cap = int(*x.Cap)
+			}
+			p.need.body = true
 		case x.Type != "":
 			ft, err := ParseType(x.Type)
 			if err != nil {
@@ -185,7 +194,7 @@ func newPrinter(c *Catalog, name string, mode Mode) (*printer, error) {
 				p.need.note(ft)
 			}
 		}
-		if !k.tag {
+		if !k.tag && !k.body {
 			p.need.component = true
 		}
 		p.comps[i] = k
@@ -217,14 +226,15 @@ func (p *printer) emit() {
 	p.kinds()
 	p.cids()
 	p.sizes()
+	p.caps()
 	p.qids()
 	p.catalog()
 	for _, n := range p.texts {
 		p.textType(n)
 	}
 	for i := range p.comps {
-		if !p.comps[i].tag {
-			p.valueType(&p.comps[i])
+		if k := &p.comps[i]; !k.tag && !k.body {
+			p.valueType(k)
 		}
 	}
 	p.helpers()
@@ -264,7 +274,7 @@ func (p *printer) imports() {
 		p.w("\t\"encoding/binary\"\n")
 	}
 	p.w("\t\"errors\"\n")
-	if p.need.component || p.need.query {
+	if p.need.component || p.need.query || p.need.body {
 		p.w("\t\"fmt\"\n")
 	}
 	if p.need.query {
