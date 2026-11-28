@@ -1003,3 +1003,46 @@ it.
 
 Entity Component Runtime's own code is under the MIT License, in `LICENSE` and `go/LICENSE`. Code taken from other
 projects is listed in `go/NOTICE.txt` with each project's licence text.
+
+## Inspecting an entity
+
+An agent such as Claude Code, or a developer, finds an entity or a deed by its eid and reads its state and its
+history from the owner store, beside the owner that holds it:
+
+    ecr inspect <eid> --store <path> --catalog <file> [--json] [--body]
+
+The command is built in `go/ecr` with `go build -o DIR/ecr ./cmd/ecr`, or run there as `go run ./cmd/ecr inspect ...`.
+The store is opened with `sqlite.OpenReader`, which takes no lock and never makes a file, so the command runs while a
+host owns the store and can never change it. The eid's system must be the catalog's (any system for a detached
+catalog) and its kind one of the catalog's kinds; the command looks for an entity first, then for a deed of the deed
+log, so a product that mints its deeds of its entities' kind finds both. A product that knows an entity by a route
+resolves the route to its eid first.
+
+With `--json` the answer is one object whose `"is"` is `"entity"` or `"deed"`, and `"seq"` the store's seq of the read:
+
+- an entity has `owner` (the store, the catalog, the system, the kind and the catalog's kind: its residency, budget and
+  listed components), `state` (each component present, in CID order, decoded by the catalog's field types; their
+  names form `archetype`; `source` is `"store"`, and `alive` is false once a deed destroyed it) and `history` (every
+  deed whose ops touched it, in seq and ord order, up to the seq of the state: its eid, seq, ord, outcome, commit time,
+  trace id, span id and its ops on the entity);
+- a deed has `owner` and `deed`: its seq, ord, outcome, commit time, trace id and span id, its ops and the entities
+  they touched, in op order.
+
+A body is shown as its size and its sha256 digest; `--body` adds its bytes, as `text` when they are UTF-8 and as
+`base64` otherwise. A trace id or span id that the deed does not carry is `null`. The outcome is always `"committed"`:
+Commit rolls a refused or conflicting deed back with its row and its body, so the log holds no other deed. A stored
+value that does not decode, or a CID the catalog does not declare, keeps its bytes in `hex` with the reason in
+`error`. Without `--json` the same answer prints as three sections, `find`, `state` and `diagnose`.
+
+Exit codes: 0 found; 1 not found, neither an entity nor a deed at the store's seq; 2 a usage error, an eid that does
+not parse (with the eid refusal), a catalog that cannot be read or is refused, or an eid whose system or kind the
+catalog does not declare (named in the refusal); 3 the store cannot be opened or read, a path that does not exist
+among them, with no file made.
+
+The same calls are functions of package `github.com/fiberfx/ecd-runtime/go/ecr/inspect`: `Inspect(eid, Options{Store,
+Catalog, Body})` returns a `*Report`, whose JSON is the command's output, and an error that matches `ErrParse`,
+`ErrCatalog`, `ErrUndeclared`, `ErrNotFound` or `ErrStore`; `ExitCode` maps the error to the command's exit code;
+`LoadCatalog`, `ParseEID` and `Read`, on a `sqlite.Reader` the caller holds, are its steps; `WriteText` prints the
+three sections. The history is read by one scan of the deed log, which has no index by entity. Naming the `llm` turn
+behind a trace id is not done yet: the command prints the trace ids. The rows of group in43 (`rows/groups/9z-in43.sh`)
+check it.
