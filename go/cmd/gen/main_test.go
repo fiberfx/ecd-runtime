@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -129,6 +130,41 @@ func TestRun(t *testing.T) {
 		}
 		if !strings.Contains(stderr.String(), "-in") {
 			t.Errorf("stderr %q does not name -in", stderr.String())
+		}
+	})
+
+	// The errors of package gen carry the prefix "gen: ", and the command prints them as they stand.
+	t.Run("mode", func(t *testing.T) {
+		dir := t.TempDir()
+		in, out := filepath.Join(dir, "llm.catalog.json"), filepath.Join(dir, "llm_gen.go")
+		var stderr bytes.Buffer
+		if rc := run([]string{"-import", "bad", "-in", in, "-out", out}, &stderr); rc != 2 {
+			t.Fatalf("rc = %d, want 2; stderr %q", rc, stderr.String())
+		}
+		first, _, _ := strings.Cut(stderr.String(), "\n")
+		if want := `gen: import mode "bad": want "core" or "ecr"`; first != want {
+			t.Errorf("the first line of stderr is %q, want %q", first, want)
+		}
+	})
+
+	t.Run("name", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("a file name holds no control byte on Windows")
+		}
+		dir := t.TempDir()
+		in, out := filepath.Join(dir, "llm\x01.catalog.json"), filepath.Join(dir, "llm_gen.go")
+		if err := os.WriteFile(in, catalog, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var stderr bytes.Buffer
+		if rc := run([]string{"-import", "core", "-in", in, "-out", out}, &stderr); rc != 3 {
+			t.Fatalf("rc = %d, want 3; stderr %q", rc, stderr.String())
+		}
+		if want := "gen: catalog name \"llm\\x01.catalog.json\": want a base name\n"; stderr.String() != want {
+			t.Errorf("stderr = %q, want %q", stderr.String(), want)
+		}
+		if _, err := os.Stat(out); err == nil {
+			t.Error("the out file exists for a refused name")
 		}
 	})
 }

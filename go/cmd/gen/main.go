@@ -48,7 +48,7 @@ func run(args []string, stderr io.Writer) int {
 	}
 	mode, err := gen.ParseMode(*imp)
 	if err != nil {
-		fmt.Fprintf(stderr, "gen: %v\n", err)
+		fmt.Fprintln(stderr, err) // the errors of package gen carry the prefix "gen: "
 		fs.Usage()
 		return 2
 	}
@@ -71,7 +71,7 @@ func run(args []string, stderr io.Writer) int {
 			fmt.Fprintln(stderr, refused.Error())
 			return 1
 		}
-		fmt.Fprintf(stderr, "gen: %v\n", err)
+		fmt.Fprintln(stderr, err)
 		return 3
 	}
 	if err := write(*out, got); err != nil {

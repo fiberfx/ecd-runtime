@@ -225,7 +225,9 @@ func (p *printer) iterHelpers() {
 	p.w("func (e *IterError) Unwrap() error { return e.Err }\n\n")
 
 	p.cm("iterRows runs query q on e and returns a sequence of each entity of its answer and the row that read fills. The",
-		"query runs before iterRows returns; each step panics with an *IterError when e has moved or read fails.")
+		"query runs before iterRows returns; each step panics with an *IterError when e has moved or read fails. A loop",
+		"declares its row once and zeroes it at each step: read takes its address, so a row declared in the step would",
+		"be allocated at every step.")
 	p.w("func iterRows[R any](e ", eng, ", q ", qid, ", read func(id ", id, ", r *R) error) (iter.Seq2[", id, ", R], error) {\n",
 		"\tat := e.At()\n",
 		"\tvar a ", ans, "\n",
@@ -233,11 +235,12 @@ func (p *printer) iterHelpers() {
 		"\t\treturn nil, err\n",
 		"\t}\n",
 		"\treturn func(yield func(", id, ", R) bool) {\n",
+		"\t\tvar r, zero R\n",
 		"\t\tfor _, id := range a.IDs {\n",
 		"\t\t\tif now := e.At(); now != at {\n",
 		"\t\t\t\tpanic(&IterError{QID: q, At: at, Now: now})\n",
 		"\t\t\t}\n",
-		"\t\t\tvar r R\n",
+		"\t\t\tr = zero\n",
 		"\t\t\tif err := read(id, &r); err != nil {\n",
 		"\t\t\t\tpanic(&IterError{QID: q, At: at, Now: at, Err: err})\n",
 		"\t\t\t}\n",
@@ -265,13 +268,16 @@ func (p *printer) iterHelpers() {
 	}
 	if read {
 		p.w("\n")
-		p.cm("readValue reads component c of id from e into v. Every error of e, " + p.q("ecd", "ErrAbsent") + " among them, is returned.")
+		p.cm("readValue reads component c of id from e into v through a readBuf, which it lends and takes back. Every error of",
+			"e, "+p.q("ecd", "ErrAbsent")+" among them, is returned.")
 		p.w("func readValue[T any, P decoder[T]](e ", eng, ", id ", id, ", c ", cid, ", v *T) error {\n",
-			"\tb, err := e.Get(id, c, nil)\n",
-			"\tif err != nil {\n",
-			"\t\treturn err\n",
+			"\ta := readBufs.Get().(*readBuf)\n",
+			"\tb, err := e.Get(id, c, a[:0])\n",
+			"\tif err == nil {\n",
+			"\t\terr = P(v).Decode(b)\n",
 			"\t}\n",
-			"\treturn P(v).Decode(b)\n",
+			"\treadBufs.Put(a)\n",
+			"\treturn err\n",
 			"}\n")
 	}
 }
