@@ -4,6 +4,7 @@
 package jacquard
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -23,17 +24,20 @@ var errOp = fmt.Errorf("jacquard: op refused: %w", ecd.ErrOp)
 // compDef describes one declared component. A component's compID is its position in the list that newEngine
 // receives.
 //
-//	cid   the component's id, from 1
-//	tag   presence only: the component has no column
-//	body  a body, held as a tag: a Set or a row of it takes a value of any length, which is not kept
-//	size  the byte size of the value; 0 for a tag
-//	def   the column's element type; unused for a tag
+//	cid      the component's id, from 1
+//	tag      presence only: the component has no column
+//	body     a body, held as a tag: a Set or a row of it takes a value of any length, which is not kept
+//	size     the byte size of the value; 0 for a tag
+//	def      the column's element type; unused for a tag
+//	noBytes  the component has no byte form: a Set of it, a row of it and a Get of it answer errOp. The seam sets it
+//	         for a component declared with Pointers; newEngine sets it for a column whose element type holds pointers
 type compDef struct {
-	cid  ecd.CID
-	tag  bool
-	body bool
-	size int
-	def  colDef
+	cid     ecd.CID
+	tag     bool
+	body    bool
+	size    int
+	def     colDef
+	noBytes bool
 }
 
 // Engine stores the entities of the declared kinds in archetype tables and applies committed transactions to
@@ -53,6 +57,8 @@ type compDef struct {
 //	allKinds the indexes of the All kinds, in kind order
 //	hydrated a hydration or a Start has succeeded; the seq rule of hydrate reads it
 //	scr     the memory that apply reuses from one call to the next; empty between calls
+//	onFree  called by hydrate with the kind index and the entity index of each resident entity that it frees; set
+//	        by New, so that the residency policy clears the entity's clock bit
 //
 // Mutation happens on one goroutine; get writes nothing.
 type Engine struct {
@@ -65,11 +71,12 @@ type Engine struct {
 	stamp    uint64
 	stale    bool
 	moves    uint64
-	queries  map[ecd.QID]*query // the declared queries by QID; nil until addQuery
-	res      []kindRes          // the residency of each kind by kind index; nil: every kind is All and Warm
-	allKinds []uint16           // the indexes of the All kinds, in kind order
-	hydrated bool               // a hydration or a Start has succeeded; the seq rule of hydrate reads it
-	scr      scratch            // the memory that apply reuses from one call to the next; empty between calls
+	queries  map[ecd.QID]*query            // the declared queries by QID; nil until addQuery
+	res      []kindRes                     // the residency of each kind by kind index; nil: every kind is All and Warm
+	allKinds []uint16                      // the indexes of the All kinds, in kind order
+	hydrated bool                          // a hydration or a Start has succeeded; the seq rule of hydrate reads it
+	scr      scratch                       // the memory that apply reuses from one call to the next; empty between calls
+	onFree   func(ki uint16, index uint32) // called by hydrate for each resident entity that it frees; nil unless New
 }
 
 // newEngine returns an empty engine over the declared kinds and components. It answers errCatalog, wrapped,
@@ -99,6 +106,8 @@ func newEngine(kinds []ecd.Kind, comps []compDef) (*Engine, error) {
 		en.byCID[c.cid] = compID(i)
 		if c.tag {
 			tags.set(compID(i))
+		} else if c.def.pointers {
+			en.comps[i].noBytes = true
 		}
 	}
 	x, err := newIndex(kinds)
@@ -131,10 +140,11 @@ func (en *Engine) fail(cause error) error {
 }
 
 // apply applies the transaction seq, which holds deeds, all or nothing as far as a check can tell. A stale
-// engine answers ecd.ErrStale. The check pass runs first and changes nothing: its refusal leaves the engine
-// and appliedAt as they were. The commit pass then applies the deeds in Ord order, and in list order within
-// equal Ord; an error or a panic from there on makes the engine stale. On success appliedAt is seq. Both passes
-// work in the engine's scratch, which apply empties before it returns, whatever it returns.
+// engine answers ecd.ErrStale. The deeds are put in Ord order once, and in list order within equal Ord; both passes
+// read that one order, which the commit pass relies on to find what the check pass saw of each op. The check pass
+// runs first and changes nothing: its refusal leaves the engine and appliedAt as they were. The commit pass then
+// applies the deeds; an error or a panic from there on makes the engine stale. On success appliedAt is seq. Both
+// passes work in the engine's scratch, which apply empties before it returns, whatever it returns.
 func (en *Engine) apply(seq uint64, deeds []ecd.Deed) (err error) {
 	if en.stale {
 		return ecd.ErrStale
@@ -145,12 +155,13 @@ func (en *Engine) apply(seq uint64, deeds []ecd.Deed) (err error) {
 		}
 		en.scr.reset()
 	}()
-	if err := en.check(seq, deeds); err != nil {
+	order := en.inOrder(deeds)
+	if err := en.check(seq, order); err != nil {
 		return err
 	}
 	en.stamp = seq
-	for _, d := range inOrder(deeds) {
-		if err := en.applyDeed(&d); err != nil {
+	for i := range order {
+		if err := en.applyDeed(&order[i]); err != nil {
 			return err
 		}
 	}
@@ -158,24 +169,18 @@ func (en *Engine) apply(seq uint64, deeds []ecd.Deed) (err error) {
 	return nil
 }
 
-// inOrder returns the deeds in Ord order, list order within equal Ord. It returns deeds itself when they are
-// already in order.
-func inOrder(deeds []ecd.Deed) []ecd.Deed {
-	cmp := func(a, b ecd.Deed) int {
-		switch {
-		case a.Ord < b.Ord:
-			return -1
-		case a.Ord > b.Ord:
-			return 1
-		}
-		return 0
-	}
-	if slices.IsSortedFunc(deeds, cmp) {
+// byOrd orders two deeds by Ord.
+func byOrd(a, b ecd.Deed) int { return cmp.Compare(a.Ord, b.Ord) }
+
+// inOrder returns the deeds in Ord order, list order within equal Ord: deeds itself when they are already in
+// order, and otherwise a sorted copy in the scratch, whose memory the next apply reuses.
+func (en *Engine) inOrder(deeds []ecd.Deed) []ecd.Deed {
+	if slices.IsSortedFunc(deeds, byOrd) {
 		return deeds
 	}
-	out := slices.Clone(deeds)
-	slices.SortStableFunc(out, cmp)
-	return out
+	en.scr.order = append(en.scr.order[:0], deeds...)
+	slices.SortStableFunc(en.scr.order, byOrd)
+	return en.scr.order
 }
 
 // opSeen is what the check pass has seen of one eid in a transaction. The commit pass adds the state of the eid in
@@ -189,8 +194,9 @@ type opSeen struct {
 	state     int32
 }
 
-// check is the check pass: it refuses a transaction before any change. It answers ecd.ErrGap when seq is not
-// appliedAt()+1; ecd.ErrKind for an op on an entity of an undeclared kind; and errOp for a Set or Unset of an
+// check is the check pass: it refuses a transaction before any change. It reads deeds in the order given, the
+// commit order that apply has made, and refuses at the first fault in that order. It answers ecd.ErrGap when seq is
+// not appliedAt()+1; ecd.ErrKind for an op on an entity of an undeclared kind; and errOp for a Set or Unset of an
 // undeclared CID, a Set of a pointer-holding component, a Set whose value is not exactly the component's size
 // (a tag's value is empty; a body takes any length), a Spawn that is not the first op of its eid in the transaction,
 // an op after the Destroy of its eid, and a Destroy and a Spawn of one eid. It changes no state and creates no graph
@@ -200,7 +206,7 @@ func (en *Engine) check(seq uint64, deeds []ecd.Deed) error {
 	if seq != en.applied+1 {
 		return fmt.Errorf("%w: seq %d, applied %d", ecd.ErrGap, seq, en.applied)
 	}
-	for _, d := range inOrder(deeds) {
+	for _, d := range deeds {
 		for i := range d.Ops {
 			op := &d.Ops[i]
 			st, known := en.scr.see(op.Entity)
@@ -251,7 +257,7 @@ func (en *Engine) checkValue(op *ecd.Op) error {
 	case cd.body:
 	case cd.tag && len(op.Value) != 0:
 		return fmt.Errorf("%w: tag %d set with a value of %d bytes", errOp, op.CID, len(op.Value))
-	case !cd.tag && cd.def.pointers:
+	case !cd.tag && cd.noBytes:
 		return fmt.Errorf("%w: component %d holds pointers and has no byte form", errOp, op.CID)
 	case !cd.tag && len(op.Value) != cd.size:
 		return fmt.Errorf("%w: component %d value of %d bytes, want %d", errOp, op.CID, len(op.Value), cd.size)
@@ -300,7 +306,9 @@ func (en *Engine) applyDeed(d *ecd.Deed) error {
 // reduce reduces the ops of d to one state per entity, in order of first appearance, in the scratch, which drops
 // the states of the deed before. It finds the state of an op's eid through what the check pass saw of the eid. A
 // state's values stay in the ops of d, which the scratch chains per state, until values reads them. It reads the
-// entities' current component sets and changes nothing.
+// entities' current component sets and changes nothing. An op that the check pass refuses (an undeclared CID, a
+// Spawn that is not the first op of its eid, an unknown op code) is a broken invariant here and panics, which
+// apply turns into a stale engine (E7).
 func (en *Engine) reduce(d *ecd.Deed) ([]opState, error) {
 	s := &en.scr
 	at := s.startDeed(len(d.Ops))
@@ -317,7 +325,8 @@ func (en *Engine) reduce(d *ecd.Deed) ([]opState, error) {
 			n = s.push(st, i)
 			seen.deed, seen.state = s.deed, int32(n)
 		} else if op.Code == ecd.OpSpawn {
-			return nil, fmt.Errorf("%w: spawn of %s is not its first op", errOp, op.Entity)
+			panic(fmt.Sprintf("jacquard: the commit pass met a spawn of %s that is not its first op, which the check "+
+				"pass refuses", op.Entity))
 		} else {
 			s.link(n, i)
 		}
@@ -329,7 +338,8 @@ func (en *Engine) reduce(d *ecd.Deed) ([]opState, error) {
 		case ecd.OpSet:
 			c, ok := en.byCID[op.CID]
 			if !ok {
-				return nil, fmt.Errorf("%w: CID %d is not declared", errOp, op.CID)
+				panic(fmt.Sprintf("jacquard: the commit pass met a Set of CID %d, which is not declared and which the "+
+					"check pass refuses", op.CID))
 			}
 			st.mask.set(c)
 			if !en.comps[c].tag {
@@ -338,7 +348,8 @@ func (en *Engine) reduce(d *ecd.Deed) ([]opState, error) {
 		case ecd.OpUnset:
 			c, ok := en.byCID[op.CID]
 			if !ok {
-				return nil, fmt.Errorf("%w: CID %d is not declared", errOp, op.CID)
+				panic(fmt.Sprintf("jacquard: the commit pass met an Unset of CID %d, which is not declared and which the "+
+					"check pass refuses", op.CID))
 			}
 			st.mask.clear(c)
 			a.c, a.act = c, actUnset
@@ -346,7 +357,7 @@ func (en *Engine) reduce(d *ecd.Deed) ([]opState, error) {
 			st.destroyed = true
 		case ecd.OpSpawn:
 		default:
-			return nil, fmt.Errorf("%w: op code %d", errOp, op.Code)
+			panic(fmt.Sprintf("jacquard: the commit pass met op code %d, which the check pass refuses", op.Code))
 		}
 	}
 	return s.states, nil
@@ -414,10 +425,10 @@ func (en *Engine) get(id eid.ID, cid ecd.CID, dst []byte) ([]byte, error) {
 	if en.comps[c].tag {
 		return dst, nil
 	}
-	t := en.tables[r.table]
-	col, _ := t.col(c)
-	if t.defs[col].pointers {
+	if en.comps[c].noBytes {
 		return dst, fmt.Errorf("%w: component %d holds pointers and has no byte form", errOp, cid)
 	}
+	t := en.tables[r.table]
+	col, _ := t.col(c)
 	return t.appendBytes(r.row, col, dst), nil
 }

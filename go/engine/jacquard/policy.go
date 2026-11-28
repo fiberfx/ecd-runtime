@@ -21,7 +21,9 @@ func New(cat *ecd.Catalog) (ecd.Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &policy{Engine: en, clocks: make([]clock, len(en.res))}, nil
+	p := &policy{Engine: en, clocks: make([]clock, len(en.res))}
+	en.onFree = p.unmark
+	return p, nil
 }
 
 // policy is an Engine with the residency policy of New. It overrides the calls that change what is resident or
@@ -77,6 +79,10 @@ func (p *policy) Apply(seq uint64, deeds []ecd.Deed) error {
 	return nil
 }
 
+// unmark clears the clock bit of the entity index i in the kind at index ki. The Engine calls it for each resident
+// entity that a hydration frees.
+func (p *policy) unmark(ki uint16, i uint32) { p.clocks[ki].unmark(i) }
+
 // freedIndex is the kind index and the entity index of a resident Touched entity that a transaction destroys.
 type freedIndex struct {
 	kind  uint16
@@ -84,7 +90,9 @@ type freedIndex struct {
 }
 
 // Hydrate is the Hydrate of the Engine, followed by a trim of every Touched kind when it succeeds. The Budget of an
-// All kind is applied by the hydration itself, before any change, so a refused call leaves every kind as it was.
+// All kind is applied by the hydration itself, before any change, so a refused call leaves every kind as it was and
+// changes no mark. A resident Touched entity that the hydration frees and spawns again loses its clock bit, through
+// unmark, so the entity that takes its index does not inherit a mark.
 func (p *policy) Hydrate(k ecd.Kind, at uint64, src ecd.RowSource) error {
 	err := p.hydrate(k, at, src)
 	if err == nil {

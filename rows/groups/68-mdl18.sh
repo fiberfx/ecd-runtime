@@ -44,7 +44,7 @@ mdl18_plant() {
 
 go_row J0M-07 mdl18 "TestHydrateRows rc=0" /w/go test -run '^TestHydrateRows$' ./engine/jacquard/model/
 mdl18_plant J0M-07-p "TestHydrateRows fails on the plant" TestHydrateRows \
-  's/if def\.Form != ecd\.Tag && !def\.Pointers && len(r\.Value) != def\.Size {/if false {/'
+  's/if def\.Form != ecd\.Tag && len(r\.Value) != def\.Size {/if false {/'
 mdl18_plant J0M-07-pt "TestHydrateRows fails on the plant" TestHydrateRows \
   's/if def\.Form == ecd\.Tag && len(r\.Value) != 0 {/if false {/'
 

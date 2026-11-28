@@ -108,8 +108,8 @@ func (en *Engine) Evict(k ecd.Kind, ids []eid.ID) error {
 //
 // An All kind is unloaded, then spawned from the rows, and becomes Warm when every entity is in. For a Touched kind
 // each entity of the rows becomes resident; an entity that is already resident is freed first and spawned again,
-// so the old Entity handle is refused and the components that the rows do not name vanish. A panic, or an error
-// after the first change, makes the engine stale.
+// so the old Entity handle is refused and the components that the rows do not name vanish, and onFree, when set,
+// learns of its index. A panic, or an error after the first change, makes the engine stale.
 func (en *Engine) hydrate(k ecd.Kind, at uint64, src ecd.RowSource) (err error) {
 	if en.stale {
 		return ecd.ErrStale
@@ -146,7 +146,10 @@ func (en *Engine) hydrate(k ecd.Kind, at uint64, src ecd.RowSource) (err error) 
 	for _, h := range rows.tabs {
 		for row := range h.t.len() {
 			id := h.t.eidAt(row)
-			if _, ok := en.idx.entity(id); ok {
+			if e, ok := en.idx.entity(id); ok {
+				if en.onFree != nil {
+					en.onFree(ki, e.index)
+				}
 				en.destroyEntity(id)
 			}
 		}
@@ -260,7 +263,7 @@ func (en *Engine) stage(k ecd.Kind, at uint64, limit int64, src ecd.RowSource) (
 			return nil, fmt.Errorf("%w: row of %s with CID %d, which is not declared", errOp, r.Entity, r.CID)
 		}
 		cd := &en.comps[c]
-		if !cd.tag && cd.def.pointers {
+		if !cd.tag && cd.noBytes {
 			return nil, fmt.Errorf("%w: row of %s with CID %d, a component that holds pointers and has no byte form", errOp, r.Entity, r.CID)
 		}
 		if cd.body {

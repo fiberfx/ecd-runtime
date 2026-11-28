@@ -214,8 +214,8 @@ type opSeen struct {
 // op the faults are tested in this order: an undeclared kind (ecd.ErrKind); an unknown op code, an undeclared
 // CID or a value of the wrong length (ecd.ErrOp); then, for the op's eid, a Destroy and a Spawn of one eid in
 // the transaction, a Spawn that is not the first op of its eid, and an op after the Destroy of its eid
-// (ecd.ErrOp). A tag takes a value of length 0, a body a value of any length, and a component without pointers takes
-// exactly Size bytes.
+// (ecd.ErrOp). A tag takes a value of length 0, a body a value of any length, and a component exactly Size bytes. A
+// component with Pointers has no byte form, so a Set of it is refused (ecd.ErrOp); an Unset of it is accepted.
 func (m *Model) checkOps(deeds []ecd.Deed) error {
 	seen := map[eid.ID]*opSeen{}
 	for _, d := range deeds {
@@ -249,7 +249,8 @@ func (m *Model) checkOps(deeds []ecd.Deed) error {
 	return nil
 }
 
-// checkOp refuses an op with an unknown code, an undeclared CID or a value of the wrong length.
+// checkOp refuses an op with an unknown code, an undeclared CID, a Set of a component with Pointers or a value of the
+// wrong length.
 func (m *Model) checkOp(op ecd.Op) error {
 	switch op.Code {
 	case ecd.OpSpawn, ecd.OpDestroy:
@@ -269,7 +270,9 @@ func (m *Model) checkOp(op ecd.Op) error {
 	case def.Form == ecd.Body:
 	case def.Form == ecd.Tag && len(op.Value) != 0:
 		return fmt.Errorf("model: tag %d with a value of %d bytes: %w", op.CID, len(op.Value), ecd.ErrOp)
-	case def.Form != ecd.Tag && !def.Pointers && len(op.Value) != def.Size:
+	case (def.Form == ecd.Component || def.Form == ecd.Edge) && def.Pointers:
+		return fmt.Errorf("model: component %d holds pointers and has no byte form: %w", op.CID, ecd.ErrOp)
+	case def.Form != ecd.Tag && len(op.Value) != def.Size:
 		return fmt.Errorf("model: component %d holds %d bytes, want %d: %w", op.CID, len(op.Value), def.Size, ecd.ErrOp)
 	}
 	return nil
@@ -336,8 +339,9 @@ func (m *Model) applyOp(op ecd.Op) error {
 }
 
 // rows reads every row of src into entities of kind k. It changes nothing in the model. A row of another kind
-// answers ecd.ErrKind; a row of an undeclared CID, a tag's row with a value and a row whose value is not the Size
-// of a component without pointers answer an error that matches ecd.ErrOp. A body's row of any length keeps no value.
+// answers ecd.ErrKind; a row of an undeclared CID, a tag's row with a value, a row of a component with Pointers, which
+// has no byte form, and a row whose value is not the Size of its component answer an error that matches ecd.ErrOp. A
+// body's row of any length keeps no value.
 func (m *Model) rows(k ecd.Kind, src ecd.RowSource) (map[eid.ID]map[ecd.CID][]byte, error) {
 	got := map[eid.ID]map[ecd.CID][]byte{}
 	var r ecd.Row
@@ -363,7 +367,11 @@ func (m *Model) rows(k ecd.Kind, src ecd.RowSource) (map[eid.ID]map[ecd.CID][]by
 			return nil, fmt.Errorf("model: row of %v: tag %d with a value of %d bytes: %w", r.Entity, r.CID, len(r.Value),
 				ecd.ErrOp)
 		}
-		if def.Form != ecd.Tag && !def.Pointers && len(r.Value) != def.Size {
+		if (def.Form == ecd.Component || def.Form == ecd.Edge) && def.Pointers {
+			return nil, fmt.Errorf("model: row of %v: component %d holds pointers and has no byte form: %w", r.Entity, r.CID,
+				ecd.ErrOp)
+		}
+		if def.Form != ecd.Tag && len(r.Value) != def.Size {
 			return nil, fmt.Errorf("model: row of %v: component %d holds %d bytes, want %d: %w",
 				r.Entity, r.CID, len(r.Value), def.Size, ecd.ErrOp)
 		}
@@ -378,8 +386,8 @@ func (m *Model) rows(k ecd.Kind, src ecd.RowSource) (map[eid.ID]map[ecd.CID][]by
 
 // Hydrate loads the rows of src, read at seq at, into kind k. The seq must equal At(), except that a model with
 // no applied transaction, no hydration and no Start takes At() = at; any other seq answers ecd.ErrGap. A row of another
-// kind, a row of an undeclared CID, a tag's row with a value and a row whose value is not the Size of a component
-// without pointers are refused. An error from src is returned, and a refused or failed hydration
+// kind, a row of an undeclared CID, a tag's row with a value, a row of a component with Pointers and a row whose value
+// is not the Size of its component are refused. An error from src is returned, and a refused or failed hydration
 // changes nothing. For an All kind the rows replace the kind's entities and the kind becomes Warm. For a
 // Touched kind the entities of the rows become resident and replace their earlier values. A panic makes the
 // model stale.

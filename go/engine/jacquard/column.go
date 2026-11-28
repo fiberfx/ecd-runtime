@@ -8,17 +8,19 @@ import (
 	"unsafe"
 )
 
-// colDef describes the element type of one typed column.
+// colDef describes the element type of one typed column. newColDef is its only constructor, so pointers always
+// says what typ holds, and a column whose type holds a pointer word always lands in the block that the collector
+// scans.
 type colDef struct {
 	typ      reflect.Type // size = typ.Size()
 	pointers bool         // typ holds a pointer word: pointer, unsafe.Pointer, string, slice, map, chan, func or interface, found through struct fields and array elements
 }
 
+// newColDef returns the definition of a column of element type t, which holds pointers when t does.
+func newColDef(t reflect.Type) colDef { return colDef{typ: t, pointers: hasPointers(t)} }
+
 // defOf returns the definition of a column of element type T.
-func defOf[T any]() colDef {
-	t := reflect.TypeFor[T]()
-	return colDef{typ: t, pointers: hasPointers(t)}
-}
+func defOf[T any]() colDef { return newColDef(reflect.TypeFor[T]()) }
 
 // hasPointers reports whether a value of type t holds a pointer word, so that the collector must scan it.
 // Pointers are found through struct fields and array elements.

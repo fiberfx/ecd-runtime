@@ -44,5 +44,5 @@ go_row JC-01 jcmp "TestCompare rc=0" /w/go test -run '^TestCompare$' ./engine/ja
 jc_plant JC-01p "TestCompare fails on the plant" TestCompare engine.go 's/if op\.Code == ecd\.OpSpawn && st\.ops > 0 {/if false {/'
 jc_plant JC-01pt "TestCompare fails on the plant" TestCompare engine.go 's/case cd\.tag && len(op\.Value) != 0:/case cd.tag \&\& op.Value != nil:/'
 jc_plant JC-01pd "TestCompare fails on the plant" TestCompare engine.go 's/return dst, fmt\.Errorf("%w: entity %s holds no component %d"/return nil, fmt.Errorf("%w: entity %s holds no component %d"/'
-jc_plant JC-01po "TestCompare fails on the plant" TestCompare engine.go '/en\.stamp = seq/,/inOrder/s/range inOrder(deeds) {/range deeds {/'
-jc_plant JC-01pg "TestCompare fails on the plant" TestCompare engine.go 's/return t\.appendBytes(r\.row, col, dst), nil/return dst, nil/'
+jc_plant JC-01po "TestCompare fails on the plant" TestCompare engine.go 's/if err := en\.applyDeed(&order\[i\]); err != nil {/if err := en.applyDeed(\&deeds[i]); err != nil {/'
+jc_plant JC-01pg "TestCompare fails on the plant" TestCompare engine.go 's/return t\.appendBytes(r\.row, col, dst), nil/_, _ = t, col; return dst, nil/'

@@ -360,6 +360,13 @@ func TestJ5SCatalog(t *testing.T) {
 		if err != nil {
 			t.Fatalf("build: %v", err)
 		}
+		if cd := en.comps[en.byCID[4]]; cd.def.pointers || !cd.noBytes || cd.def.typ.Size() != 16 {
+			t.Fatalf("component 4, declared with Pointers: column pointers %v, noBytes %v, size %d; want false, true, 16",
+				cd.def.pointers, cd.noBytes, cd.def.typ.Size())
+		}
+		if cd := en.comps[en.byCID[1]]; cd.def.pointers || cd.noBytes {
+			t.Fatalf("component 1: column pointers %v, noBytes %v; want false, false", cd.def.pointers, cd.noBytes)
+		}
 		en.setWarm(0)
 		id := j1ID(t, job, 1)
 		edge := []byte{1, 2, 3, 4}
@@ -377,6 +384,10 @@ func TestJ5SCatalog(t *testing.T) {
 		err = en.Apply(2, []ecd.Deed{j3Deed(0, j3Set(id, 3, []byte{1}))})
 		if !errors.Is(err, ecd.ErrOp) || en.At() != 1 {
 			t.Fatalf("Set of an edge of the wrong length = %v, At %d, want ErrOp, At 1", err, en.At())
+		}
+		err = en.Hydrate(job, 1, &jcRowList{rows: []ecd.Row{{Entity: id, CID: 4, Value: make([]byte, 16)}}})
+		if !errors.Is(err, ecd.ErrOp) || en.State(job) != ecd.Warm {
+			t.Fatalf("Hydrate of a row of a pointer-holding component = %v, State %d, want ErrOp, Warm", err, en.State(job))
 		}
 	})
 }

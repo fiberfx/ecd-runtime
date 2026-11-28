@@ -47,7 +47,8 @@ func (en *Engine) applyState(st *opState) error {
 		en.destroyEntity(st.id)
 		return nil
 	}
-	return en.exchangeEntity(st)
+	en.exchangeEntity(st)
+	return nil
 }
 
 // spawnEntity creates the entity of st in the node of its final component set and writes its values. An
@@ -63,13 +64,17 @@ func (en *Engine) spawnEntity(st *opState) error {
 	t := en.table(node)
 	row := t.push(st.id, e.index)
 	r.table, r.row = node, row
-	return en.writeValues(t, row, st.vals)
+	en.writeValues(t, row, st.vals)
+	return nil
 }
 
 // destroyEntity removes the entity of id: its row leaves its table, and its record is freed, which advances the
-// generation.
+// generation. Every caller passes an entity that the engine holds; another is a broken invariant and panics.
 func (en *Engine) destroyEntity(id eid.ID) {
-	e, _ := en.idx.entity(id)
+	e, ok := en.idx.entity(id)
+	if !ok {
+		panic(fmt.Sprintf("jacquard: destroy of %s, which the engine does not hold", id))
+	}
 	r := &en.idx.pool.records[e.index]
 	en.removeRow(en.tables[r.table], r.row)
 	en.idx.free(id)
@@ -77,9 +82,12 @@ func (en *Engine) destroyEntity(id eid.ID) {
 
 // exchangeEntity brings the present entity of st to its final component set, then writes its values. The
 // entity stays in its table when the set does not change; a Set of a present component replaces the value in
-// place.
-func (en *Engine) exchangeEntity(st *opState) error {
-	e, _ := en.idx.entity(st.id)
+// place. begin has found the entity present; an absent one is a broken invariant and panics.
+func (en *Engine) exchangeEntity(st *opState) {
+	e, ok := en.idx.entity(st.id)
+	if !ok {
+		panic(fmt.Sprintf("jacquard: exchange of %s, which the engine does not hold", st.id))
+	}
 	r := &en.idx.pool.records[e.index]
 	from := en.gr.arch(r.table).mask
 	if from != st.mask {
@@ -89,7 +97,7 @@ func (en *Engine) exchangeEntity(st *opState) error {
 			en.walk(e, &st.mask)
 		}
 	}
-	return en.writeValues(en.tables[r.table], r.row, st.vals)
+	en.writeValues(en.tables[r.table], r.row, st.vals)
 }
 
 // walk moves e to the node of mask one component at a time: first every component that mask adds, then every
@@ -130,13 +138,15 @@ func (en *Engine) removeRow(t *table, row uint32) {
 	}
 }
 
-// writeValues copies each value into its column of a row.
-func (en *Engine) writeValues(t *table, row uint32, vals map[compID][]byte) error {
+// writeValues copies each value into its column of a row. The check pass refuses every value that no column of
+// the entity's final set takes, so a value without a column, or one that does not fit, is a broken invariant and
+// panics.
+func (en *Engine) writeValues(t *table, row uint32, vals map[compID][]byte) {
 	for c, v := range vals {
 		col, ok := t.col(c)
 		if !ok || !t.setBytes(row, col, v) {
-			return fmt.Errorf("%w: no column for component %d, or a value of %d bytes does not fit", errOp, en.comps[c].cid, len(v))
+			panic(fmt.Sprintf("jacquard: no column for component %d, or a value of %d bytes does not fit",
+				en.comps[c].cid, len(v)))
 		}
 	}
-	return nil
 }

@@ -30,15 +30,16 @@ const (
 	acPBuf
 )
 
-// acSize is the byte size of a component without pointers; a tag has none, and a pbuf value is 1 to 20 bytes.
+// acSize is the byte size of a component without pointers; a tag has none, and pbuf has no byte form.
 var acSize = map[ecd.CID]int{acU64: 8, acU32: 4, acB3: 3}
 
 // acCIDs are the components that every comparison reads: the six declared ones and one that is not declared.
 var acCIDs = []ecd.CID{acU64, acU32, acB3, acTagA, acTagB, acPBuf, 99}
 
-// acShapes are the component sets that half of the spawns take, so that every query of acQueries answers eids.
+// acShapes are the component sets that half of the spawns take, so that every query of acQueries answers eids. None
+// holds pbuf, which no Set can give an entity.
 var acShapes = [][]ecd.CID{
-	nil, {acU64}, {acU64, acTagA}, {acU32}, {acB3}, {acTagA}, {acTagB}, {acTagA, acTagB}, {acU64, acU32}, {acPBuf},
+	nil, {acU64}, {acU64, acTagA}, {acU32}, {acB3}, {acTagA}, {acTagB}, {acTagA, acTagB}, {acU64, acU32},
 }
 
 var (
@@ -59,7 +60,8 @@ func acID(t testing.TB, k ecd.Kind, n uint64) eid.ID {
 }
 
 // acComponents returns the components of the comparison: three components without pointers, two tags and pbuf, a
-// component that holds pointers and takes a value of any length.
+// component that holds pointers and so has no byte form: a Set of it and a row of it are refused, an Unset of it is
+// accepted, and a Get of it answers ecd.ErrAbsent.
 func acComponents() []ecd.ComponentDef {
 	return []ecd.ComponentDef{
 		{CID: acU64, Name: "u64", Form: ecd.Component, Size: 8},
@@ -283,25 +285,30 @@ func (s *acSim) freshOf(k ecd.Kind) eid.ID {
 // fresh returns an eid of a random declared kind that no earlier call returned.
 func (s *acSim) fresh() eid.ID { return s.freshOf(s.kinds[s.rng.IntN(len(s.kinds))]) }
 
-// value returns a value for a Set of c: random bytes of the component's size, 1 to 20 random bytes for pbuf, and for
-// a tag nil or an empty slice with equal chance.
+// value returns a value for a Set of c, which is not pbuf: random bytes of the component's size, and for a tag nil or
+// an empty slice with equal chance.
 func (s *acSim) value(c ecd.CID) []byte {
-	n := acSize[c]
 	switch c {
 	case acTagA, acTagB:
 		if s.rng.IntN(2) == 0 {
 			return nil
 		}
 		return []byte{}
-	case acPBuf:
-		n = 1 + s.rng.IntN(20)
 	}
+	return s.bytes(acSize[c])
+}
+
+// bytes returns n random bytes.
+func (s *acSim) bytes(n int) []byte {
 	v := make([]byte, n)
 	for i := range v {
 		v[i] = byte(s.rng.IntN(256))
 	}
 	return v
 }
+
+// pbufValue returns 1 to 20 random bytes, a value that both engines refuse for pbuf in a Set or in a row.
+func (s *acSim) pbufValue() []byte { return s.bytes(1 + s.rng.IntN(20)) }
 
 // acSet, acUnset, acSpawn and acDestroy return one op.
 func acSet(id eid.ID, c ecd.CID, v []byte) ecd.Op {
@@ -314,12 +321,13 @@ func acDestroy(id eid.ID) ecd.Op          { return ecd.Op{Code: ecd.OpDestroy, E
 // acNum returns an 8-byte value.
 func acNum(n byte) []byte { return []byte{n, 0, 0, 0, 0, 0, 0, 0} }
 
-// randOp returns a Set (three in five) or an Unset of a random declared component of id.
+// randOp returns a Set (three in five) of a random declared component of id other than pbuf, or an Unset of any
+// declared component, pbuf included: an Unset of pbuf is accepted, and the entity never holds it.
 func (s *acSim) randOp(id eid.ID) ecd.Op {
-	c := ecd.CID(1 + s.rng.IntN(6))
 	if s.rng.IntN(5) >= 3 {
-		return acUnset(id, c)
+		return acUnset(id, ecd.CID(1+s.rng.IntN(6)))
 	}
+	c := ecd.CID(1 + s.rng.IntN(5))
 	return acSet(id, c, s.value(c))
 }
 
@@ -413,7 +421,7 @@ func (s *acSim) build() *acPlan {
 // checkFault adds one fault that the check pass refuses, and the class that both engines must answer.
 func (s *acSim) checkFault(p *acPlan, acts [][][]ecd.Op, touched map[eid.ID]bool) {
 	x := s.fresh()
-	switch s.rng.IntN(6) {
+	switch s.rng.IntN(7) {
 	case 0: // an op on the undeclared kind
 		s.next++
 		bad := acID(s.t, acOther, s.next)
@@ -438,7 +446,11 @@ func (s *acSim) checkFault(p *acPlan, acts [][][]ecd.Op, touched map[eid.ID]bool
 		touched[y] = true
 		s.put(acts, []ecd.Op{acDestroy(y), acSet(y, acU64, acNum(1))})
 		p.wants = append(p.wants, "ErrOp")
-	case 4: // a gap ahead
+	case 4: // a Set of pbuf, a component with pointers, which has no byte form
+		s.put(acts, []ecd.Op{acSpawn(x), acSet(x, acPBuf, s.pbufValue())})
+		p.wants = append(p.wants, "ErrOp")
+		s.counts["set of pbuf"]++
+	case 5: // a gap ahead
 		p.seq = s.en.At() + 2
 		p.wants = append(p.wants, "ErrGap")
 	default: // a repeat of the applied seq
@@ -646,13 +658,13 @@ func (s *acSim) hydrateAll(step int) {
 }
 
 // refuseHydrate calls a Hydrate that both engines refuse: a seq other than the engine's, a row of another kind, a row
-// whose value has the wrong length, or a kind that is not declared. It requires the class that the contract names,
-// and the later comparisons show that nothing changed.
+// whose value has the wrong length, a row of pbuf, which has no byte form, or a kind that is not declared. It requires
+// the class that the contract names, and the later comparisons show that nothing changed.
 func (s *acSim) refuseHydrate(step int) {
 	s.t.Helper()
 	k, at, want := s.kinds[s.rng.IntN(len(s.kinds))], s.en.At(), "ErrKind"
 	var rows []ecd.Row
-	switch x := s.rng.IntN(4); {
+	switch x := s.rng.IntN(5); {
 	case x == 0 && (at > 0 || s.loaded):
 		at, want = at+1, "ErrGap"
 	case x == 1:
@@ -660,6 +672,10 @@ func (s *acSim) refuseHydrate(step int) {
 	case x == 2:
 		bad := ecd.Row{Entity: s.freshOf(k), CID: acU64, Value: make([]byte, 7+2*s.rng.IntN(2))}
 		rows, want = append(s.rowsOf(s.liveOf(k)), bad), "ErrOp"
+	case x == 3:
+		bad := ecd.Row{Entity: s.freshOf(k), CID: acPBuf, Value: s.pbufValue()}
+		rows, want = append(s.rowsOf(s.liveOf(k)), bad), "ErrOp"
+		s.counts["hydrate refused pbuf row"]++
 	default:
 		k = acOther
 	}
@@ -754,17 +770,18 @@ func (s *acSim) stale(step int, what string, errE, errM error) {
 }
 
 // TestArkCompare (AC-01): four seeds of 2,000 random transactions run through the engine that ark.New builds for a
-// catalog with two All kinds, job and evt, and through the reference model. Between the transactions the calls
-// hydrate a Cold kind, or re-hydrate a Warm one, from the store, and refuse a hydration for a seq gap, a row of another
-// kind, a row of the wrong length or an undeclared kind. After each call the answer class, the sentinels of package
-// ecd that the error matches and At() are equal. After each transaction every Get of every live eid and of the last
-// destroyed eids, byte for byte on success and on error, every declared query, a query that is not declared, State
-// and Stats are equal. The transactions include spawns with the sets of components that every query selects, Sets of
-// a component that holds pointers, Ord that differs from the list order, ops on a Cold kind, which change nothing,
-// the faults that the check pass refuses (a seq gap, an undeclared kind, an undeclared CID, a value of the wrong
-// length, an op after a destroy, alone or several in one transaction), and the fault that makes both engines stale,
-// a Set of an entity that the kind does not hold. After a stale Apply the next Get, Apply, Hydrate and Query are
-// compared too, and both engines are rebuilt.
+// catalog with two All kinds, job and evt, and through the reference model. Between the transactions the calls hydrate
+// a Cold kind, or re-hydrate a Warm one, from the store, and refuse a hydration for a seq gap, a row of another kind, a
+// row of the wrong length, a row of a component that holds pointers or an undeclared kind. After each call the answer
+// class, the sentinels of package ecd that the error matches and At() are equal. After each transaction every Get of
+// every live eid and of the last destroyed eids, byte for byte on success and on error, every declared query, a query
+// that is not declared, State and Stats are equal. The transactions include spawns with the sets of components that
+// every query selects, Unsets of a component that holds pointers, which are accepted, Ord that differs from the list
+// order, ops on a Cold kind, which change nothing, the faults that the check pass refuses (a seq gap, an undeclared
+// kind, an undeclared CID, a value of the wrong length, a Set of a component that holds pointers, an op after a
+// destroy, alone or several in one transaction), and the fault that makes both engines stale, a Set of an entity that
+// the kind does not hold. After a stale Apply the next Get, Apply, Hydrate and Query are compared too, and both engines
+// are rebuilt.
 func TestArkCompare(t *testing.T) {
 	for seed := uint64(1); seed <= 4; seed++ {
 		s := acNewSim(t, seed)
@@ -773,7 +790,7 @@ func TestArkCompare(t *testing.T) {
 		}
 		t.Logf("seed %d: answers %v", seed, s.counts)
 		for _, class := range []string{"nil", "ErrGap", "ErrKind", "ErrOp", "ErrStale", "get ErrCold", "get ErrAbsent",
-			"hydrate all"} {
+			"hydrate all", "set of pbuf", "hydrate refused pbuf row"} {
 			if s.counts[class] == 0 {
 				t.Errorf("seed %d: no call counted as %s", seed, class)
 			}

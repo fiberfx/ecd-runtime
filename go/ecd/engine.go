@@ -39,7 +39,8 @@ type ComponentDef struct {
 	Form     Form
 	Size     int  // bytes of the value in the Entity Component Runtime codec; 0 for a tag; for a body, its cap
 	Pointers bool // the value holds a pointer word: pointer, unsafe.Pointer, string, slice, map, chan, func
-	// or interface, found through struct fields and array elements
+	// or interface, found through struct fields and array elements; such a Component or Edge has no byte form, so
+	// every engine refuses a Set of it and a Hydrate row of it with ErrOp, accepts an Unset of it, and never holds it
 }
 
 type KindDef struct {
@@ -138,7 +139,8 @@ type Engine interface {
 
 	// Apply applies one committed transaction, all or nothing, in two passes.
 	// Check pass, before any change: seq == At()+1 (else ErrGap); every op's entity of a declared
-	// kind (else ErrKind); every CID declared, every value of a component without Pointers exactly
+	// kind (else ErrKind); every CID declared, no Set of a component with Pointers, which has no byte form,
+	// every value of a component exactly
 	// Size bytes, a tag's value nil, a body's value of any length, a Spawn's OpSet ops after its OpSpawn,
 	// no op on an eid after its OpDestroy, and no Destroy and Spawn of one eid in the transaction (else
 	// ErrOp). A refusal here returns its error with the engine and At() unchanged; the check pass
@@ -158,7 +160,8 @@ type Engine interface {
 	// (At() == 0, no kind loaded) takes At() = at. For an All kind, src holds every row of k and
 	// the kind becomes Warm. For a Touched kind, src holds the rows of the entities to make
 	// resident, as after a miss. All kinds start Cold; Touched kinds start Warm and empty.
-	// Hydrate is all or nothing per call: a row of an undeclared CID or a value of the wrong length refuses the
+	// Hydrate is all or nothing per call: a row of an undeclared CID, a row of a component with Pointers, which has
+	// no byte form, or a value of the wrong length refuses the
 	// call with an error that matches ErrOp, the kind stays as it was, and the engine does not become Stale. A row of
 	// a body names the body's presence: its value, of any length and nil as Store.Hydrate reads it, is not kept.
 	Hydrate(k Kind, at uint64, src RowSource) error

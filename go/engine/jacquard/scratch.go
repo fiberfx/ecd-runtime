@@ -116,7 +116,9 @@ const (
 //	states  the states of the deed being reduced
 //	runs    the first and the last op of each state, by position in states
 //	vals    the values of the state being applied; values fills it for one state at a time
+//	order   the deeds of the transaction in commit order, when the caller's are not in Ord order; see inOrder
 type scratch struct {
+	order  []ecd.Deed
 	seen   []opSeen
 	seenAt posIndex
 	ops    []opAt
@@ -206,9 +208,11 @@ func (s *scratch) startDeed(n int) []opAt {
 	return s.at
 }
 
-// reset empties the scratch at the end of an apply.
+// reset empties the scratch at the end of an apply. Clearing order drops the caller's ops that it held.
 func (s *scratch) reset() {
 	s.endDeed()
+	clear(s.order)
+	s.order = keep(s.order)
 	s.seen = keep(s.seen)
 	s.seenAt.reset()
 	s.ops = keep(s.ops)

@@ -1,9 +1,10 @@
 package ark
 
 // The tests build the engine from atCatalog: system tst, the All kinds aaa and bbb, the components 1 and 2 of 8 bytes,
-// the tag 3, the component 4 with pointers, the edge 5 of 4 bytes, and the queries 0 to 9 listed there. Each expected
-// answer is written out by hand, and the answers of the reference model, which receives the same calls, are compared
-// where the two engines are specified to agree.
+// the tag 3, the component 4 with pointers, the edge 5 of 4 bytes, and the queries 0 to 9 listed there. A component
+// with pointers has no byte form: a Set of the component 4 and a row of it are refused, and an Unset of it is
+// accepted. Each expected answer is written out by hand, and the answers of the reference model, which receives the
+// same calls, are compared where the two engines are specified to agree.
 
 import (
 	"bytes"
@@ -300,6 +301,12 @@ func TestArkApply(t *testing.T) {
 		{"short value", 1, []ecd.Op{atSpawn(a1), atSet(a1, 1, []byte{1, 2, 3})}, ecd.ErrOp},
 		{"long value", 1, []ecd.Op{atSpawn(a1), atSet(a1, 1, bytes.Repeat([]byte{1}, 9))}, ecd.ErrOp},
 		{"tag with a value", 1, []ecd.Op{atSpawn(a1), atSet(a1, 3, []byte{1})}, ecd.ErrOp},
+		{"set of a component with pointers", 1, []ecd.Op{atSpawn(a1), atSet(a1, 4, []byte("abc"))}, ecd.ErrOp},
+		{"set of a component with pointers, of its Size", 1, []ecd.Op{atSpawn(a1), atSet(a1, 4, []byte("abcd"))},
+			ecd.ErrOp},
+		{"set of a component with pointers, with no value", 1, []ecd.Op{atSpawn(a1), atSet(a1, 4, nil)}, ecd.ErrOp},
+		{"set of a component with pointers after a valid op", 1,
+			[]ecd.Op{atSpawn(a1), atSet(a1, 1, atVal(1)), atSet(a1, 4, []byte("abc"))}, ecd.ErrOp},
 		{"unknown op code", 1, []ecd.Op{{Code: 9, Entity: a1}}, ecd.ErrOp},
 		{"second spawn", 1, []ecd.Op{atSpawn(a1), atSpawn(a1)}, ecd.ErrOp},
 		{"spawn after set", 1, []ecd.Op{atSet(a1, 1, atVal(1)), atSpawn(a1)}, ecd.ErrOp},
@@ -321,19 +328,20 @@ func TestArkApply(t *testing.T) {
 		t.Errorf("Get after the refusals = %v, want ErrAbsent: a refusal created an entity", err)
 	}
 
-	atApply(t, e, 1, atSpawn(a1), atSet(a1, 1, atVal(1)), atSet(a1, 3, nil), atSet(a1, 4, []byte("abc")),
+	atApply(t, e, 1, atSpawn(a1), atSet(a1, 1, atVal(1)), atSet(a1, 3, nil), atUnset(a1, 4),
 		atSet(a1, 5, []byte{1, 2, 3, 4}))
 	if e.At() != 1 {
 		t.Fatalf("At() = %d, want 1", e.At())
 	}
 	atWantGet(t, e, a1, 1, atVal(1))
 	atWantGet(t, e, a1, 3, nil)
-	atWantGet(t, e, a1, 4, []byte("abc"))
 	atWantGet(t, e, a1, 5, []byte{1, 2, 3, 4})
+	if _, err := e.Get(a1, 4, nil); !errors.Is(err, ecd.ErrAbsent) {
+		t.Errorf("Get of a component with pointers = %v, want ErrAbsent: it has no byte form, so it is never held", err)
+	}
 
-	atApply(t, e, 2, atSet(a1, 1, atVal(2)), atSet(a1, 4, []byte{}))
+	atApply(t, e, 2, atSet(a1, 1, atVal(2)))
 	atWantGet(t, e, a1, 1, atVal(2))
-	atWantGet(t, e, a1, 4, nil)
 
 	atApply(t, e, 3, atUnset(a1, 1), atUnset(a1, 1), atUnset(a1, 2))
 	if _, err := e.Get(a1, 1, nil); !errors.Is(err, ecd.ErrAbsent) {
@@ -417,7 +425,7 @@ func TestArkHydrate(t *testing.T) {
 		t.Errorf("Query on a Cold kind = %v, want ErrCold", err)
 	}
 	src := &atRows{rows: []ecd.Row{
-		atRow(a1, 1, atVal(1)), atRow(a1, 3, nil), atRow(a1, 4, []byte("hello")), atRow(a2, 2, atVal(2)),
+		atRow(a1, 1, atVal(1)), atRow(a1, 3, nil), atRow(a1, 5, []byte{5, 6, 7, 8}), atRow(a2, 2, atVal(2)),
 	}}
 	if err := e.Hydrate(atKindA, 7, src); err != nil {
 		t.Fatalf("Hydrate of a new engine at 7: %v", err)
@@ -428,7 +436,7 @@ func TestArkHydrate(t *testing.T) {
 	}
 	atWantGet(t, e, a1, 1, atVal(1))
 	atWantGet(t, e, a1, 3, nil)
-	atWantGet(t, e, a1, 4, []byte("hello"))
+	atWantGet(t, e, a1, 5, []byte{5, 6, 7, 8})
 	atWantGet(t, e, a2, 2, atVal(2))
 
 	if err := e.Hydrate(atKindA, 7, &atRows{rows: []ecd.Row{atRow(a3, 1, atVal(3))}}); err != nil {
@@ -449,6 +457,9 @@ func TestArkHydrate(t *testing.T) {
 		{"wrong length", atKindA, 7, atList(atRow(a1, 1, atVal(1)), atRow(a2, 1, []byte{1, 2, 3})), ecd.ErrOp},
 		{"undeclared CID", atKindA, 7, atList(atRow(a1, 1, atVal(1)), atRow(a2, 99, atVal(2))), ecd.ErrOp},
 		{"tag with a value", atKindA, 7, &atRows{rows: []ecd.Row{atRow(a1, 3, []byte{1})}}, ecd.ErrOp},
+		{"component with pointers", atKindA, 7, atList(atRow(a1, 1, atVal(1)), atRow(a2, 4, []byte("hello"))), ecd.ErrOp},
+		{"component with pointers, of its Size", atKindA, 7, atList(atRow(a2, 4, []byte("abcd"))), ecd.ErrOp},
+		{"component with pointers, with no value", atKindA, 7, atList(atRow(a2, 4, nil)), ecd.ErrOp},
 		{"row of another kind", atKindA, 7, &atRows{rows: []ecd.Row{atRow(b1, 1, atVal(1))}}, ecd.ErrKind},
 		{"undeclared kind", ecd.Kind{System: atSys, Kind: eid.MustCode("ccc")}, 7, &atRows{}, ecd.ErrKind},
 		{"seq ahead", atKindA, 8, &atRows{rows: []ecd.Row{atRow(a1, 1, atVal(1))}}, ecd.ErrGap},
@@ -480,7 +491,7 @@ func TestArkHydrate(t *testing.T) {
 // atPopulate fills both kinds of e as one transaction. Kind aaa holds the entities 1 to 6 and kind bbb the entities 1
 // and 2; the spawns are not in eid order.
 //
-//	aaa 1: {1, 2}    aaa 2: {1}    aaa 3: {2, 3}    aaa 4: {}    aaa 5: {1, 3}    aaa 6: {1, 4}
+//	aaa 1: {1, 2}    aaa 2: {1}    aaa 3: {2, 3}    aaa 4: {}    aaa 5: {1, 3}    aaa 6: {1, 5}
 //	bbb 1: {1}       bbb 2: {3}
 func atPopulate(t *testing.T, e ecd.Engine) {
 	t.Helper()
@@ -490,7 +501,7 @@ func atPopulate(t *testing.T, e ecd.Engine) {
 		atSpawn(a(5)), atSet(a(5), 1, atVal(5)), atSet(a(5), 3, nil),
 		atSpawn(a(3)), atSet(a(3), 2, atVal(3)), atSet(a(3), 3, nil),
 		atSpawn(a(1)), atSet(a(1), 1, atVal(1)), atSet(a(1), 2, atVal(1)),
-		atSpawn(a(6)), atSet(a(6), 1, atVal(6)), atSet(a(6), 4, []byte("xy")),
+		atSpawn(a(6)), atSet(a(6), 1, atVal(6)), atSet(a(6), 5, []byte{6, 6, 6, 6}),
 		atSpawn(a(2)), atSet(a(2), 1, atVal(2)),
 		atSpawn(a(4)),
 		atSpawn(b(1)), atSet(b(1), 1, atVal(1)),
@@ -606,15 +617,15 @@ func TestArkStats(t *testing.T) {
 		atApply(t, ref, seq, ops...)
 		atSameStats(t, step, e, ref)
 	}
-	both("spawn and sets", 1, atSpawn(a1), atSet(a1, 1, atVal(1)), atSet(a1, 4, []byte("abc")))
+	both("spawn and set", 1, atSpawn(a1), atSet(a1, 1, atVal(1)))
 	both("tag and bare entity", 2, atSpawn(a2), atSet(a2, 3, nil), atSpawn(a3))
 	both("edge", 3, atSet(a3, 5, []byte{1, 2, 3, 4}))
-	if s := e.Stats().Kinds[0]; s.Entities != 3 || s.Bytes != 15 || s.PointerBytes != 3 {
-		t.Errorf("stats after three transactions = %+v, want 3 entities, 15 bytes, 3 pointer bytes", s)
+	if s := e.Stats().Kinds[0]; s.Entities != 3 || s.Bytes != 12 || s.PointerBytes != 0 {
+		t.Errorf("stats after three transactions = %+v, want 3 entities, 12 bytes, 0 pointer bytes", s)
 	}
-	both("unset of a pointer component", 4, atUnset(a1, 4))
-	if s := e.Stats().Kinds[0]; s.Bytes != 12 || s.PointerBytes != 0 {
-		t.Errorf("stats after the Unset = %+v, want 12 bytes, 0 pointer bytes", s)
+	both("unset of a pointer component that the entity lacks", 4, atUnset(a1, 4))
+	if s := e.Stats().Kinds[0]; s.Entities != 3 || s.Bytes != 12 || s.PointerBytes != 0 {
+		t.Errorf("stats after the Unset = %+v, want 3 entities, 12 bytes, 0 pointer bytes", s)
 	}
 	both("destroy", 5, atDestroy(a2))
 	if s := e.Stats().Kinds[0]; s.Entities != 2 || s.Bytes != 12 {

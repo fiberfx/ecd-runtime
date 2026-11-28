@@ -14,10 +14,11 @@ import (
 )
 
 // chunk holds the rows of one table in two blocks, each an array of one element per slot for every column it
-// holds, at the offsets that the table keeps. The block mem holds column 0, the eid, then the record index, then
-// every column whose element type holds no pointer; its type holds no pointer either, so the collector does not
-// scan it. The block ptr holds every column whose element type holds a pointer, and its type holds them, so the
-// collector scans it. A slot beyond the table's length reads zero in every column.
+// holds, at the offsets that the table keeps. The block mem holds the eid, then the record index, then every column
+// whose colDef says it holds no pointer; its type holds no pointer either, so the collector does not scan it. The
+// block ptr holds every column whose colDef says it holds pointers, and its type holds them, so the collector scans
+// it. newColDef derives that flag from the element type, so a column lands in mem exactly when its element type
+// holds no pointer word. A slot beyond the table's length reads zero in every column.
 type chunk struct {
 	mem unsafe.Pointer // eid, record index (0 names no entity: record 0 is reserved) and the pointer-free columns
 	ptr unsafe.Pointer // the pointer-holding columns; nil when the table has none
