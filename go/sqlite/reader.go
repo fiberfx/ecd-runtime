@@ -72,17 +72,9 @@ func (r *Reader) Body(id eid.ID, c ecd.CID, dst []byte) (at uint64, b []byte, ok
 // Close closes the connection. A second Close returns nil.
 func (r *Reader) Close() error { return r.s.r.Close() }
 
-// storeReader is the method set of ecd.StoreReader, the source of the generated typed reads: Rows, with Scan and Body
-// through ecd.Scanner and ecd.BodyReader. The Store and the Reader both have it, with the same signatures.
-type storeReader interface {
-	Rows(k ecd.Kind, ids []eid.ID, f func(at uint64, src ecd.RowSource) error) error
-	ecd.Scanner
-	ecd.BodyReader
-}
-
+// The Store and the Reader are both an ecd.StoreReader, the source of the generated typed reads: Rows, with Scan and
+// Body through ecd.Scanner and ecd.BodyReader, with the same signatures.
 var (
-	_ ecd.Scanner    = (*Reader)(nil)
-	_ ecd.BodyReader = (*Reader)(nil)
-	_ storeReader    = (*Store)(nil)
-	_ storeReader    = (*Reader)(nil)
+	_ ecd.StoreReader = (*Store)(nil)
+	_ ecd.StoreReader = (*Reader)(nil)
 )
