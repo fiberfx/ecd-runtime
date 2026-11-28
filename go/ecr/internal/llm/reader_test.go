@@ -1,8 +1,3 @@
-//go:build reader49
-
-// This file is built with the tag reader49 until the reader of story 45 (sqlite.OpenReader, rung 24 car S) is in the
-// tree; the integration of rung 24 deletes lines 1 to 5, and row TR-09 then runs TestReaderRead.
-
 package llm
 
 import (

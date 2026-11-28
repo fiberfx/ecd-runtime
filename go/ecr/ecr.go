@@ -225,7 +225,8 @@ type Host struct {
 //     returns no engine and no error is refused with ErrConfig.
 //  3. With o.Create, make the store file (sqlite.Create), which refuses a path at which anything exists with an
 //     error that matches ErrExist.
-//  4. Open the store (sqlite.Open), which never makes a file and refuses a file that is not an owner store of user
+//  4. Open the store (sqlite.Open), which takes the store's lock (another owner answers ErrHeld), never makes a file,
+//     and refuses a file that is not an owner store of user
 //     version 2 with an error that matches ErrSchema; Migrate brings a store of user version 1 to 2 before Open.
 //  5. Hydrate each All kind of the catalog, in catalog order, with Store.Hydrate given a catalog of that kind alone,
 //     so that each kind is read whole from one read transaction of the store at the store's seq; then call

@@ -428,7 +428,7 @@ no engine, so it works while the kind is Cold. It calls `f` with each entity of 
 copy of its value, in eid order, from one read transaction; `after` resumes a scan after an eid of the kind, and the
 zero `ecr.ID{}` starts at the first. A stored value that does not decode (`ErrValue`), an error of the store and an
 error of `f` stop the scan and are returned. `f` runs inside the store's read transaction, so it must not call the
-store (a read waits forever; a commit lands, and the scan still yields the values at its seq):
+store for a read (a nested read answers `ErrNested` at once; a commit lands, and the scan still yields the values at its seq):
 
 ```go
 err := llm.Turn.Scan(h.Store, llm.KindCnv, ecr.ID{}, func(id ecr.ID, v llm.TurnValue) error {
