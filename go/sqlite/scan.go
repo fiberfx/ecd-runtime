@@ -16,13 +16,17 @@ const sqlScan = `SELECT id, cid, value FROM state WHERE cid = ?1 AND id >= ?2 AN
 // that holds c. The zero after starts at the first eid of k; an after of another kind is an error before f is called.
 // A destroy deletes every value of its entity, so a destroyed entity yields no row. Scan reads no catalog: a kind or
 // component of which the store holds no value yields no row and answers nil. f runs inside the transaction on the one
-// reader connection: a call of Hydrate, Log, Rows or Scan from f waits forever, and a Commit from f succeeds while the
-// scan goes on yielding the values at seq at; the source is valid only until f returns. An error of f is returned
-// unchanged. Scan implements ecd.Scanner.
+// reader connection: a call of Hydrate, Rows, Scan, Log, LogTime or Body from f answers an error that matches
+// ErrNested at once, and a Commit from f succeeds while the scan goes on yielding the values at seq at; the source is
+// valid only until f returns. An error of f is returned unchanged. Scan implements ecd.Scanner.
 func (s *Store) Scan(k ecd.Kind, c ecd.CID, after eid.ID, f func(at uint64, src ecd.RowSource) error) error {
 	if after != (eid.ID{}) && ecd.KindOf(after) != k {
 		return fmt.Errorf("sqlite: scan: eid %v is of kind %v, not %v", after, ecd.KindOf(after), k)
 	}
+	if err := s.enter("scan"); err != nil {
+		return err
+	}
+	defer s.leave()
 	tx, err := s.r.Begin()
 	if err != nil {
 		return fmt.Errorf("sqlite: scan: %w", err)
