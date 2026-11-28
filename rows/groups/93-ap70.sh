@@ -11,8 +11,8 @@
 #            exit 1 with their cause; replay answers a stored total that the deeds do not give
 #   AP-02p   plant: replay compares no total (apps/chatlog/main.go; TestRefusals, case replay)
 #   AP-02q   plant: -sys takes a registered code (apps/chatlog/main.go; TestRefusals, case system)
-#   AP-03    TestIter (apps/chatlog): Iter of the host's engine answers ErrCold; the deeds replayed into ecrtest's model
-#            give, through Iter, the lines that journal scans from the store
+#   AP-03    TestIter (apps/chatlog): Iter of the host's engine, which serves msg, and of ecrtest's model with the
+#            deeds replayed give the lines that journal scans from the store
 #   AP-03p   plant: journal scans the kind rom (apps/chatlog/main.go; TestIter)
 #   AP-04    the package chatlog imports the standard library, ecd-id, ecr and chat only, chat imports the standard
 #            library and ecr only, and go generate in a copy leaves chat_gen.go byte-equal

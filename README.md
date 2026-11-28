@@ -175,18 +175,20 @@ from the store with `h.Store.Rows(kind, ids, f)`. It calls `f` once with the sto
 rows of those eids, and `f` passes both to `h.Engine.Hydrate(kind, seq, src)`, after which `Get` answers from the
 engine. `Hydrate` answers `ErrGap` when the store has committed a transaction that the engine has not applied.
 
-Two cases leave an All kind out of the engine:
+Three cases leave an All kind out of the engine:
 
 - **Over budget.** An All kind whose stored rows exceed its `Budget` stays Cold: `Open` returns the host, and
   `h.Cold[kind]` holds the refusal, which matches `ErrBudget`. The engine answers `ErrCold` for that kind, so read it
   from the store with `Rows` or `Scan`. A `Budget` of 0 is no limit.
+- **An entity with no component value.** An entity of an All kind that is alive with no component value (spawned with
+  no `Set`, or with its last component unset) cannot be loaded, because a stored row names a component. Its kind stays
+  Cold, as over budget: `h.Cold[kind]` holds the refusal, which matches `ErrCold` and names the entity, and the other
+  kinds load. A later write to that entity commits, and the engine stays at the store's seq. Give such entities a
+  component, such as a tag, and the next `Open` loads the kind.
 - **A failed hydration.** If the engine panics while it loads a kind, it becomes Stale and `Open` fails with an error
   that matches `ErrStale`, after closing the engine and the store. Call `Open` again: it builds a new engine.
 
-An entity of an All kind that is alive with no component value (spawned with no `Set`, or with its last component
-unset) cannot be loaded, because a stored row names a component. After a restart the engine does not hold it, and a
-later write to it makes the engine Stale (`Flush` returns the error, and every read answers `ErrStale` until the next
-`Open`). Give such entities a component, such as a tag. The rules are in Reference, under "Starting a host".
+The rules are in Reference, under "Starting a host".
 
 ### Attaching trace and span ids
 
@@ -291,7 +293,7 @@ Every sentinel of ecr holds the error of the package that defines it, so `errors
 | `ErrKind` | `Flush` of an op on an entity whose kind the catalog does not declare, or a spawn eid of another kind than the spawn's. Nothing is committed, and every collected buffer's records are dropped. |
 | `ErrOp` | `Flush` of an op the catalog does not allow: an unknown op code, an undeclared CID, a value of the wrong length (a component's value is exactly its `Size`, a tag's is empty), or ops out of order (an op before the spawn, after the destroy, or a spawn and destroy of one eid in one flush). Nothing is committed, and every collected buffer's records are dropped. The engine's `Hydrate` answers it for such a stored row. |
 | `ErrMiss` | `Engine.Get` of an entity of a Touched kind that is not resident, as after a restart. Read it from the store (see "Reading after a restart"). |
-| `ErrCold` | `Engine.Get` of an entity, or a query, of an All kind that is not hydrated: one that `Open` left Cold because its rows exceed its `Budget`. Read the store. |
+| `ErrCold` | `Engine.Get` of an entity, or a query, of an All kind that is not hydrated: one that `Open` left Cold because its rows exceed its `Budget` or it holds an entity alive with no component value. Read the store. Also `h.Cold[kind]` after `Open` for the second case, naming the entity. |
 | `ErrBudget` | `h.Cold[kind]` after `Open`: the stored rows of that All kind exceed its `Budget`, so it stays Cold. `Open` itself returns no error for it. |
 | `ErrStale` | `Open` when the engine panicked while it loaded an All kind; the engine and the store are closed, and a new `Open` builds a new engine. Also every read, and the error of `Flush`, once the engine failed in `Apply`. |
 | `Refused`, `Conflict` | Not errors: `Flush` returns nil and `Result.Outcomes` names each deed's outcome. `Refused`: the store's state does not allow the deed. `Conflict`: the deed's eid is already committed (a retry). Only `Committed` deeds reach the engine. |
@@ -664,8 +666,9 @@ func start(path string, cfg rt.Config) (*rt.Runtime, *sqlite.Store, error) {
 Jacquard serves All kinds (rule E9 of the contract), so `start` passes `Hydrate` the whole catalog, which loads every
 All kind from one read transaction and stops at the first refusal. `ecr.Open` instead calls `Hydrate` once per All
 kind, with a catalog of that kind alone, so each kind is read from a read transaction of its own and a kind over its
-`Budget` stays Cold while the others load; it then calls `Hydrate` with the catalog without its All kinds, which
-brings an engine that loaded no kind to the seq through `Start`. A miss on a Touched entity is served with `Rows`: `f`
+`Budget` (`ErrBudget`), or holding an entity alive with no component value (`ErrCold`), stays Cold while the others
+load; it then calls `Hydrate` with the catalog without its All kinds, which brings an engine that loaded no kind to
+the seq through `Start`. A miss on a Touched entity is served with `Rows`: `f`
 passes its seq and source to the engine's `Hydrate`, which answers `ErrGap` when the store has committed a transaction
 that the engine has not applied.
 
@@ -708,8 +711,11 @@ deed whose transaction failed. Only a deed answered `Committed` reaches the engi
   `Rows` reads that state back for the entities a host names, and `Scan` for every entity of a kind that holds a
   component; the store keeps no residency.
 - An entity with no component value is alive in the store, and `Hydrate` cannot load it, since a `Row` of the hydration
-  cannot name it. It is absent after a hydration, and a later op on it, which the store commits, makes the engine
-  Stale.
+  cannot name it. `Hydrate` refuses its All kind, before the engine changes, with an error that matches `ErrCold` and
+  names the entity, and the kind stays Cold.
+- `Hydrate` reads on a connection of its own, which it opens with the reader's settings and closes before it returns,
+  through the C interface of SQLite that `modernc.org/sqlite` compiles to Go, so that a stored row allocates nothing
+  and the engine's copy is the only allocation of a value (gate G6, row AD-06).
 - One `state` table holds opaque values for every kind. The store has no typed tables, routes no query and keeps no
   index per declared query.
 - `Conflict` is answered only for a deed whose eid is committed. With one writer there is no revision conflict, and an
@@ -742,12 +748,12 @@ Runtime imports `ecr`.
   store file when `Create` is set (a path at which anything exists matches `ErrExist`), opens the store, hydrates each
   All kind of the catalog from a read transaction of its own and brings the engine to the seq of the store, as
   "Starting a host" states, and builds the `Runtime` with the store as its `Committer`. An All kind whose rows exceed
-  its `Budget` stays Cold and is named in `Host.Cold`; any other error of a hydration, such as `ErrStale` after a
-  panic of the engine, fails `Open`. The engine of an `Engine` func is hydrated as Jacquard is. An error closes what
-  was opened, the engine first, and is wrapped with `ecr: open: `.
+  its `Budget`, or that holds an entity alive with no component value, stays Cold and is named in `Host.Cold`; any
+  other error of a hydration, such as `ErrStale` after a panic of the engine, fails `Open`. The engine of an `Engine`
+  func is hydrated as Jacquard is. An error closes what was opened, the engine first, and is wrapped with `ecr: open: `.
 - `Host` embeds the `Runtime`, so `Register` and `Flush` are its methods, and holds the `Store`, the `Engine` and
-  `Cold`, each All kind that `Open` left Cold with its refusal, which matches `ErrBudget`; `Cold` is nil when every
-  All kind is Warm.
+  `Cold`, each All kind that `Open` left Cold with its refusal, which matches `ErrBudget` or, for an entity alive with
+  no component value, `ErrCold`; `Cold` is nil when every All kind is Warm.
 - `Host.Close` closes the engine, then the store, and returns `errors.Join` of their errors. The store is closed
   whatever the engine answers.
 - `New(Config)` is `rt.New`, for a host that builds its `Runtime` over an engine and a `Committer` of its own.

@@ -771,12 +771,15 @@ func makeFile(t *testing.T, path string, wal bool, stmts ...string) {
 // Runtime whose Committer is the store, a fresh engine that the reopened store hydrates is at the seq of the last
 // committing flush and gives every query answer and every Get of every All eid the history minted that the live
 // engine gives, on the reference model and on Jacquard: a destroy clears the entity's values and an unset its
-// component. A new Runtime over the hydrated engine and the reopened store then commits at that seq + 1.
+// component. A new Runtime over the hydrated engine and the reopened store then commits at that seq + 1. The history
+// leaves entities of the All kinds alive with no component value, which Hydrate refuses (TestHydrateEmpty); settle
+// gives each of them a component in a last flush of the history before the close.
 func TestFlushReopen(t *testing.T) {
 	for _, ec := range engineCases {
 		t.Run(ec.name, func(t *testing.T) {
 			path, s := newStore(t)
 			h := runHistory(t, ec, s, 1)
+			settle(t, ec, path, s, h)
 			closeStore(t, s)
 
 			s = openStore(t, path)
@@ -811,6 +814,78 @@ func TestFlushReopen(t *testing.T) {
 			}
 		})
 	}
+}
+
+// settle gives component 1 to each entity of an All kind that the history h, committed into s at path, left alive
+// with no component value, in one flush through a Runtime over the live engine and the tap, and advances h.at to its
+// seq. Before the flush, Hydrate of a new engine refuses the kind of the first such entity with an error that matches
+// ecd.ErrCold and names it, and that kind stays Cold. It fails the test unless the history left such an entity.
+func settle(t *testing.T, ec engineCase, path string, s *sqlite.Store, h *history) {
+	t.Helper()
+	empty := emptyEntities(t, path)
+	if len(empty) == 0 {
+		t.Fatalf("%s: the history left no entity of an All kind alive with no component value", ec.name)
+	}
+	en := openEngine(t, ec, h.cat)
+	k := ecd.KindOf(empty[0])
+	if _, err := s.Hydrate(en, h.cat); !errors.Is(err, ecd.ErrCold) || !strings.Contains(err.Error(), empty[0].String()) ||
+		en.State(k) != ecd.Cold {
+		t.Fatalf("%s: Hydrate of the history: %v, State(%v) %v; want an error that matches ErrCold and names %v, and "+
+			"Cold", ec.name, err, k, en.State(k), empty[0])
+	}
+	run, err := rt.New(rt.Config{Catalog: h.cat, Engine: h.live, Minter: h.minter, Committer: h.tap,
+		DeedKind: deedKind})
+	if err != nil {
+		t.Fatalf("rt.New over the live engine: %v", err)
+	}
+	b, err := run.Register(0, "settle")
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	for i, id := range empty {
+		b.Set(rt.Of(id), cidOne, val(histSystems, histFlushes, i))
+	}
+	res, err := run.Flush()
+	if err != nil || res.Seq != h.at+1 || !slices.Equal(res.Outcomes, []rt.Outcome{rt.Committed}) {
+		t.Fatalf("%s: the flush that settles %d entities: seq %d, outcomes %v, %v; want %d, [Committed]", ec.name,
+			len(empty), res.Seq, res.Outcomes, err, h.at+1)
+	}
+	h.at = res.Seq
+}
+
+// emptyEntities returns the entities of the All kinds that the store file at path holds alive with no component
+// value, in eid order, read through a query-only connection of its own.
+func emptyEntities(t *testing.T, path string) []eid.ID {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=rw&_pragma=query_only(1)")
+	if err != nil {
+		t.Fatalf("sql.Open: %v", err)
+	}
+	defer db.Close()
+	rows, err := db.Query(`SELECT e.id FROM entity e WHERE e.gone IS NULL
+AND NOT EXISTS (SELECT 1 FROM state s WHERE s.id = e.id) ORDER BY e.id`)
+	if err != nil {
+		t.Fatalf("the entities with no component value: %v", err)
+	}
+	defer rows.Close()
+	var ids []eid.ID
+	for rows.Next() {
+		var b []byte
+		if err := rows.Scan(&b); err != nil {
+			t.Fatalf("the entities with no component value: %v", err)
+		}
+		id, err := eid.FromBytes(b)
+		if err != nil {
+			t.Fatalf("the entities with no component value: %v", err)
+		}
+		if slices.Contains(allKinds, ecd.KindOf(id)) {
+			ids = append(ids, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("the entities with no component value: %v", err)
+	}
+	return ids
 }
 
 // TestReplayLog holds that the log is the record of the history. Log(0) yields every committed deed of a seeded
@@ -1034,6 +1109,77 @@ func TestRefusedAtomic(t *testing.T) {
 		}
 	}
 	commitWant(t, s, "spawn Q", deedsOf(t, m, ops(spawnOp(q), setOp(q, cidOne, vq))), []rt.Outcome{rt.Committed}, 4)
+}
+
+// TestHydrateEmpty holds that Hydrate refuses an All kind that holds an entity alive with no component value, which
+// no Row can name (decision 21), before any change to the engine. Good case: a store holds P of aaa with component 1,
+// Z of aaa destroyed, a tombstone with no value, and Q of ccc; Hydrate of aaa loads P and passes Z over. Once X of aaa
+// is spawned with no set, Hydrate of aaa answers an error that begins "sqlite: hydrate kind", matches ecd.ErrCold and
+// names X, and the engine is as before the call: new, aaa Cold, a Get of P ErrCold; Hydrate of ccc alone still
+// loads Q. A set on X makes aaa hydrate again, with P and X, and the unset of X's last component makes Hydrate refuse
+// it again. On the reference model and on Jacquard.
+func TestHydrateEmpty(t *testing.T) {
+	cat := storeCatalog()
+	one := func(k ecd.Kind) *ecd.Catalog {
+		c := *cat
+		c.Kinds = []ecd.KindDef{{Kind: k, Residency: ecd.All}}
+		return &c
+	}
+	committed := []rt.Outcome{rt.Committed}
+	_, s := newStore(t)
+	m := &countMinter{}
+	p, z, x, q := m.must(t, kindAll.Kind), m.must(t, kindAll.Kind), m.must(t, kindAll.Kind), m.must(t, kindOther.Kind)
+	vp, vx := val(0, 0, 1), val(0, 0, 2)
+	commitWant(t, s, "spawn P, Z and Q", deedsOf(t, m, ops(spawnOp(p), setOp(p, cidOne, vp), spawnOp(z),
+		setOp(z, cidOne, val(0, 0, 3)), spawnOp(q), setOp(q, cidTwo, val(0, 0, 4)))), committed, 1)
+	commitWant(t, s, "destroy Z", deedsOf(t, m, ops(destroyOp(z))), committed, 2)
+	hydrated := func(ec engineCase, what string, seq uint64, want ...eid.ID) {
+		t.Helper()
+		en := openEngine(t, ec, cat)
+		if got, err := s.Hydrate(en, one(kindAll)); err != nil || got != seq || entities(en, kindAll) != int64(len(want)) {
+			t.Fatalf("%s: %s: Hydrate of aaa: seq %d, %d entities, %v; want %d, %d entities", ec.name, what, got,
+				entities(en, kindAll), err, seq, len(want))
+		}
+		for _, id := range want {
+			if _, err := en.Get(id, cidOne, nil); err != nil {
+				t.Fatalf("%s: %s: Get(%v, 1): %v; want its value", ec.name, what, id, err)
+			}
+		}
+	}
+	refused := func(ec engineCase, what string) {
+		t.Helper()
+		en := openEngine(t, ec, cat)
+		_, err := s.Hydrate(en, one(kindAll))
+		if !errors.Is(err, ecd.ErrCold) || !strings.HasPrefix(err.Error(), "sqlite: hydrate kind") ||
+			!strings.Contains(err.Error(), x.String()) {
+			t.Fatalf("%s: %s: Hydrate of aaa: %v; want an error that begins %q, matches ErrCold and names X %v",
+				ec.name, what, err, "sqlite: hydrate kind", x)
+		}
+		if _, gerr := en.Get(p, cidOne, nil); en.At() != 0 || en.State(kindAll) != ecd.Cold || !errors.Is(gerr, ecd.ErrCold) {
+			t.Fatalf("%s: %s: after the refusal: At() %d, State(aaa) %v, Get(P, 1) %v; want 0, Cold, ErrCold", ec.name,
+				what, en.At(), en.State(kindAll), gerr)
+		}
+		seq, err := s.Hydrate(en, one(kindOther))
+		if err != nil || en.State(kindOther) != ecd.Warm || entities(en, kindOther) != 1 {
+			t.Fatalf("%s: %s: Hydrate of ccc after the refusal: seq %d, State(ccc) %v, %v; want Warm with Q", ec.name,
+				what, seq, en.State(kindOther), err)
+		}
+	}
+	for _, ec := range engineCases {
+		hydrated(ec, "P and the tombstone Z", 2, p)
+	}
+	commitWant(t, s, "spawn X with no set", deedsOf(t, m, ops(spawnOp(x))), committed, 3)
+	for _, ec := range engineCases {
+		refused(ec, "X spawned with no set")
+	}
+	commitWant(t, s, "set X", deedsOf(t, m, ops(setOp(x, cidOne, vx))), committed, 4)
+	for _, ec := range engineCases {
+		hydrated(ec, "X with component 1", 4, p, x)
+	}
+	commitWant(t, s, "unset X", deedsOf(t, m, ops(unsetOp(x, cidOne))), committed, 5)
+	for _, ec := range engineCases {
+		refused(ec, "X with its last component unset")
+	}
 }
 
 // TestCommitEmptyDeed holds that a deed with no op commits: its body is of length 0 and not nil, so it does not bind

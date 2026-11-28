@@ -13,30 +13,45 @@ import (
 	"github.com/fiberfx/ecd-runtime/go/ecd"
 )
 
-const sqlRows = `SELECT id, cid, value FROM state WHERE id >= ?1 AND id < ?2 ORDER BY id, cid`
+// sqlRows reads the stored values of an eid range in eid order, then CID order, with a row whose cid and value are
+// NULL for each live entity with no component value. ?1 and ?2 are the kind's range.
+const sqlRows = `SELECT e.id, s.cid, s.value FROM entity e LEFT JOIN state s ON s.id = e.id
+WHERE e.id >= ?1 AND e.id < ?2 AND (s.id IS NOT NULL OR e.gone IS NULL) ORDER BY e.id, s.cid`
 
 const sqlEntity = `SELECT id, cid, value FROM state WHERE id = ?1 ORDER BY cid`
 
 const sqlLog = `SELECT d.seq, d.ord, d.id, d.trace_id, d.span_id, b.body FROM deed d JOIN deed_body b ON b.id = d.id
 WHERE d.seq > ?1 ORDER BY d.seq, d.ord`
 
-// Hydrate loads every All kind of cat into e from one read transaction on the reader: it reads the store's seq,
-// then, for each All kind in catalog order, the stored values of the kind's eid range in eid order, which
-// e.Hydrate loads at that seq. Touched kinds are skipped. When cat has no All kind and the seq is above 0,
-// Hydrate calls e.Start with the seq, so that a new engine takes it with no kind loaded. Hydrating an All kind makes
-// the engine serve it from memory; until an engine is admitted to serve All kinds, a product passes a catalog
-// without All kinds and reads their entities with Rows. An error stops, rolls the transaction back and is returned
-// wrapped with its kind, or with "start" for e.Start. Hydrate returns the seq.
+// Hydrate loads every All kind of cat into e from one read transaction on a connection of its own, with the reader's
+// settings, which Hydrate opens once the reader answers and closes before it returns: it reads the store's seq, then,
+// for each All kind in catalog order, the stored values of the kind's eid range in eid order, which e.Hydrate loads at
+// that seq. Touched kinds are skipped. When cat has no All kind and the seq is above 0, Hydrate calls e.Start with the
+// seq, so that a new engine takes it with no kind loaded. Hydrating an All kind makes the engine serve it from memory;
+// a row read from the store allocates nothing, and its Value is valid until the next row, so the engine copies it.
+//
+// A kind that holds a live entity with no component value cannot be hydrated, since no Row can name the entity
+// (decision 21): its rows end with an error that names the entity and matches ecd.ErrCold, which the engine's Hydrate
+// returns with no change to the engine, as for any error of its source (E7), and the kind stays Cold; the host reads
+// it with Rows and Scan. An error stops, rolls the transaction back and is returned wrapped with its kind, or with
+// "start" for e.Start; for a kind with a live entity with no component value it is that refusal. Hydrate returns the
+// seq.
 func (s *Store) Hydrate(e ecd.Engine, cat *ecd.Catalog) (seq uint64, err error) {
 	if cat == nil {
 		return 0, errors.New("sqlite: hydrate: catalog is nil")
 	}
-	tx, err := s.r.Begin()
+	if err := s.r.Ping(); err != nil { // a closed store refuses, as the reader does
+		return 0, fmt.Errorf("sqlite: hydrate: %w", err)
+	}
+	c, err := openC(s.path)
 	if err != nil {
 		return 0, fmt.Errorf("sqlite: hydrate: %w", err)
 	}
-	defer tx.Rollback() // the reader writes nothing
-	if err := tx.QueryRow(sqlSeq).Scan(&seq); err != nil {
+	defer c.close() // ends the read transaction; the connection writes nothing
+	if err := c.exec("BEGIN"); err != nil {
+		return 0, fmt.Errorf("sqlite: hydrate: %w", err)
+	}
+	if seq, err = c.seq(); err != nil {
 		return 0, fmt.Errorf("sqlite: hydrate: %w", err)
 	}
 	all := 0
@@ -44,7 +59,7 @@ func (s *Store) Hydrate(e ecd.Engine, cat *ecd.Catalog) (seq uint64, err error) 
 		if k.Residency != ecd.All {
 			continue
 		}
-		if err := hydrate(tx, e, k.Kind, seq); err != nil {
+		if err := hydrate(c, e, k.Kind, seq); err != nil {
 			return 0, fmt.Errorf("sqlite: hydrate kind %v: %w", k.Kind, err)
 		}
 		all++
@@ -143,18 +158,31 @@ func (s *entitySource) end() {
 	s.ids = nil
 }
 
-// hydrate loads the rows of kind k into e at seq. The rows are closed however far e reads them.
-func hydrate(tx *sql.Tx, e ecd.Engine, k ecd.Kind, seq uint64) error {
-	r := ecd.KindRange(k)
-	rows, err := tx.Query(sqlRows, r.Lo[:], r.Hi[:])
+// hydrate loads the rows of kind k, read through c, into e at seq. The statement is finalized however far e reads
+// it. When the rows end with the refusal of a live entity with no component value, hydrate returns that refusal,
+// whatever e answers.
+func hydrate(c *cconn, e ecd.Engine, k ecd.Kind, seq uint64) error {
+	stmt, err := c.prepare(sqlRows)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	return e.Hydrate(k, seq, rowSource{rows})
+	defer c.finalize(stmt)
+	r := ecd.KindRange(k)
+	if err := c.bind(stmt, 1, r.Lo[:]); err != nil {
+		return err
+	}
+	if err := c.bind(stmt, 2, r.Hi[:]); err != nil {
+		return err
+	}
+	src := &cRows{c: c, stmt: stmt}
+	err = e.Hydrate(k, seq, src)
+	if src.empty != nil {
+		return src.empty
+	}
+	return err
 }
 
-// rowSource yields the rows of one query of sqlRows or sqlEntity. A NULL value yields a nil Value.
+// rowSource yields the rows of one query of sqlEntity or sqlScan. A NULL value yields a nil Value.
 type rowSource struct{ rows *sql.Rows }
 
 func (s rowSource) Next(r *ecd.Row) (bool, error) {

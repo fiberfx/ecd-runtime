@@ -3,6 +3,9 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -51,5 +54,51 @@ func TestL24Conns(t *testing.T) {
 		if err := c.Close(); err != nil {
 			t.Fatalf("%s: closing the connection: %v", p.pool, err)
 		}
+	}
+}
+
+// TestHydrateConn holds that the connection of a Hydrate carries the reader's settings of the contract's connections
+// table: it waits 2000 ms for a lock and is query-only, so a CREATE TABLE through it fails. Violating case: its open
+// of a missing path fails and makes no file, as mode=rw never creates one.
+func TestHydrateConn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "owner.db")
+	if err := Create(path); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		t.Fatalf("Abs: %v", err)
+	}
+	c, err := openC(abs)
+	if err != nil {
+		t.Fatalf("openC: %v", err)
+	}
+	defer c.close()
+	for _, p := range []struct {
+		pragma string
+		want   int64
+	}{{"query_only", 1}, {"busy_timeout", 2000}} {
+		stmt, err := c.prepare("PRAGMA " + p.pragma)
+		if err != nil {
+			t.Fatalf("PRAGMA %s: %v", p.pragma, err)
+		}
+		ok, err := c.step(stmt)
+		got := c.int64(stmt, 0)
+		c.finalize(stmt)
+		if !ok || err != nil || got != p.want {
+			t.Errorf("PRAGMA %s: %d, row %v, %v; want %d", p.pragma, got, ok, err, p.want)
+		}
+	}
+	if err := c.exec("CREATE TABLE probe (a INTEGER)"); err == nil {
+		t.Errorf("CREATE TABLE: no error")
+	}
+
+	missing := filepath.Join(t.TempDir(), "missing.db")
+	if c, err := openC(missing); err == nil {
+		c.close()
+		t.Errorf("openC of a missing path: no error")
+	}
+	if _, err := os.Lstat(missing); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("after openC of a missing path: Lstat %v; want no file", err)
 	}
 }

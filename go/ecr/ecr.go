@@ -197,9 +197,10 @@ type Host struct {
 	*Runtime
 	Store  *Store
 	Engine Engine
-	// Cold holds each All kind that Open left Cold, with the refusal of its hydration, which matches ErrBudget: its
-	// rows exceed its Budget. The engine answers ErrCold for such a kind, and the host reads it from the store. Cold is
-	// nil when every All kind is Warm.
+	// Cold holds each All kind that Open left Cold, with the refusal of its hydration: an error that matches ErrBudget
+	// when its rows exceed its Budget, or one that matches ErrCold and names the entity when it holds an entity alive
+	// with no component value, which no hydrated row can name. The engine answers ErrCold for such a kind, and the host
+	// reads it from the store. Cold is nil when every All kind is Warm.
 	Cold map[Kind]error
 }
 
@@ -219,7 +220,9 @@ type Host struct {
 //     so that each kind is read whole from one read transaction of the store at the store's seq; then call
 //     Store.Hydrate with the catalog without its All kinds, which brings the engine to the seq through Start when no
 //     kind was hydrated. Every All kind is then Warm, and its reads and declared queries answer from the engine. An
-//     All kind whose rows exceed its Budget is refused with an error that matches ErrBudget and stays Cold: Open
+//     All kind whose rows exceed its Budget is refused with an error that matches ErrBudget, and an All kind that
+//     holds an entity alive in the store with no component value, which no hydrated row can name (decision 21), with
+//     an error that matches ErrCold and names the entity; either kind stays Cold, with no change to the engine: Open
 //     records the refusal in Host.Cold and goes on, and the host reads that kind from the store. Any other error of a
 //     hydration fails Open, among them an error that matches ErrStale when the engine's Hydrate panicked and the
 //     engine became Stale. The engine of an Engine func is hydrated as Jacquard is, so it serves the All kinds as the
@@ -229,10 +232,6 @@ type Host struct {
 // A refusal in step 1 or 2 makes no file. An error of a step closes what the earlier steps opened, the engine first,
 // and is returned wrapped with "ecr: open: "; it matches what its cause matches. A store file that step 3 made stays
 // at o.Path when a later step fails. After a failed Open, a new Open builds a new engine and hydrates it again.
-//
-// An entity of an All kind that is alive in the store with no component value is not hydrated, since a hydrated row
-// names a component (decision 21): after Open the engine does not hold it, and a later op on it, which the store
-// commits, makes the engine Stale.
 func Open(o Options) (*Host, error) {
 	if o.Path == "" {
 		return nil, fmt.Errorf("ecr: open: options have no Path: %w", ErrConfig)
@@ -278,8 +277,8 @@ func Open(o Options) (*Host, error) {
 }
 
 // hydrate is step 5 of Open: it hydrates each All kind of cat into e from one read transaction of s, then brings e to
-// the seq of s. It returns the refusal of each All kind whose rows exceed its Budget, by kind, or nil when there is
-// none; any other error stops it and is returned.
+// the seq of s. It returns the refusal of each All kind that stays Cold, an error that matches ErrBudget or ErrCold,
+// by kind, or nil when there is none; any other error stops it and is returned.
 func hydrate(s *Store, e Engine, cat *Catalog) (map[Kind]error, error) {
 	var cold map[Kind]error
 	for _, k := range cat.Kinds {
@@ -290,7 +289,7 @@ func hydrate(s *Store, e Engine, cat *Catalog) (map[Kind]error, error) {
 		one.Kinds = []KindDef{k}
 		_, err := s.Hydrate(e, &one)
 		switch {
-		case errors.Is(err, ErrBudget):
+		case errors.Is(err, ErrBudget), errors.Is(err, ErrCold):
 			if cold == nil {
 				cold = map[Kind]error{}
 			}

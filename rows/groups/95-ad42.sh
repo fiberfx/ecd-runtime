@@ -1,7 +1,8 @@
 # Group ad42 of Entity Component Runtime: story 42, ecr.Open serves the All kinds on Jacquard (rung 22, epic 7). Open
-# hydrates each All kind of the catalog from one read transaction of the owner store, so reads and declared queries of
-# an All kind answer from the engine; a kind whose rows exceed its Budget stays Cold and is named in Host.Cold; a panic
-# in a hydration makes the engine Stale and fails Open. The rows L11, L13 and L14 of the contract
+# hydrates each All kind of the catalog from one read transaction of the owner store, with a peak heap within G6, so
+# reads and declared queries of an All kind answer from the engine; a kind whose rows exceed its Budget, or that holds
+# an entity alive with no component value, stays Cold and is named in Host.Cold; a panic in a hydration makes the engine
+# Stale and fails Open. The rows L11, L13 and L14 of the contract
 # (specs/ecd_runtime/ecd_runtime.specs.md#rows), which rule E9 asks of an engine admitted for All kinds, run here on
 # Jacquard through Open. L16 has no row: its premises, the gen job of mx.yml and the tables ecd_query and ecd_build,
 # do not exist. The number 95 is above every group file present.
@@ -34,6 +35,24 @@
 #                   error that matches ErrStale after closing the engine; a new Open serves the store (bad input)
 #   AD-05p          plant: Open drops the error of the hydration and returns a Host over the stale engine (ecr.go;
 #                   TestStaleHost)
+#   AD-06           TestPeakHost (go/ecr), a gate row run with ECDRT_GATES=1: Open of a store of 100,000 entities of one
+#                   All kind, each with 8 components of 8 bytes, G6's fixture, grows the heap objects, with the collector
+#                   off, by at most 2 times their growth after a collection, and logs the ratio as "AD-06" (criterion A1,
+#                   the peak of G6)
+#   AD-06p          plant: the hydration copies each stored id and value of every row into a new slice, as database/sql
+#                   does (sqlite/cconn.go; TestPeakHost)
+#   AD-07           TestEmptyHost (go/ecr): when aaa holds an entity x alive with no component value, Open returns the
+#                   Host with Cold holding aaa alone, matching ErrCold and naming x, ccc Warm; a Set on x commits and the
+#                   engine stays at the store's seq, aaa Cold, not Stale; once x holds a component a reopen serves aaa
+#                   (bad input)
+#   AD-07p          plant: the hydration reads no live entity with no component value, so the kind loads without x and
+#                   the Set makes the engine Stale (sqlite/read.go; TestEmptyHost)
+#   AD-07q          plant: Open leaves only a kind over its Budget Cold, so the refusal of x fails Open (ecr.go;
+#                   TestEmptyHost)
+#   AD-07s          TestHydrateEmpty (go/sqlite): Store.Hydrate refuses aaa, while it holds an entity spawned with no set
+#                   or with its last component unset, with an error that matches ErrCold and names it, and the engine
+#                   stays new with aaa Cold; a destroyed entity is passed over, and ccc still loads
+#   AD-07sp         plant: the same plant as AD-07p, seen by the store (sqlite/read.go; TestHydrateEmpty)
 #   L11-jacquard    TestL11Host (go/ecr): 10,000 random ops flushed through a Host, spawns with no set, tag-only
 #                   spawns, unsets of a last component and the destroy of a table's last and only row among them; every
 #                   read equals the store, each kind counts the store's live entities and the kind-scoped queries
@@ -94,7 +113,9 @@ ad42_plant() {
 
 # The kind list of the one-kind catalog that Open hydrates, and the case of a refusal for the budget, one line each.
 ad42_one='^\(\t*\)one\.Kinds = \[\]KindDef{k}$'
-ad42_budget='^\(\t*\)case errors\.Is(err, ErrBudget):$'
+ad42_budget='^\(\t*\)case errors\.Is(err, ErrBudget), errors\.Is(err, ErrCold):$'
+# The join of the hydration's query, which yields a row with a NULL cid for a live entity with no component value.
+ad42_join='s/ LEFT JOIN state s ON s\.id = e\.id$/ JOIN state s ON s.id = e.id/'
 
 go_row AD-01 ad42 "TestOpenAll rc=0" /w/go/ecr test -run '^TestOpenAll$' .
 ad42_plant AD-01p "TestOpenAll fails on the plant" ecr . TestOpenAll ecr/ecr.go "s/$ad42_one/\1one.Kinds = cat.Kinds/"
@@ -103,14 +124,28 @@ ad42_plant AD-02p "TestReadHost fails on the plant" ecr ./internal/llm/ TestRead
   "s/$ad42_one/\1one.Kinds = nil/"
 go_row AD-03 ad42 "TestQueryHost rc=0" /w/go/ecr test -run '^TestQueryHost$' .
 ad42_plant AD-03p "TestQueryHost fails on the plant" ecr . TestQueryHost sqlite/read.go \
-  's/WHERE id >= ?1 AND id < ?2 ORDER BY id, cid`$/WHERE id >= ?1 AND id < ?2 AND cid <> 3 ORDER BY id, cid`/'
+  's/ ORDER BY e\.id, s\.cid`$/ AND s.cid <> 3 ORDER BY e.id, s.cid`/'
 go_row AD-04 ad42 "TestBudgetHost rc=0" /w/go/ecr test -run '^TestBudgetHost$' .
-ad42_plant AD-04p "TestBudgetHost fails on the plant" ecr . TestBudgetHost ecr/ecr.go "s/$ad42_budget/\1case false:/"
+ad42_plant AD-04p "TestBudgetHost fails on the plant" ecr . TestBudgetHost ecr/ecr.go \
+  "s/$ad42_budget/\1case errors.Is(err, ErrCold):/"
 ad42_plant AD-04q "TestBudgetHost fails on the plant" ecr . TestBudgetHost ecr/ecr.go \
   's/^\(\t*\)cold\[k\.Kind\] = err$/\1return map[Kind]error{k.Kind: err}, nil/'
 go_row AD-05 ad42 "TestStaleHost rc=0" /w/go/ecr test -run '^TestStaleHost$' .
 ad42_plant AD-05p "TestStaleHost fails on the plant" ecr . TestStaleHost ecr/ecr.go \
   's/^\(\t*\)cold, err := hydrate(s, e, o\.Catalog)$/\1cold, _ := hydrate(s, e, o.Catalog)/'
+# ECDRT_GATES=1 makes the gate test of AD-06 run; it skips without it. It is set for AD-06 and AD-06p only.
+ECDRT_GATES=1
+export ECDRT_GATES
+go_row AD-06 ad42 "TestPeakHost rc=0" /w/go/ecr test -run '^TestPeakHost$' .
+ad42_plant AD-06p "TestPeakHost fails on the plant" ecr . TestPeakHost sqlite/cconn.go \
+  's/^\(\t*\)return libc\.GoBytes(p, int(n))$/\1return append([]byte(nil), libc.GoBytes(p, int(n))...)/'
+unset ECDRT_GATES
+go_row AD-07 ad42 "TestEmptyHost rc=0" /w/go/ecr test -run '^TestEmptyHost$' .
+ad42_plant AD-07p "TestEmptyHost fails on the plant" ecr . TestEmptyHost sqlite/read.go "$ad42_join"
+ad42_plant AD-07q "TestEmptyHost fails on the plant" ecr . TestEmptyHost ecr/ecr.go \
+  "s/$ad42_budget/\1case errors.Is(err, ErrBudget):/"
+go_row AD-07s ad42 "TestHydrateEmpty rc=0" /w/go/sqlite test -run '^TestHydrateEmpty$' .
+ad42_plant AD-07sp "TestHydrateEmpty fails on the plant" sqlite . TestHydrateEmpty sqlite/read.go "$ad42_join"
 go_row L11-jacquard ad42 "TestL11Host rc=0" /w/go/ecr test -run '^TestL11Host$' .
 ad42_plant L11-jacquard-p "TestL11Host fails on the plant" ecr . TestL11Host engine/jacquard/graph.go \
   's/^\(\t\)return nodeKey{kind, \*m}$/\1return nodeKey{0, *m}/'

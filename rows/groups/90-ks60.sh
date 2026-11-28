@@ -16,7 +16,7 @@
 #            hydrated engine, model and jacquard, kind by kind in eid order; a Turn of the wrong length answers
 #            ErrValue and stops the scan; an error of f stops it and is returned; a resumed scan starts after its eid
 #   KS-02e   go test -run '^TestScanHost$' ./internal/llm/ in go/ecr: on a host that ecr.Open opened, Turn.Iter answers
-#            ErrCold and Turn.Scan of the store yields every cnv with its flushed value
+#            every cnv and arc from the engine and Turn.Scan of the store yields every cnv with its flushed value
 #   KS-02p   plant: Scan ignores a value that does not decode (internal/llm/llm_gen.go; TestScan, case length)
 #   KS-02q   plant: Scan ignores the error of f (internal/llm/llm_gen.go; TestScan, case stop)
 #   KS-02r   plant: Turn.Scan reads the component usage (internal/llm/llm_gen.go; TestScan, case model)

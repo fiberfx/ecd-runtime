@@ -24,8 +24,9 @@ var (
 
 // Store is an owner store in one SQLite file. It is used on the owner goroutine only.
 type Store struct {
-	w *sql.DB // the writer: one connection, _txlock=immediate
-	r *sql.DB // the reader: one connection, query_only(1)
+	w    *sql.DB // the writer: one connection, _txlock=immediate
+	r    *sql.DB // the reader: one connection, query_only(1)
+	path string  // the absolute path of the file, on which each Hydrate opens its own connection
 }
 
 // writerPragmas is the writer's pragma list, in order. On darwin it adds a full fsync of every commit and
@@ -175,7 +176,7 @@ func Open(path string) (*Store, error) {
 		w.Close()
 		return nil, fmt.Errorf("sqlite: open: %w", err)
 	}
-	s := &Store{w: w, r: r}
+	s := &Store{w: w, r: r, path: abs}
 	if err := s.check(); err != nil {
 		s.Close()
 		return nil, err

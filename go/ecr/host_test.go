@@ -7,7 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"os"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
+	"runtime/metrics"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,10 +22,10 @@ import (
 )
 
 // The tests of this file are the rows of story 42 (rung 22): Open serves the All kinds on Jacquard. They run on the
-// catalog of hostCatalog: the All kinds aaa and ccc, the Touched kind bbb, components 1 and 2 of 8 bytes and the tag 3,
-// and the declared queries of the store's tests in go/sqlite, whose SQL twins twinSQL writes. Every entity that fill
-// commits holds at least one component value: the seam's Row cannot name an entity with none, so a hydration cannot
-// load one (decision 21).
+// catalog of hostCatalog, TestPeakHost on G6's: the All kinds aaa and ccc, the Touched kind bbb, components 1 and 2 of 8
+// bytes and the tag 3, and the declared queries of the store's tests in go/sqlite, whose SQL twins twinSQL writes.
+// Every entity that fill commits holds at least one component value: the seam's Row cannot name an entity with none,
+// so a hydration cannot load one (decision 21), and Open leaves a kind that holds one Cold (TestEmptyHost).
 var kindOther = ecr.Kind{System: sysTst, Kind: ecr.MustCode("ccc")}
 
 const (
@@ -1010,4 +1014,143 @@ func TestL11Host(t *testing.T) {
 		t.Errorf("after the refusals: At %d, the store's seq %d, State(aaa) %v; want %d, %d and Warm",
 			h.Engine.At(), seq, h.Engine.State(kindAll), at, at)
 	}
+}
+
+// The fixture of TestPeakHost, gate G6's (story 19's BenchmarkG6HydratePeak, Jacquard's TestG6Peak): peakN entities of
+// one All kind, each with peakComps components of 8 bytes, CIDs 1 to peakComps, committed in flushes of peakPer spawns.
+const (
+	peakN     = 100_000
+	peakComps = 8
+	peakPer   = 10_000
+)
+
+// TestPeakHost holds the peak heap of criterion A1 of story 42 (row AD-06): Open of a store of peakN entities of one
+// All kind, each with peakComps pointer-free components of 8 bytes, grows the heap objects of runtime/metrics, with
+// the collector off, by at most 2 times their growth after a collection, as gate G6 bounds the hydration of an engine
+// (TestG6Peak). The growth counts the engine, the store and the hydration of the kind, which Open reads from one read
+// transaction: every byte that Open allocates, since no collection frees one, against the bytes that the Host keeps.
+// The kind is Warm with peakN entities. It logs the ratio as "AD-06". A gate row: it runs only when ECDRT_GATES is 1.
+func TestPeakHost(t *testing.T) {
+	if os.Getenv("ECDRT_GATES") != "1" {
+		t.Skip("a gate row: set ECDRT_GATES=1 to measure the peak of Open")
+	}
+	comps := make([]ecr.ComponentDef, peakComps)
+	for c := range peakComps {
+		comps[c] = ecr.ComponentDef{CID: ecr.CID(c + 1), Name: "c" + strconv.Itoa(c+1), Form: ecr.Component, Size: 8}
+	}
+	cat := &ecr.Catalog{Components: comps, Kinds: []ecr.KindDef{{Kind: kindAll, Residency: ecr.All}}}
+	o := hostOptions(t, cat)
+	h := mustOpen(t, o)
+	b, err := h.Register(0, "fill")
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	for n := 0; n < peakN; {
+		for range peakPer {
+			r := b.Spawn(kindAll)
+			for c := range peakComps {
+				b.Set(r, ecr.CID(c+1), binary.LittleEndian.AppendUint64(nil, uint64(n)<<8|uint64(c)))
+			}
+			n++
+		}
+		flushOK(t, h)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	o.Create = false
+
+	sample := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
+	heap := func() int64 {
+		metrics.Read(sample)
+		if sample[0].Value.Kind() != metrics.KindUint64 {
+			t.Fatalf("runtime/metrics reports no %s", sample[0].Name)
+		}
+		return int64(sample[0].Value.Uint64())
+	}
+	runtime.GC()
+	before := heap()
+	gc := debug.SetGCPercent(-1)
+	h, err = ecr.Open(o)
+	top := heap()
+	debug.SetGCPercent(gc)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { h.Close() })
+	runtime.GC()
+	after := heap()
+	runtime.KeepAlive(h)
+	if h.Engine.State(kindAll) != ecr.Warm || entities(h, kindAll) != peakN || h.Cold != nil {
+		t.Fatalf("after Open: State %v, %d entities, Cold %v; want Warm, %d and nil", h.Engine.State(kindAll),
+			entities(h, kindAll), h.Cold, peakN)
+	}
+	peak, final := top-before, after-before
+	if final <= 0 {
+		t.Fatalf("the heap objects grow by %d bytes after a collection, want above 0", final)
+	}
+	t.Logf("AD-06: the heap objects grow by %d bytes at the end of Open and by %d after a collection", peak, final)
+	t.Logf("AD-06 %.6f", float64(peak)/float64(final))
+	if peak > 2*final {
+		t.Errorf("AD-06: Open of %d entities grows the heap objects by %d bytes, want at most 2 times the %d bytes "+
+			"that remain after a collection", peakN, peak, final)
+	}
+}
+
+// TestEmptyHost holds that an All kind holding an entity alive with no component value stays Cold, never Stale (row
+// AD-07). A store holds entities of aaa and ccc and x of aaa, spawned with no set. After Open, Cold holds aaa alone,
+// with an error that matches ErrCold and names x, aaa is Cold and ccc Warm, read from the engine as the store holds
+// it, and the store reads aaa. A Set on x commits and the engine does not become Stale: aaa stays Cold, a Get of x
+// answers ErrCold and ccc answers from the engine at the store's seq. Once x holds a component, a reopen serves aaa
+// with x. The violating half: with no refusal at Open, the engine holds aaa without x, and the Set makes it Stale.
+func TestEmptyHost(t *testing.T) {
+	cat := hostCatalog()
+	o := hostOptions(t, cat)
+	h := mustOpen(t, o)
+	b, err := h.Register(0, "fill")
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	all := fill(t, h, b, kindAll, 70, 70)
+	other := fill(t, h, b, kindOther, 70, 70)
+	r := b.Spawn(kindAll)
+	res := flushOK(t, h)
+	x, err := res.Spawned(r)
+	if err != nil {
+		t.Fatalf("Spawned: %v", err)
+	}
+
+	h = reopen(t, h, o)
+	cold := h.Cold[kindAll]
+	if len(h.Cold) != 1 || !errors.Is(cold, ecr.ErrCold) || !strings.Contains(fmt.Sprint(cold), x.String()) {
+		t.Errorf("Cold after Open: %v; want aaa alone, with an error that matches ErrCold and names %v", h.Cold, x)
+	}
+	if sa, so := h.Engine.State(kindAll), h.Engine.State(kindOther); sa != ecr.Cold || so != ecr.Warm {
+		t.Errorf("after Open: State(aaa) %v, State(ccc) %v; want Cold and Warm", sa, so)
+	}
+	sameAsStore(t, h, kindOther, other)
+	if held, _ := stored(t, h.Store, kindAll, all); len(held) != len(all) {
+		t.Errorf("Store.Rows of aaa: %d entities; want %d", len(held), len(all))
+	}
+
+	b, err = h.Register(0, "set")
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	b.Set(ecr.Of(x), cidOne, value(cidOne, 1_000))
+	flushOK(t, h)
+	if st := h.Engine.State(kindAll); st != ecr.Cold {
+		t.Fatalf("after a Set on x: State(aaa) %v; want Cold, not Stale", st)
+	}
+	if v, err := h.Engine.Get(x, cidOne, nil); !errors.Is(err, ecr.ErrCold) {
+		t.Errorf("Get of x after the Set: %x, %v; want ErrCold", v, err)
+	}
+	sameAsStore(t, h, kindOther, other)
+
+	h = reopen(t, h, o)
+	if h.Cold != nil || h.Engine.State(kindAll) != ecr.Warm {
+		t.Fatalf("a reopen once x holds a component: Cold %v, State(aaa) %v; want nil and Warm", h.Cold,
+			h.Engine.State(kindAll))
+	}
+	sameAsStore(t, h, kindAll, append(all, x))
 }
