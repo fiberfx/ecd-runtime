@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "package": "inspecttest",
+  "system": "app",
+  "kinds": [
+    {"code": "ech", "residency": "all", "budget": 0, "doc": "an entity of the app, and its deeds", "components": [{"name": "title"}, {"name": "stats", "optional": true}]},
+    {"code": "drf", "residency": "touched", "budget": 4096, "doc": "a draft that follows an entity", "components": [{"name": "title"}, {"name": "parent"}]}
+  ],
+  "components": [
+    {"cid": 1, "name": "title", "form": "component", "type": "text[32]", "doc": "a title"},
+    {"cid": 2, "name": "stats", "form": "component", "doc": "one field of each type", "fields": [
+      {"name": "a", "type": "u8"},
+      {"name": "b", "type": "u16"},
+      {"name": "c", "type": "u32"},
+      {"name": "d", "type": "u64"},
+      {"name": "e", "type": "i8"},
+      {"name": "f", "type": "i16"},
+      {"name": "g", "type": "i32"},
+      {"name": "h", "type": "i64"},
+      {"name": "i", "type": "f32"},
+      {"name": "j", "type": "f64"},
+      {"name": "k", "type": "bool"},
+      {"name": "l", "type": "bytes[4]"},
+      {"name": "m", "type": "text[8]"},
+      {"name": "n", "type": "eid"}
+    ]},
+    {"cid": 3, "name": "parent", "form": "component", "type": "eid", "doc": "the entity this one follows"},
+    {"cid": 4, "name": "note", "form": "body", "doc": "a note of any length"},
+    {"cid": 5, "name": "pinned", "form": "tag", "doc": "pinned"},
+    {"cid": 6, "name": "score", "form": "component", "type": "f32", "doc": "a score"}
+  ],
+  "queries": []
+}
