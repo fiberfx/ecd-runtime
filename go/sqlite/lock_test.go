@@ -143,16 +143,6 @@ func TestLockHeld(t *testing.T) {
 	closeStore(t, s3)
 }
 
-// files returns the bytes of the file at path, nil when it is absent.
-func files(t *testing.T, path string) []byte {
-	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("ReadFile(%s): %v", path, err)
-	}
-	return b
-}
-
 // TestLockRelease holds D1 of story 44: the lock is dropped on Close, on the owner process's exit without Close and
 // on its SIGKILL, and each time a new Open succeeds with no file removed by hand; a store opened through a symlink
 // and through its real path is one store, so the second Open answers ErrHeld. Violating case: while the child holds

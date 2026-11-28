@@ -25,6 +25,16 @@ type typedSource interface {
 
 var _ = []typedSource{(*sqlite.Store)(nil), (*sqlite.Reader)(nil)}
 
+// files returns the bytes of the file at path, nil when it is absent.
+func files(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("ReadFile(%s): %v", path, err)
+	}
+	return b
+}
+
 // openReader opens a reader of the store at path, which must succeed. It is closed at the end of the test.
 func openReader(t *testing.T, path string) *sqlite.Reader {
 	t.Helper()
