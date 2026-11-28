@@ -956,12 +956,12 @@ func (billedQuery) Iter(e ecd.Engine) (iter.Seq2[eid.ID, BilledRow], error) {
 // QID returns QIDBilled.
 func (billedQuery) QID() ecd.QID { return QIDBilled }
 
-// readBuf holds the largest component value of the catalog, SizeUsage bytes. A handle's Get lends one to the
-// engine, which copies the value into it, so that the read allocates no copy of its own.
+// readBuf holds the largest component value of the catalog, SizeUsage bytes. A read lends one to the engine,
+// which copies a component's value into it, so that the read allocates no copy of its own.
 type readBuf [SizeUsage]byte
 
-// readBufs holds the buffers that the handles' Get lend to the engine. A Get takes one and puts it back once it has
-// decoded the value, so that no byte of the buffer leaves the Get.
+// readBufs holds the buffers that the reads lend to the engine. A read takes one and puts it back once it has
+// decoded the value, so that no byte of the buffer leaves the read.
 var readBufs = sync.Pool{New: func() any { return new(readBuf) }}
 
 // getValue reads the value of component c of id from e into a and returns its codec bytes. An error that matches
@@ -977,9 +977,12 @@ func getValue(e ecd.Engine, id eid.ID, c ecd.CID, a *readBuf) ([]byte, bool, err
 	return b, true, nil
 }
 
-// has reports whether id holds component or tag c. An error that matches ecd.ErrAbsent answers false and nil.
+// has reports whether id holds component, tag or body c. An error that matches ecd.ErrAbsent answers false and nil.
+// The engine copies a component's value into a readBuf, which has lends and takes back.
 func has(e ecd.Engine, id eid.ID, c ecd.CID) (bool, error) {
-	_, err := e.Get(id, c, nil)
+	a := readBufs.Get().(*readBuf)
+	_, err := e.Get(id, c, a[:0])
+	readBufs.Put(a)
 	switch {
 	case err == nil:
 		return true, nil
@@ -1011,7 +1014,9 @@ func (e *IterError) Error() string {
 func (e *IterError) Unwrap() error { return e.Err }
 
 // iterRows runs query q on e and returns a sequence of each entity of its answer and the row that read fills. The
-// query runs before iterRows returns; each step panics with an *IterError when e has moved or read fails.
+// query runs before iterRows returns; each step panics with an *IterError when e has moved or read fails. A loop
+// declares its row once and zeroes it at each step: read takes its address, so a row declared in the step would
+// be allocated at every step.
 func iterRows[R any](e ecd.Engine, q ecd.QID, read func(id eid.ID, r *R) error) (iter.Seq2[eid.ID, R], error) {
 	at := e.At()
 	var a ecd.Answer
@@ -1019,11 +1024,12 @@ func iterRows[R any](e ecd.Engine, q ecd.QID, read func(id eid.ID, r *R) error) 
 		return nil, err
 	}
 	return func(yield func(eid.ID, R) bool) {
+		var r, zero R
 		for _, id := range a.IDs {
 			if now := e.At(); now != at {
 				panic(&IterError{QID: q, At: at, Now: now})
 			}
-			var r R
+			r = zero
 			if err := read(id, &r); err != nil {
 				panic(&IterError{QID: q, At: at, Now: at, Err: err})
 			}
@@ -1070,13 +1076,16 @@ func scanValues[T any, P decoder[T]](s ecd.Scanner, k ecd.Kind, c ecd.CID, after
 	return at, err
 }
 
-// readValue reads component c of id from e into v. Every error of e, ecd.ErrAbsent among them, is returned.
+// readValue reads component c of id from e into v through a readBuf, which it lends and takes back. Every error of
+// e, ecd.ErrAbsent among them, is returned.
 func readValue[T any, P decoder[T]](e ecd.Engine, id eid.ID, c ecd.CID, v *T) error {
-	b, err := e.Get(id, c, nil)
-	if err != nil {
-		return err
+	a := readBufs.Get().(*readBuf)
+	b, err := e.Get(id, c, a[:0])
+	if err == nil {
+		err = P(v).Decode(b)
 	}
-	return P(v).Decode(b)
+	readBufs.Put(a)
+	return err
 }
 
 // readEntities reads the stored values of the entities ids of kind k from s, from one read transaction, and

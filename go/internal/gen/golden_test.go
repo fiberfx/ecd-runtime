@@ -2,6 +2,7 @@ package gen_test
 
 import (
 	"bytes"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,18 +12,24 @@ import (
 	"github.com/fiberfx/ecd-runtime/go/internal/gen"
 )
 
-// golden is one case of TestGolden: a catalog, its name, a mode and the committed file that Generate must equal.
+// update makes TestGolden write what Generate makes of each case to the case's committed file, in place of comparing
+// them: go test ./internal/gen -update.
+var update = flag.Bool("update", false, "write the generated file of each golden case in place of comparing it")
+
+// golden is one case of TestGolden: a catalog, its name, a mode and the committed file that Generate must equal. Each
+// file is the generated file of a package of the module, so that go vet compiles every case.
 type golden struct {
 	name, catalog, mode, file string
 }
 
 var goldens = []golden{
 	{"core", "../llm/llm.catalog.json", "core", "../llm/llm_gen.go"},
-	{"detached", "testdata/detached.catalog.json", "core", "testdata/detached_gen.golden"},
-	{"body", "testdata/lesson.catalog.json", "core", "testdata/lesson_gen.golden"},
+	{"detached", "testdata/detached.catalog.json", "core", "../gentest/dtc/dtc_gen.go"},
+	{"body", "testdata/lesson.catalog.json", "core", "../gentest/lesson/lesson_gen.go"},
 }
 
 // TestGolden generates the file of each case twice and requires both outputs to equal each other and the committed file.
+// With -update it writes the output to the committed file instead, when they differ.
 func TestGolden(t *testing.T) {
 	for _, g := range goldens {
 		t.Run(g.name, func(t *testing.T) {
@@ -46,6 +53,16 @@ func TestGolden(t *testing.T) {
 				t.Fatalf("Generate %s is not deterministic: %s", g.catalog, firstDiff(first, second))
 			}
 			want, err := os.ReadFile(g.file)
+			if *update {
+				if err == nil && bytes.Equal(first, want) {
+					return
+				}
+				if err := os.WriteFile(g.file, first, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				t.Logf("wrote %s", g.file)
+				return
+			}
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -286,12 +286,12 @@ func (doneHandle) Remove(b *rt.Buffer, r rt.Ref) { b.Unset(r, CIDDone) }
 // CID returns CIDDone.
 func (doneHandle) CID() ecd.CID { return CIDDone }
 
-// readBuf holds the largest component value of the catalog, SizeLabel bytes. A handle's Get lends one to the
-// engine, which copies the value into it, so that the read allocates no copy of its own.
+// readBuf holds the largest component value of the catalog, SizeLabel bytes. A read lends one to the engine,
+// which copies a component's value into it, so that the read allocates no copy of its own.
 type readBuf [SizeLabel]byte
 
-// readBufs holds the buffers that the handles' Get lend to the engine. A Get takes one and puts it back once it has
-// decoded the value, so that no byte of the buffer leaves the Get.
+// readBufs holds the buffers that the reads lend to the engine. A read takes one and puts it back once it has
+// decoded the value, so that no byte of the buffer leaves the read.
 var readBufs = sync.Pool{New: func() any { return new(readBuf) }}
 
 // getValue reads the value of component c of id from e into a and returns its codec bytes. An error that matches
@@ -307,9 +307,12 @@ func getValue(e ecd.Engine, id eid.ID, c ecd.CID, a *readBuf) ([]byte, bool, err
 	return b, true, nil
 }
 
-// has reports whether id holds component or tag c. An error that matches ecd.ErrAbsent answers false and nil.
+// has reports whether id holds component, tag or body c. An error that matches ecd.ErrAbsent answers false and nil.
+// The engine copies a component's value into a readBuf, which has lends and takes back.
 func has(e ecd.Engine, id eid.ID, c ecd.CID) (bool, error) {
-	_, err := e.Get(id, c, nil)
+	a := readBufs.Get().(*readBuf)
+	_, err := e.Get(id, c, a[:0])
+	readBufs.Put(a)
 	switch {
 	case err == nil:
 		return true, nil

@@ -6,7 +6,8 @@ import "strconv"
 //
 // Get of each handle decodes into a value of its own type, not through a generic helper: a value decoded through a
 // type parameter's method escapes to the heap. The engine copies the value into a readBuf from the pool readBufs, so
-// a read allocates no copy of the bytes either, and the bytes never leave the handle's Get.
+// a read allocates no copy of the bytes either, and the bytes never leave the handle's Get. has lends one as well,
+// since an engine appends a component's value even when only its presence is asked.
 
 // handle writes the handle of a component or tag: a var of an unexported type whose methods read and write the
 // component through an engine and a Buffer.
@@ -140,11 +141,11 @@ func (p *printer) getters() {
 			}
 		}
 		p.w("\n")
-		p.cm("readBuf holds the largest component value of the catalog, Size"+big.g+" bytes. A handle's Get lends one to the",
-			"engine, which copies the value into it, so that the read allocates no copy of its own.")
+		p.cm("readBuf holds the largest component value of the catalog, Size"+big.g+" bytes. A read lends one to the engine,",
+			"which copies a component's value into it, so that the read allocates no copy of its own.")
 		p.w("type readBuf [Size", big.g, "]byte\n\n")
-		p.cm("readBufs holds the buffers that the handles' Get lend to the engine. A Get takes one and puts it back once it has",
-			"decoded the value, so that no byte of the buffer leaves the Get.")
+		p.cm("readBufs holds the buffers that the reads lend to the engine. A read takes one and puts it back once it has",
+			"decoded the value, so that no byte of the buffer leaves the read.")
 		p.w("var readBufs = sync.Pool{New: func() any { return new(readBuf) }}\n\n")
 		p.cm("getValue reads the value of component c of id from e into a and returns its codec bytes. An error that matches",
 			absent+" answers nil, false and nil; every other error is returned with false.")
@@ -160,10 +161,20 @@ func (p *printer) getters() {
 			"}\n")
 	}
 	p.w("\n")
-	p.cm("has reports whether id holds component or tag c. An error that matches " + absent + " answers false and nil.")
-	p.w("func has(e ", eng, ", id ", id, ", c ", cid, ") (bool, error) {\n",
-		"\t_, err := e.Get(id, c, nil)\n",
-		"\tswitch {\n",
+	if p.need.component {
+		p.cm("has reports whether id holds component, tag or body c. An error that matches "+absent+" answers false and nil.",
+			"The engine copies a component's value into a readBuf, which has lends and takes back.")
+		p.w("func has(e ", eng, ", id ", id, ", c ", cid, ") (bool, error) {\n",
+			"\ta := readBufs.Get().(*readBuf)\n",
+			"\t_, err := e.Get(id, c, a[:0])\n",
+			"\treadBufs.Put(a)\n")
+	} else {
+		p.cm("has reports whether id holds tag or body c. An error that matches "+absent+" answers false and nil. An engine",
+			"appends nothing for a tag or a body, so the read allocates nothing.")
+		p.w("func has(e ", eng, ", id ", id, ", c ", cid, ") (bool, error) {\n",
+			"\t_, err := e.Get(id, c, nil)\n")
+	}
+	p.w("\tswitch {\n",
 		"\tcase err == nil:\n",
 		"\t\treturn true, nil\n",
 		"\tcase errors.Is(err, ", absent, "):\n",

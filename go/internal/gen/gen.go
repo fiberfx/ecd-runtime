@@ -1,5 +1,6 @@
 // Package gen is the generator of typed values and handles from a catalog file of format 1: Parse reads and checks the
-// catalog, and Generate writes the gofmt-formatted Go file of it, in one of two import modes.
+// catalog, and Generate writes the gofmt-formatted Go file of it, in one of two import modes. An error of ParseMode,
+// Generate or GenerateWith that is not a *Refused begins with "gen: ", so that a command prints it as it stands.
 package gen
 
 import (
