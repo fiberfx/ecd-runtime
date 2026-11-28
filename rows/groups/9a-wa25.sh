@@ -82,7 +82,7 @@ wa25_plant WA-01p "TestNewColDef fails on the plant" . ./engine/jacquard/ TestNe
   's/^func newColDef(t reflect\.Type) colDef { return colDef{typ: t, pointers: hasPointers(t)} }$/func newColDef(t reflect.Type) colDef { return colDef{typ: t} }/'
 go_row WA-02 wa25 "TestJ5PHydrateClock rc=0" /w/go test -run '^TestJ5PHydrateClock$' ./engine/jacquard/
 wa25_plant WA-02p "TestJ5PHydrateClock fails on the plant" . ./engine/jacquard/ TestJ5PHydrateClock "" \
-  engine/jacquard/hydrate.go 's/^\(\t*\)en\.onFree(ki, e\.index)$/\1_ = ki/'
+  engine/jacquard/hydrate.go 's/^\(\t*\)en\.onFree(ki, e\.index)$/\1_, _ = ki, e/'
 go_row WA-03 wa25 "TestCompare rc=0" /w/go test -run '^TestCompare$' ./engine/jacquard/
 wa25_plant WA-03p "TestCompare fails on the plant" . ./engine/jacquard/ TestCompare "" engine/jacquard/engine.go \
   's/^\(\t*\)case !cd\.tag && cd\.noBytes:$/\1case false \&\& cd.noBytes:/'

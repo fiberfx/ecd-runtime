@@ -33,10 +33,13 @@
 #   FC-03    no Go file under go/ outside go/ecr imports github.com/fiberfx/ecd-runtime/go/ecr or its package
 #            ecrtest; the imports of the packages of go/ecr and of their tests, as go list prints them, are the
 #            standard library, ecd-id, ecr, ecrtest and the packages ecd, rt, engine/jacquard and sqlite of Entity
-#            Component Runtime, and the model, engine/jacquard/model, for package ecrtest only
+#            Component Runtime, the package inspect of go/ecr, the model, engine/jacquard/model, for package ecrtest
+#            only, and the generator, internal/gen, for package inspect only (rung 25, story 43: it reads a catalog
+#            with gen.Parse and decodes with gen.ParseType until wave C moves those into the runtime)
 #   FC-03p   plant: go/rt/doc.go imports ecr
 #   FC-03q   plant: go/ecr/ecr.go imports modernc.org/sqlite
 #   FC-03r   plant: go/ecr/ecr.go imports the model
+#   FC-03s   plant: go/ecr/ecr.go imports the generator, which only package inspect may import
 #
 # The rows FC-01 to FC-03 load the driver and its modules from the module inputs, as the rows of group sq40 do: the
 # build graph of go/ecr is that of go/sqlite, so go/ecr/go.sum holds the lines of go/sqlite/go.sum. The replace
@@ -94,12 +97,15 @@ fc60_copy() {
 }
 
 # The import paths of FC-03: those that every package of go/ecr may import beside the standard library, the model,
-# which package ecrtest alone may import, and package ecrtest.
+# which package ecrtest alone may import, and package ecrtest; the generator, which package inspect alone may import,
+# and package inspect.
 fc60_rt=github.com/fiberfx/ecd-runtime/go
 fc60_allowed="github.com/fiberfx/ecd-id/go $fc60_rt/ecd $fc60_rt/ecr $fc60_rt/ecr/ecrtest $fc60_rt/engine/jacquard"
-fc60_allowed="$fc60_allowed $fc60_rt/rt $fc60_rt/sqlite"
+fc60_allowed="$fc60_allowed $fc60_rt/rt $fc60_rt/sqlite $fc60_rt/ecr/inspect"
 fc60_model=$fc60_rt/engine/jacquard/model
 fc60_ecrtest=$fc60_rt/ecr/ecrtest
+fc60_gen=$fc60_rt/internal/gen
+fc60_inspect=$fc60_rt/ecr/inspect
 
 # fc60_leaf dir log: measures FC-03 on dir, /w/go or a copy of it. fc60_v is PASS, FAIL or CNM and fc60_obs the
 # observed text. go list prints one line "package import" per import of a package of go/ecr and of its tests; an
@@ -124,11 +130,12 @@ fc60_leaf() {
     fc60_v=CNM fc60_obs="go list names no import of sqlite by ecr or of the model by ecrtest"
     return 0
   fi
-  fc60_bad=$(awk -v allowed="$fc60_allowed" -v model="$fc60_model" -v ecrtest="$fc60_ecrtest" '
+  fc60_bad=$(awk -v allowed="$fc60_allowed" -v model="$fc60_model" -v ecrtest="$fc60_ecrtest" \
+    -v gen="$fc60_gen" -v inspect="$fc60_inspect" '
     BEGIN { n = split(allowed, a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1 }
     NF == 2 {
       split($2, p, "/")
-      if (p[1] !~ /\./ || ok[$2] || ($1 == ecrtest && $2 == model)) next
+      if (p[1] !~ /\./ || ok[$2] || ($1 == ecrtest && $2 == model) || ($1 == inspect && $2 == gen)) next
       print $1 "->" $2
     }' "$fc60_l" | sort -u | tr '\n' ' ')
   fc60_std=$(awk 'NF == 2 { split($2, p, "/"); if (p[1] !~ /\./) print $2 }' "$fc60_l" | sort -u | wc -l)
@@ -235,3 +242,5 @@ fc60_leafplant FC-03p "FC-03 fails on the plant" rt/doc.go \
 fc60_leafplant FC-03q "FC-03 fails on the plant" ecr/ecr.go 's|^\t"fmt"$|\t"fmt"; _ "modernc.org/sqlite"|'
 fc60_leafplant FC-03r "FC-03 fails on the plant" ecr/ecr.go \
   's|^\t"fmt"$|\t"fmt"; _ "github.com/fiberfx/ecd-runtime/go/engine/jacquard/model"|'
+fc60_leafplant FC-03s "FC-03 fails on the plant" ecr/ecr.go \
+  's|^\t"fmt"$|\t"fmt"; _ "github.com/fiberfx/ecd-runtime/go/internal/gen"|'
