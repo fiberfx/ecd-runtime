@@ -5,11 +5,13 @@
 // (github.com/fiberfx/ecd-id/go), the seam package ecd, the Runtime of package rt and the Store of the module
 // github.com/fiberfx/ecd-runtime/go/sqlite. A value of ecr is therefore a value of that package, with no conversion.
 // The constants have the values of the constants they name, and each sentinel holds the error of its package, so
-// errors.Is matches an error of either name. Each function calls the function of the same name.
+// errors.Is matches an error of either name. Each function calls the function of the same name, but ParseTraceparent,
+// which is the facade's own: it parses a W3C traceparent header with ParseTraceID and ParseSpanID.
 //
 // Open builds a Host: the engine, Jacquard unless Options names another, with every All kind of the catalog hydrated
 // from the owner store and the engine at the store's seq, and the Runtime that commits into the store. Close closes the
-// engine and the store. Migrate brings a store of user version 1 to the user version 2 that Open accepts.
+// engine and the store, and closes nothing while a buffer holds a record that no flush has taken (ErrPending). Migrate
+// brings a store of user version 1 to the user version 2 that Open accepts.
 //
 // The package imports the standard library, package eid and the packages ecd, rt, engine/jacquard and sqlite of
 // Entity Component Runtime. No package of Entity Component Runtime imports ecr. The reference engine of tests is in
@@ -51,7 +53,6 @@ type (
 	QueryDef     = ecd.QueryDef
 	Residency    = ecd.Residency
 	State        = ecd.State
-	Engine       = ecd.Engine
 	Minter       = ecd.Minter
 	Answer       = ecd.Answer
 	Row          = ecd.Row
@@ -60,6 +61,13 @@ type (
 	Stats        = ecd.Stats
 	KindStats    = ecd.KindStats
 )
+
+// Engine is the seam of an engine. Hydrate of an All kind replaces every entity of that kind with the rows it is
+// given, and the kind becomes Warm: an entity that the rows do not hold then answers ErrAbsent, as if it did not exist.
+// Open hydrates every All kind whole, so after Open a host does not call Hydrate for an All kind, not even with the
+// rows of some of its entities that Store.Rows reads; it reads a kind that Open left Cold from the store. Hydrate of a
+// Touched kind adds the entities of its rows, after an ErrMiss.
+type Engine = ecd.Engine
 
 // The types of package rt.
 type (
@@ -118,8 +126,9 @@ var (
 	ErrOwner   = ecd.ErrOwner
 	ErrValue   = ecd.ErrValue
 
-	ErrConfig = rt.ErrConfig // also every refusal of Options by Open
-	ErrRef    = rt.ErrRef
+	ErrConfig  = rt.ErrConfig // also every refusal of Options by Open
+	ErrRef     = rt.ErrRef
+	ErrPending = rt.ErrPending // also Close while a buffer holds a record
 
 	ErrExist  = sqlite.ErrExist
 	ErrSchema = sqlite.ErrSchema
@@ -191,11 +200,13 @@ type Options struct {
 	Engine   func(*Catalog) (Engine, error) // builds the engine from Catalog; nil builds Jacquard
 }
 
-// Host is an open Runtime with its owner store and its engine. The methods of the Runtime, Register and Flush, are
-// methods of the Host. A Host is used on the owner goroutine only.
+// Host is an open Runtime with its owner store and its engine. The methods of the Runtime, Register, Flush and Pending,
+// are methods of the Host. A Host is used on the owner goroutine only.
 type Host struct {
 	*Runtime
-	Store  *Store
+	Store *Store
+	// Engine holds every All kind of the catalog that Open did not leave Cold, whole. Its Hydrate of an All kind
+	// replaces every entity of that kind, so the host does not call it for an All kind (see the type Engine).
 	Engine Engine
 	// Cold holds each All kind that Open left Cold, with the refusal of its hydration: an error that matches ErrBudget
 	// when its rows exceed its Budget, or one that matches ErrCold and names the entity when it holds an entity alive
@@ -327,7 +338,16 @@ func withoutAll(cat *Catalog) *Catalog {
 // Close closes the engine, then the store, and returns errors.Join of their errors, nil when both close. The store is
 // closed whatever the engine answers. A nil Engine or Store is skipped. Jacquard and the store answer a second Close
 // with nil, so a second Close of a Host from Open with the default engine returns nil.
+//
+// While a buffer of the Runtime holds a record that no flush has taken, Close closes nothing and returns the error of
+// Pending, wrapped with "ecr: close: ", which matches ErrPending and names each such system with its number of
+// records. Flush the records, or Discard each such buffer, and Close then closes the engine and the store.
 func (h *Host) Close() error {
+	if h.Runtime != nil {
+		if err := h.Pending(); err != nil {
+			return fmt.Errorf("ecr: close: %w", err)
+		}
+	}
 	var ee, se error
 	if h.Engine != nil {
 		ee = h.Engine.Close()

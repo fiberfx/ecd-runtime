@@ -10,10 +10,11 @@ import (
 )
 
 // The sentinels of the package. Every error of New and Register matches ErrConfig; a flush refused for a record's
-// Ref matches ErrRef.
+// Ref matches ErrRef; Pending answers ErrPending while a buffer holds a record.
 var (
-	ErrConfig = errors.New("rt: config refused") // New and Register
-	ErrRef    = errors.New("rt: ref refused")    // Flush: a record names no entity of its buffer
+	ErrConfig  = errors.New("rt: config refused")  // New and Register
+	ErrRef     = errors.New("rt: ref refused")     // Flush: a record names no entity of its buffer
+	ErrPending = errors.New("rt: records pending") // Pending: a buffer holds a record that no flush has taken
 )
 
 // Outcome is the store's answer for one deed.
@@ -56,6 +57,7 @@ type Runtime struct {
 	index     *index
 	byName    map[string]*Buffer
 	order     []string // the registered names in flush order: stage ascending, then registration order
+	own       owner    // the owner check of a build with the tag ecrdebug
 }
 
 // New returns a Runtime over cfg. It refuses, with an error that matches ErrConfig and no Runtime, a nil Catalog,
@@ -89,8 +91,13 @@ func New(cfg Config) (*Runtime, error) {
 
 // Register returns the buffer of a new system named name at stage stage. A stage is any int; stages flush in
 // ascending order, and the systems of one stage flush in registration order. An empty name and a name registered
-// before are refused with an error that matches ErrConfig.
+// before are refused with an error that matches ErrConfig. In a build with the tag ecrdebug, a call from a goroutine
+// other than the owner, the goroutine of the first Flush, is refused with an error that matches ecd.ErrOwner; before
+// the first Flush any goroutine may register.
 func (r *Runtime) Register(stage int, name string) (*Buffer, error) {
+	if err := r.own.check("Register"); err != nil {
+		return nil, err
+	}
 	if name == "" {
 		return nil, fmt.Errorf("rt: system name is empty: %w", ErrConfig)
 	}
@@ -106,4 +113,25 @@ func (r *Runtime) Register(stage int, name string) (*Buffer, error) {
 	}
 	r.order = slices.Insert(r.order, i, name)
 	return b, nil
+}
+
+// Pending answers nil when no buffer holds a record, and otherwise an error that matches ErrPending and names, in
+// flush order, each system whose buffer holds a record with the number of its records. A Flush or a Discard of each
+// such buffer takes the records; Close of a Host answers Pending's error and closes nothing until then.
+func (r *Runtime) Pending() error {
+	var list []byte
+	for _, name := range r.order {
+		n := r.byName[name].Len()
+		if n == 0 {
+			continue
+		}
+		if len(list) > 0 {
+			list = append(list, ", "...)
+		}
+		list = fmt.Appendf(list, "system %q records %d", name, n)
+	}
+	if len(list) == 0 {
+		return nil
+	}
+	return fmt.Errorf("rt: %s: %w", list, ErrPending)
 }
