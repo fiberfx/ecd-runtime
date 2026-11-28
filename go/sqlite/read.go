@@ -41,8 +41,10 @@ WHERE d.seq > ?1 ORDER BY d.seq, d.ord`
 // (decision 21): its rows end with an error that names the entity and matches ecd.ErrCold, which the engine's Hydrate
 // returns with no change to the engine, as for any error of its source (E7), and the kind stays Cold; the host reads
 // it with Rows and Scan. An error stops, rolls the transaction back and is returned wrapped with its kind, or with
-// "start" for e.Start; for a kind with a live entity with no component value it is that refusal. Hydrate returns the
-// seq. A Hydrate from the callback of Rows, Scan, Log or LogTime answers an error that matches ErrNested at once.
+// "start" for e.Start; for a kind with a live entity with no component value it is that refusal. An error of SQLite
+// keeps its result code, as an error of the reader does: errors.As with a target of type interface{ Code() int } finds
+// it, SQLITE_BUSY (5) for a busy store. Hydrate returns the seq. A Hydrate from the callback of Rows, Scan, Log or
+// LogTime answers an error that matches ErrNested at once.
 func (s *Store) Hydrate(e ecd.Engine, cat *ecd.Catalog) (seq uint64, err error) {
 	if cat == nil {
 		return 0, errors.New("sqlite: hydrate: catalog is nil")
