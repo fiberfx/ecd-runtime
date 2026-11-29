@@ -44,8 +44,56 @@ const (
 	lineageHex = "ffeeddccbbaa99887766554433221100"
 )
 
-// makeStore writes a small SQLite file with the four tables the views read, as ECR's schema v3 names them, through
-// DuckDB's sqlite extension: 3 components, 4 entities (one gone), 5 deeds at seqs 1 to 4 over two UTC hours.
+// ecrSchema is ECR's schema of user_version 3, verbatim from go/sqlite/store.go at ecd-runtime 853ab01: entity,
+// state, deed and ecd_history are STRICT, WITHOUT ROWID, which the sqlite extension cannot count(*) over.
+const ecrSchema = `CREATE TABLE entity (
+  id   BLOB    NOT NULL PRIMARY KEY CHECK (length(id) = 16),
+  seq  INTEGER NOT NULL,
+  gone INTEGER
+) STRICT, WITHOUT ROWID;
+CREATE TABLE state (
+  id    BLOB    NOT NULL REFERENCES entity (id) CHECK (length(id) = 16),
+  cid   INTEGER NOT NULL,
+  value BLOB,
+  seq   INTEGER NOT NULL,
+  PRIMARY KEY (id, cid)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE deed (
+  id       BLOB    NOT NULL PRIMARY KEY CHECK (length(id) = 16),
+  seq      INTEGER NOT NULL,
+  ord      INTEGER NOT NULL,
+  at       INTEGER NOT NULL,
+  trace_id BLOB    CHECK (trace_id IS NULL OR length(trace_id) = 16),
+  span_id  BLOB    CHECK (span_id IS NULL OR length(span_id) = 8)
+) STRICT, WITHOUT ROWID;
+CREATE UNIQUE INDEX deed_order ON deed (seq, ord);
+CREATE TABLE deed_body (
+  id   BLOB NOT NULL UNIQUE CHECK (length(id) = 16),
+  body BLOB NOT NULL
+) STRICT;
+CREATE TABLE _store (
+  one      INTEGER NOT NULL PRIMARY KEY CHECK (one = 1),
+  store_id BLOB    NOT NULL CHECK (length(store_id) = 16),
+  lineage  BLOB    NOT NULL CHECK (length(lineage) = 16)
+) STRICT;
+CREATE TABLE ecd_component (
+  cid      INTEGER NOT NULL PRIMARY KEY CHECK (cid BETWEEN 1 AND 65535),
+  name     TEXT    NOT NULL UNIQUE,
+  form     TEXT    NOT NULL CHECK (form IN ('component', 'tag', 'edge', 'body')),
+  size     INTEGER NOT NULL CHECK (size >= 0),
+  pointers INTEGER NOT NULL CHECK (pointers IN (0, 1))
+) STRICT;
+CREATE TABLE ecd_history (
+  lineage BLOB    NOT NULL PRIMARY KEY CHECK (length(lineage) = 16),
+  parent  BLOB    CHECK (parent IS NULL OR length(parent) = 16),
+  fork    INTEGER NOT NULL,
+  cause   TEXT    NOT NULL CHECK (cause IN ('create', 'restore', 'takeover', 'rebuild')),
+  at      INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;`
+
+// makeStore writes a small SQLite file in ECR's schema v3, its DDL run by SQLite itself through the sqlite
+// extension's sqlite_query and its rows inserted through DuckDB: 3 components, 4 entities (one gone), 5 deeds at
+// seqs 1 to 4 over two UTC hours.
 func makeStore(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "store.db")
@@ -59,16 +107,12 @@ func makeStore(t *testing.T) string {
 	db := sql.OpenDB(c)
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	for _, q := range []string{
-		"LOAD sqlite",
-		"ATTACH " + quote(path) + " AS f (TYPE sqlite)",
-		`CREATE TABLE f._store (one INTEGER NOT NULL PRIMARY KEY, store_id BLOB NOT NULL, lineage BLOB NOT NULL)`,
-		`CREATE TABLE f.ecd_component (cid INTEGER NOT NULL PRIMARY KEY, name TEXT NOT NULL, form TEXT NOT NULL,
-  size INTEGER NOT NULL, pointers INTEGER NOT NULL)`,
-		`CREATE TABLE f.entity (id BLOB NOT NULL PRIMARY KEY, seq INTEGER NOT NULL, gone INTEGER)`,
-		`CREATE TABLE f.deed (id BLOB NOT NULL PRIMARY KEY, seq INTEGER NOT NULL, ord INTEGER NOT NULL,
-  "at" INTEGER NOT NULL, trace_id BLOB, span_id BLOB)`,
-		`INSERT INTO f._store VALUES (1, unhex('` + storeHex + `'), unhex('` + lineageHex + `'))`,
+	qs := []string{"LOAD sqlite", "ATTACH " + quote(path) + " AS f (TYPE sqlite)"}
+	for _, ddl := range strings.Split(ecrSchema, ";\n") {
+		qs = append(qs, "SELECT * FROM sqlite_query('f', "+quote(ddl)+")")
+	}
+	for _, q := range append(qs, "DETACH f", "ATTACH "+quote(path)+" AS f (TYPE sqlite)",
+		`INSERT INTO f._store VALUES (1, unhex('`+storeHex+`'), unhex('`+lineageHex+`'))`,
 		`INSERT INTO f.ecd_component VALUES (1, 'pos', 'component', 8, 0), (2, 'red', 'tag', 0, 0),
   (3, 'note', 'body', 0, 1)`,
 		`INSERT INTO f.entity VALUES (unhex('0000000000000000000000000000000a'), 1, NULL),
@@ -81,7 +125,7 @@ func makeStore(t *testing.T) string {
   (unhex('000000000000000000000000000000d4'), 3, 1, epoch_ms(TIMESTAMP '2026-11-29 11:10:00'), NULL, NULL),
   (unhex('000000000000000000000000000000d5'), 4, 0, epoch_ms(TIMESTAMP '2026-11-29 11:59:59'), NULL, NULL)`,
 		"DETACH f",
-	} {
+	) {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
@@ -151,10 +195,17 @@ func TestViews(t *testing.T) {
 	if _, err := d.View(ctx, "nope"); !errors.Is(err, ErrUnknownView) {
 		t.Fatalf("View(nope) = %v, want ErrUnknownView", err)
 	}
-	r, err = d.Query(ctx, "SELECT count(*) AS n FROM ecr.deed")
+	r, err = d.Query(ctx, "SELECT count(seq) AS n FROM ecr.deed")
 	if err != nil || !reflect.DeepEqual(r.Rows, [][]any{{int64(5)}}) || r.Token != token {
 		t.Fatalf("count = %#v %q %v", r.Rows, r.Token, err)
 	}
+	// The sqlite extension sends SELECT ROWID for count(*), which a WITHOUT ROWID table has not: DuckDB's error,
+	// no sentinel, so the door answers 400.
+	_, err = d.Query(ctx, "SELECT count(*) FROM ecr.deed")
+	if err == nil || errors.Is(err, ErrRefused) || errors.Is(err, ErrUnknownView) || errors.Is(err, ErrTooLarge) {
+		t.Fatalf("count(*) over ecr.deed = %v, want DuckDB's error, no sentinel", err)
+	}
+	t.Logf("count(*) over ecr.deed: %v", err)
 	v, err := d.Ping(ctx)
 	if err != nil || !strings.HasPrefix(v, "v2.0.0 sqlite ") || len(v) == len("v2.0.0 sqlite ") {
 		t.Fatalf("Ping = %q %v, want v2.0.0 sqlite <version>", v, err)
@@ -214,7 +265,8 @@ func TestGateRefuses(t *testing.T) {
 }
 
 func TestEngineLocked(t *testing.T) {
-	d, _ := openStore(t)
+	d, path := openStore(t)
+	before := sum(t, path)
 	other := makeStore(t)
 	ctx := context.Background()
 	// With external access off DuckDB still admits the attached copy's own path; every other file is refused.
@@ -223,6 +275,10 @@ func TestEngineLocked(t *testing.T) {
 		"SELECT * FROM sqlite_scan(" + quote(other) + ", 'deed')",
 		"SELECT * FROM sqlite_scan('/tmp/other.db', 'x')",
 		"SELECT * FROM read_text(" + quote(other) + ")",
+		// sqlite_query passes its text to SQLite itself, past DuckDB's binder: a SELECT to the gate.
+		"SELECT * FROM sqlite_query('ecr', 'DELETE FROM deed')",
+		"SELECT * FROM sqlite_query('ecr', 'VACUUM INTO ''/tmp/lake-e-vac.db''')",
+		"SELECT * FROM sqlite_query(" + quote(other) + ", 'SELECT seq FROM deed')",
 	} {
 		if r, err := d.Query(ctx, q); err == nil {
 			t.Errorf("Query(%q) = %d rows, want an error", q, len(r.Rows))
@@ -242,6 +298,26 @@ func TestEngineLocked(t *testing.T) {
 		} else {
 			t.Logf("engine %q: %v", q, err)
 		}
+	}
+	// SQLite runs an ATTACH that sqlite_query passes it, but each statement reads through a SQLite connection of its
+	// own transaction: the file it attached is gone by the next statement, and a read of it in the same statement
+	// is prepared before the ATTACH runs.
+	attach := "sqlite_query('ecr', " + quote("ATTACH "+quote(other)+" AS o") + ")"
+	_, err := d.Query(ctx, "SELECT * FROM "+attach)
+	t.Logf("ATTACH through sqlite_query: %v", err)
+	for _, q := range []string{
+		"SELECT * FROM sqlite_query('ecr', 'SELECT count(seq) FROM o.deed')",
+		"SELECT * FROM " + attach + ", sqlite_query('ecr', 'SELECT count(seq) FROM o.deed')",
+	} {
+		if r, err := d.Query(ctx, q); err == nil {
+			t.Errorf("Query(%q) read the other file: %v", q, r.Rows)
+		}
+	}
+	if _, err := os.Stat("/tmp/lake-e-vac.db"); err == nil {
+		t.Error("VACUUM INTO wrote /tmp/lake-e-vac.db")
+	}
+	if sum(t, path) != before {
+		t.Fatal("the store's bytes changed")
 	}
 }
 
