@@ -39,12 +39,19 @@ const sqlClear = `DELETE FROM state WHERE id = ?1`
 // order: its deed row, its body, then its ops in list order. A deed whose eid is committed is answered
 // ecd.Conflict; a deed with an op the store's state refuses is answered ecd.Refused; both are rolled back to their
 // savepoint and leave nothing. Commit returns the transaction's seq, the store's seq plus one, or 0 with the
-// transaction rolled back when no deed committed. A SQL error rolls the transaction back, answers every deed
-// ecd.Unknown and returns 0 and the error; a busy store's matches store.ErrBusy. A ctx done before the COMMIT rolls
-// the transaction back, answers every deed ecd.Unknown and returns 0 and an error that matches ctx.Err(); once the
-// COMMIT succeeded, Commit returns the seq and nil whatever ctx says. Commit keeps no deed and no value after it
-// returns. Commit runs on the writer, so a Commit from the callback of a view succeeds, and the view goes on
-// answering the values at its seq.
+// transaction rolled back when no deed committed. A SQL error before the COMMIT rolls the transaction back, answers
+// every deed ecd.Unknown and returns 0 and the error; a busy store's matches store.ErrBusy. A ctx done before the
+// COMMIT rolls the transaction back, answers every deed ecd.Unknown and returns 0 and an error that matches ctx.Err();
+// once the COMMIT succeeded, Commit returns the seq and nil whatever ctx says. An error of the COMMIT itself, as an
+// I/O error, answers every deed ecd.Unknown and returns 0 and an error that matches store.ErrUnconfirmed beside what
+// it matches otherwise (store.ErrBusy, ctx.Err()): the deeds may have committed, and the store is poisoned. A
+// poisoned store refuses every later Commit and CommitAt before any SQL, answering every deed ecd.Unknown and an error
+// that matches store.ErrUnconfirmed, until it is closed and opened again; a view of the store opened again settles
+// each deed by its eid, in Log at its seq or absent. On ErrUnconfirmed the host closes the store and opens it again,
+// by a new Open, or by ecr.OpenStore and a new ecr.Open over it, and settles each deed through that store's view; an
+// owner loop over the poisoned store restarts to settle. Commit keeps no deed and no value after it returns. Commit
+// runs on the writer, so a Commit from the callback of a view succeeds, and the view goes on answering the values at
+// its seq.
 func (s *Store) Commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome) (seq uint64, err error) {
 	return s.commitIf(ctx, false, 0, 0, deeds, out)
 }
@@ -58,7 +65,9 @@ func (s *Store) Commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome)
 // of 0 is always refused. With no deed CommitAt returns 0 and nil, as Commit does, and claims no seq. So a replay of
 // a view's Log into a new store, one CommitAt per seq with the deeds and the commit time of that seq, keeps each
 // deed's seq and time, and a seq missing from the replay, or a group whose every deed is refused, stops it at the
-// next CommitAt instead of shifting every later deed. CommitAt implements store.Importer.
+// next CommitAt instead of shifting every later deed. An error of its COMMIT matches store.ErrUnconfirmed and poisons
+// the store, and a poisoned store refuses it, as for Commit; the host then closes the store and opens it again, as
+// Commit says, and settles each deed by its eid before it goes on. CommitAt implements store.Importer.
 func (s *Store) CommitAt(ctx context.Context, want uint64, ms int64, deeds []ecd.Deed,
 	out []ecd.Outcome) (seq uint64, err error) {
 	return s.commitIf(ctx, true, want, ms, deeds, out)
@@ -66,7 +75,9 @@ func (s *Store) CommitAt(ctx context.Context, want uint64, ms int64, deeds []ecd
 
 // commitIf is Commit, and CommitAt when expect is true; ms is the commit time, 0 for now. Every error of the
 // transaction passes through medium, the one wrapper of the store's errors: Commit takes no callback, so each is the
-// store's. An error seen while ctx is done matches ctx.Err() as well.
+// store's. An error seen while ctx is done matches ctx.Err() as well. The error of the COMMIT itself matches
+// store.ErrUnconfirmed too and poisons the store (contract row L08), whose every later call is refused before any SQL
+// until a new Open; an error before the COMMIT committed nothing and poisons nothing.
 func (s *Store) commitIf(ctx context.Context, expect bool, want uint64, ms int64, deeds []ecd.Deed,
 	out []ecd.Outcome) (uint64, error) {
 	if len(out) != len(deeds) {
@@ -79,13 +90,23 @@ func (s *Store) commitIf(ctx context.Context, expect bool, want uint64, ms int64
 		unknown(out)
 		return 0, fmt.Errorf("sqlite: commit: %w", store.ErrClosed)
 	}
-	seq, err := s.commit(ctx, deeds, out, expect, want, ms)
+	if s.poisoned.Load() {
+		unknown(out)
+		return 0, fmt.Errorf("sqlite: commit: poisoned by an unconfirmed COMMIT until the store is reopened: %w",
+			store.ErrUnconfirmed)
+	}
+	seq, sent, err := s.commit(ctx, deeds, out, expect, want, ms)
 	if err != nil {
 		unknown(out)
-		if cerr := ctx.Err(); cerr != nil && !errors.Is(err, cerr) {
-			return 0, fmt.Errorf("sqlite: commit: %w: %w", cerr, medium(err))
+		err = medium(err)
+		if sent {
+			s.poisoned.Store(true)
+			err = fmt.Errorf("the COMMIT failed, and the deeds may have committed: %w: %w", store.ErrUnconfirmed, err)
 		}
-		return 0, fmt.Errorf("sqlite: commit: %w", medium(err))
+		if cerr := ctx.Err(); cerr != nil && !errors.Is(err, cerr) {
+			return 0, fmt.Errorf("sqlite: commit: %w: %w", cerr, err)
+		}
+		return 0, fmt.Errorf("sqlite: commit: %w", err)
 	}
 	return seq, nil
 }
@@ -112,27 +133,32 @@ func seqError(want, next uint64) error {
 		store.ErrSeq)
 }
 
+// commitTx sends the COMMIT of tx: the one seam between a transaction and its COMMIT, which a test replaces to inject
+// a COMMIT that fails.
+var commitTx = func(tx *sql.Tx) error { return tx.Commit() }
+
 // commit runs the transaction of Commit, and refuses a transaction whose seq is not want when expect is true. Its
 // deeds get the commit time ms, or the time now when ms is 0. Every error it returns but that refusal and ctx's is a
-// SQL error, and the transaction is rolled back. ctx is checked before BEGIN and before the COMMIT, and the
+// SQL error. sent is true only with the error of the COMMIT itself, after which the deeds may have committed; with
+// every other error the transaction is rolled back. ctx is checked before BEGIN and before the COMMIT, and the
 // transaction is begun with it, so database/sql rolls it back when ctx is done before the COMMIT.
 func (s *Store) commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome, expect bool, want uint64,
-	ms int64) (uint64, error) {
+	ms int64) (seq uint64, sent bool, err error) {
 	if err := ctx.Err(); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	tx, err := s.w.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	defer tx.Rollback() // after Commit or Rollback it changes nothing
 	var prev uint64
 	if err := tx.QueryRow(sqlSeq).Scan(&prev); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	next := prev + 1
 	if expect && next != want {
-		return 0, seqError(want, next)
+		return 0, false, seqError(want, next)
 	}
 	at := ms
 	if at == 0 {
@@ -141,37 +167,37 @@ func (s *Store) commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome,
 	committed := 0
 	for i := range deeds {
 		if _, err := tx.Exec("SAVEPOINT deed"); err != nil {
-			return 0, err
+			return 0, false, err
 		}
 		o, err := write(tx, &deeds[i], int64(next), at)
 		if err != nil {
-			return 0, err
+			return 0, false, err
 		}
 		out[i] = o
 		if o == ecd.Committed {
 			if _, err := tx.Exec("RELEASE deed"); err != nil {
-				return 0, err
+				return 0, false, err
 			}
 			committed++
 			continue
 		}
 		if _, err := tx.Exec("ROLLBACK TO deed"); err != nil {
-			return 0, err
+			return 0, false, err
 		}
 		if _, err := tx.Exec("RELEASE deed"); err != nil {
-			return 0, err
+			return 0, false, err
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return 0, err // the deferred Rollback ends the transaction
+		return 0, false, err // the deferred Rollback ends the transaction
 	}
 	if committed == 0 {
-		return 0, tx.Rollback()
+		return 0, false, tx.Rollback()
 	}
-	if err := tx.Commit(); err != nil {
-		return 0, err
+	if err := commitTx(tx); err != nil {
+		return 0, true, err // the COMMIT's own error: the deeds may have committed
 	}
-	return next, nil
+	return next, false, nil
 }
 
 // write writes one deed at seq and answers its outcome. Conflict and Refused each come from a statement that

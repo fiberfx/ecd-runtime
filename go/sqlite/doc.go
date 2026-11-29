@@ -32,7 +32,8 @@
 // the start of its transaction (the wait for the reader, the BEGIN and the read of the seq), not for the reads inside;
 // Commit and CommitAt for the transaction up to its COMMIT, so a ctx done before it rolls back, answers every deed
 // ecd.Unknown and an error that matches ctx.Err(), while a Commit whose COMMIT succeeded returns its seq whatever ctx
-// says; Hydrate before its transaction begins and between kinds, never inside a kind's rows.
+// says, and a COMMIT that fails poisons the store whatever ctx says (# Commit); Hydrate before its transaction begins
+// and between kinds, never inside a kind's rows.
 //
 // # Tables
 //
@@ -87,10 +88,19 @@
 //   - Conflict: the deed's eid is committed already, as on a retry.
 //   - Refused: an op that the store's state contradicts: a spawn of an eid that exists, alive or destroyed; a set,
 //     an unset or a destroy of an entity that is not alive; a code that is not an op.
-//   - Unknown: a SQL error. The transaction is rolled back, every deed is answered Unknown, and Commit returns 0
-//     and the error.
+//   - Unknown: an error. Before the COMMIT, a SQL error or a ctx done: the transaction is rolled back, every deed
+//     is answered Unknown, and Commit returns 0 and the error. An error of the COMMIT itself (contract row L08):
+//     every deed is answered Unknown and the error matches store.ErrUnconfirmed as well, since the deeds may have
+//     committed.
 //
 // A deed answered Conflict or Refused is rolled back to its savepoint, and nothing of it stays.
+//
+// A COMMIT that fails poisons the store: every later Commit and CommitAt answers every deed Unknown and an error
+// that matches store.ErrUnconfirmed and says the store is poisoned until it is reopened, before any SQL. Views and
+// Hydrate go on reading. Close works as ever, and a new Open of the file is not poisoned: a view of it settles each
+// deed of the unconfirmed COMMIT by its eid, in Log at its seq when it committed and absent when it did not. An error
+// before the COMMIT committed nothing and poisons nothing. So a deed is answered Committed only after its COMMIT
+// succeeded on the writer, which syncs it in full (# Settings).
 //
 // # Hydration and replay
 //
@@ -144,7 +154,8 @@
 // busy_timeout 2000 ms and query_only, through SQLite's C interface as modernc.org/sqlite compiles it, and closes it
 // before it returns. An error of the store whose SQLite result is busy matches store.ErrBusy on every connection, from
 // Hydrate as from a View or a Commit; an error of a view's callback is never wrapped. A call after Close answers an
-// error that matches store.ErrClosed. wal_autocheckpoint keeps SQLite's default.
+// error that matches store.ErrClosed, and a Commit or a CommitAt after a COMMIT that failed answers one that matches
+// store.ErrUnconfirmed until a new Open. wal_autocheckpoint keeps SQLite's default.
 //
 // # Limits
 //
