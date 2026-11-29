@@ -5,7 +5,7 @@
 // the eid of an entity that exists (Of), or the placeholder that a Spawn of the same buffer returned since that
 // buffer's last flush. No record method returns an error, mints an eid or touches an engine.
 //
-// Flush runs on the owner goroutine with no system running, and takes these steps in this order:
+// Flush(ctx) runs on the owner goroutine with no system running, and takes these steps in this order:
 //
 //  1. Collect the buffers that hold a record, in flush order: stage ascending, then registration order within a
 //     stage. With none, Flush mints, commits and applies nothing.
@@ -17,15 +17,24 @@
 //     record order. A spawn is one OpSpawn, and the Set records that name its placeholder follow as OpSet ops.
 //     TraceID and SpanID are the ids that the buffer's last Span call set, or the zero values without one.
 //  5. Check the deeds against the catalog. A refusal matches ecd.ErrKind or ecd.ErrOp, and nothing is committed.
-//  6. Commit the deeds in one store transaction through the Committer, which answers one Outcome per deed.
+//  6. Commit the deeds in one store transaction through the Committer, which answers one ecd.Outcome per deed.
 //  7. Apply the deeds answered Committed, with their Ord unchanged, in one Apply at the transaction's seq. With
 //     none committed there is no Apply.
 //
-// Every buffer collected in step 1 is emptied before Flush returns, on every path, and the placeholders issued
-// before the flush are refused afterwards. A refusal in step 2, 3, 5 or 6 drops the records of every collected
-// buffer; its error names each stage that held a record with the number of records dropped, and matches what its
-// cause matches. An error of Apply is returned as the engine gives it, beside the Result, since its deeds are
-// committed. A deed answered Conflict, Refused or Unknown returns no error; Result.Outcomes names it by Ord.
+// The context bounds a flush up to the commit, and engine calls and records take none. A ctx error seen before step
+// 2 or just before step 6, or an error of the Committer that matches ctx.Err(), refuses the flush and keeps the
+// records: every collected buffer keeps its records, its trace id and span id and its placeholders, Pending names
+// them, and the next Flush commits them; the eids minted for them are burnt, which is harmless. Its error names each
+// stage that held a record with the number of records kept, and matches ctx.Err(). Once the store committed, step 7
+// runs to its end whatever the context says (E7). An owner loop that must not be interrupted passes
+// context.WithoutCancel(ctx).
+//
+// Any other refusal in step 2, 3, 5 or 6 drops the records of every collected buffer; its error names each stage
+// that held a record with the number of records dropped, and matches what its cause matches. Every buffer collected
+// in step 1 is emptied before Flush returns, on a dropping refusal and after a commit, and the placeholders issued
+// before the flush are refused afterwards. An error of Apply is returned as the engine gives it, beside the Result,
+// since its deeds are committed. A deed answered Conflict, Refused or Unknown returns no error; Result.Outcomes names
+// it by Ord.
 //
 // The order of a flush depends only on the stages, the registration order and the record order, so two flushes
 // of the same records with the same Minter answers build the same deeds, byte for byte, with the same Ord.

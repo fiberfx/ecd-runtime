@@ -1,6 +1,7 @@
 package rt_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -55,14 +56,15 @@ func TestDiscard(t *testing.T) {
 	if err := h.run.Pending(); err != nil {
 		t.Errorf("Pending after Discard of both: %v; want nil", err)
 	}
-	if res, err := h.run.Flush(); err != nil || res.Seq != 0 || h.store.calls != 0 || h.minter.calls != 0 {
+	res, err := h.run.Flush(context.Background())
+	if err != nil || res.Seq != 0 || h.store.calls != 0 || h.minter.calls != 0 {
 		t.Fatalf("a flush after the discards: Seq %d, %v, %d commits, %d mints; want nothing", res.Seq, err,
 			h.store.calls, h.minter.calls)
 	}
 
 	// The placeholder issued before the Discard is refused.
 	a.Set(p, cidOne, val(0, 1, 0))
-	_, err := h.run.Flush()
+	_, err = h.run.Flush(context.Background())
 	refused(t, "placeholder before the Discard", err, rt.ErrRef, "rt: flush refused: dropped stage 0 records 1: ", a)
 
 	// The ids set before the Discard are gone: the next deed carries none.

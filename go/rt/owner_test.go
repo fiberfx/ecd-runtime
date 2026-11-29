@@ -2,7 +2,10 @@
 
 package rt_test
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 // TestOwnerOff holds that a build without the tag ecrdebug runs no owner check: after a Flush on the test's goroutine,
 // a Register and a Flush from another goroutine succeed. TestOwner, under the tag, holds the check.
@@ -17,7 +20,7 @@ func TestOwnerOff(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		res, err := h.run.Flush()
+		res, err := h.run.Flush(context.Background())
 		seq, ferr = res.Seq, err
 		_, rerr = h.run.Register(0, "b")
 	}()

@@ -2,9 +2,11 @@ package rt_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -87,7 +89,7 @@ func runHistory(t *testing.T, ec engineCase, flushes int) history {
 		}
 		call := h.store.last(t)
 		for i, d := range call.deeds {
-			if call.outcomes[i] != rt.Committed {
+			if call.outcomes[i] != ecd.Committed {
 				t.Fatalf("flush %d: deed %d answered %v, want Committed", f, i, call.outcomes[i])
 			}
 			if len(d.Ops) < 2 || d.Ops[1].Code != ecd.OpSet || len(d.Ops[1].Value) != 8 {
@@ -283,7 +285,7 @@ func TestL31Order(t *testing.T) {
 		var mints []eid.ID // the eids of the flush in mint order: each deed, then its spawns
 		for i, d := range call.deeds {
 			s := want[i]
-			if d.Ord != uint32(i) || res.Deeds[i] != d.ID || res.Outcomes[i] != rt.Committed {
+			if d.Ord != uint32(i) || res.Deeds[i] != d.ID || res.Outcomes[i] != ecd.Committed {
 				t.Fatalf("flush %d: deed %d: Ord %d, Result eid %v, outcome %v; want Ord %d, %v, Committed",
 					f, i, d.Ord, res.Deeds[i], res.Outcomes[i], i, d.ID)
 			}
@@ -356,7 +358,7 @@ func TestL31Conflict(t *testing.T) {
 					}
 					got, err := h.eng.Get(d.Ops[0].Entity, cidOne, nil)
 					if h.store.conflict[d.Ord] {
-						if res.Outcomes[i] != rt.Conflict {
+						if res.Outcomes[i] != ecd.Conflict {
 							t.Errorf("flush %d: outcome %d is %v, want Conflict", f, i, res.Outcomes[i])
 						}
 						if !errors.Is(err, ecd.ErrAbsent) {
@@ -365,7 +367,7 @@ func TestL31Conflict(t *testing.T) {
 						}
 						continue
 					}
-					if res.Outcomes[i] != rt.Committed {
+					if res.Outcomes[i] != ecd.Committed {
 						t.Errorf("flush %d: outcome %d is %v, want Committed", f, i, res.Outcomes[i])
 					}
 					if err != nil || !bytes.Equal(got, val(i, f, 0)) {
@@ -443,7 +445,7 @@ func TestL31Refs(t *testing.T) {
 	for _, tc := range cases {
 		mints, calls, at := h.minter.calls, h.store.calls, h.eng.At()
 		tc.record()
-		_, err := h.run.Flush()
+		_, err := h.run.Flush(context.Background())
 		refused(t, tc.name, err, rt.ErrRef, tc.prefix, a, b)
 		if h.minter.calls != mints || h.store.calls != calls || h.eng.At() != at {
 			t.Errorf("%s: %d mints, %d commits and At() %d after the refusal; want %d, %d and %d", tc.name,
@@ -462,7 +464,7 @@ func TestL31Cascade(t *testing.T) {
 	p := a.Spawn(kindAll)
 	b.Spawn(kindAll)
 	b.Set(p, cidOne, val(1, 0, 0))
-	_, err := h.run.Flush()
+	_, err := h.run.Flush(context.Background())
 	refused(t, "cascade", err, rt.ErrRef, "rt: flush refused: dropped stage 0 records 3: ", a, b)
 	if h.minter.calls != 0 || h.store.calls != 0 || h.eng.applies != 0 || h.eng.At() != at {
 		t.Errorf("%d mints, %d commits, %d applies and At() %d; want 0, 0, 0 and %d", h.minter.calls, h.store.calls,
@@ -516,7 +518,7 @@ func TestFlushEmpty(t *testing.T) {
 	h := newHarness(t, engineCases[0])
 	empty := func(when string, mints, calls, applies int) {
 		t.Helper()
-		res, err := h.run.Flush()
+		res, err := h.run.Flush(context.Background())
 		if err != nil {
 			t.Fatalf("%s: Flush: %v", when, err)
 		}
@@ -579,7 +581,7 @@ func TestFlushCheck(t *testing.T) {
 	for _, tc := range cases {
 		calls, applies, at := h.store.calls, h.eng.applies, h.eng.At()
 		tc.record()
-		_, err := h.run.Flush()
+		_, err := h.run.Flush(context.Background())
 		refused(t, tc.name, err, tc.want, tc.prefix, a, b)
 		if h.store.calls != calls || h.eng.applies != applies || h.eng.At() != at {
 			t.Errorf("%s: %d commits and %d applies after the refusal; want none", tc.name, h.store.calls-calls,
@@ -589,7 +591,7 @@ func TestFlushCheck(t *testing.T) {
 
 	a.Set(rt.Of(x), cidOne, val(0, 2, 0))
 	res := h.flush(t)
-	if len(res.Outcomes) != 1 || res.Outcomes[0] != rt.Committed {
+	if len(res.Outcomes) != 1 || res.Outcomes[0] != ecd.Committed {
 		t.Fatalf("the flush after the refusals returned %+v; want one committed deed", res)
 	}
 	if got, err := h.eng.Get(x, cidOne, nil); err != nil || !bytes.Equal(got, val(0, 2, 0)) {
@@ -630,16 +632,143 @@ func TestFlushDropped(t *testing.T) {
 	for _, tc := range cases {
 		calls := h.store.calls
 		record(tc.last)
-		_, err := h.run.Flush()
+		_, err := h.run.Flush(context.Background())
 		h.store.err = nil
 		refused(t, tc.name, err, tc.want, prefix, a, b, c)
 		if got := h.store.calls - calls; got != tc.commits {
 			t.Errorf("%s: the store was called %d times, want %d", tc.name, got, tc.commits)
 		}
 		a.Spawn(kindAll)
-		res, err := h.run.Flush()
-		if err != nil || len(res.Outcomes) != 1 || res.Outcomes[0] != rt.Committed {
+		res, err := h.run.Flush(context.Background())
+		if err != nil || len(res.Outcomes) != 1 || res.Outcomes[0] != ecd.Committed {
 			t.Errorf("%s: the next flush answered %+v, %v; want one committed deed", tc.name, res, err)
 		}
 	}
+}
+
+// TestFlush holds the context of a flush (RUL-0432 item 1). V26-02: a cancel seen before the commit refuses the flush
+// with an error that matches context.Canceled and keeps every record, Pending names them, and the next Flush with a
+// live context commits them. V26-04: a cancel that arrives inside a Commit that committed changes nothing: Flush
+// answers nil, applies the deeds, the engine reaches the seq and Result.Committed holds the deeds.
+func TestFlush(t *testing.T) {
+	trace, span := "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"
+
+	t.Run("V26-02", func(t *testing.T) {
+		cases := []struct {
+			name    string
+			arm     func(h *harness, cancel context.CancelFunc) // where the cancel arrives
+			mints   int                                         // the mints of the refused flush
+			commits int                                         // the store calls of the refused flush
+		}{
+			{"cancelled before Flush", func(_ *harness, cancel context.CancelFunc) { cancel() }, 0, 0},
+			{"cancelled during the build", func(h *harness, cancel context.CancelFunc) { h.minter.onMint = cancel }, 4, 0},
+			{"cancelled inside Commit before it commits", func(h *harness, cancel context.CancelFunc) {
+				h.store.onCommit = cancel
+			}, 4, 1},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				h := newHarness(t, engineCases[0])
+				a := h.register(t, 0, "a")
+				b := h.register(t, 1, "b")
+				tr, sp := spanIDs(t, trace, span)
+				a.Span(tr, sp)
+				p := a.Spawn(kindAll)
+				a.Set(p, cidOne, val(0, 0, 0))
+				q := b.Spawn(kindAll)
+				at := h.eng.At()
+
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				tc.arm(h, cancel)
+				res, err := h.run.Flush(ctx)
+				h.minter.onMint, h.store.onCommit = nil, nil
+				const prefix = "rt: flush refused: kept stage 0 records 2, stage 1 records 1: "
+				if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), prefix) {
+					t.Fatalf("Flush answered %v; want an error that matches context.Canceled with the prefix %q", err,
+						prefix)
+				}
+				if res.Seq != 0 || res.Deeds != nil || res.Outcomes != nil || res.Committed != nil {
+					t.Errorf("Flush returned %+v; want the zero Result", res)
+				}
+				if h.minter.calls != tc.mints || h.store.calls != tc.commits || h.eng.applies != 0 || h.eng.At() != at {
+					t.Errorf("%d mints, %d commits, %d applies and At() %d; want %d, %d, 0 and %d", h.minter.calls,
+						h.store.calls, h.eng.applies, h.eng.At(), tc.mints, tc.commits, at)
+				}
+				if a.Len() != 2 || b.Len() != 1 {
+					t.Errorf("a holds %d records and b %d after the refusal; want 2 and 1", a.Len(), b.Len())
+				}
+				const pending = `rt: system "a" records 2, system "b" records 1: rt: records pending`
+				if err := h.run.Pending(); !errors.Is(err, rt.ErrPending) || err.Error() != pending {
+					t.Errorf("Pending after the refusal: %v; want %q", err, pending)
+				}
+
+				res = h.flush(t)
+				if res.Seq != 1 || len(res.Committed) != 2 || h.eng.At() != res.Seq {
+					t.Fatalf("the next flush: Seq %d, %d deeds committed, At() %d; want 1, 2 and 1", res.Seq,
+						len(res.Committed), h.eng.At())
+				}
+				if d := res.Committed[0]; len(d.Ops) != 2 || d.TraceID != tr || d.SpanID != sp {
+					t.Errorf("the deed of a: %d ops, trace %v, span %v; want 2 ops, %v and %v", len(d.Ops), d.TraceID,
+						d.SpanID, tr, sp)
+				}
+				if d := res.Committed[1]; len(d.Ops) != 1 {
+					t.Errorf("the deed of b: %d ops; want 1", len(d.Ops))
+				}
+				id, err := res.Spawned(p)
+				if err != nil {
+					t.Fatalf("Spawned(p): %v", err)
+				}
+				if got, err := h.eng.Get(id, cidOne, nil); err != nil || !bytes.Equal(got, val(0, 0, 0)) {
+					t.Errorf("the entity of p answers %x, %v; want %x", got, err, val(0, 0, 0))
+				}
+				if _, err := res.Spawned(q); err != nil {
+					t.Errorf("Spawned(q): %v", err)
+				}
+				if err := h.run.Pending(); err != nil {
+					t.Errorf("Pending after the next flush: %v; want nil", err)
+				}
+			})
+		}
+	})
+
+	t.Run("V26-04", func(t *testing.T) {
+		h := newHarness(t, engineCases[0])
+		a := h.register(t, 0, "a")
+		b := h.register(t, 1, "b")
+		p := a.Spawn(kindAll)
+		a.Set(p, cidOne, val(0, 0, 0))
+		b.Spawn(kindAll)
+
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		h.store.onCommitted = cancel
+		res, err := h.run.Flush(ctx)
+		h.store.onCommitted = nil
+		if ctx.Err() == nil {
+			t.Fatal("the store did not cancel the context")
+		}
+		if err != nil {
+			t.Fatalf("Flush answered %v; want nil, since the store committed", err)
+		}
+		call := h.store.last(t)
+		if res.Seq == 0 || res.Seq != call.seq || h.eng.At() != res.Seq || h.eng.applies != 1 {
+			t.Errorf("Seq %d, the store's seq %d, At() %d, %d applies; want the store's seq, reached by one Apply",
+				res.Seq, call.seq, h.eng.At(), h.eng.applies)
+		}
+		if !reflect.DeepEqual(res.Committed, call.deeds) {
+			t.Errorf("Result.Committed is %+v; want the deeds the store committed, %+v", res.Committed, call.deeds)
+		}
+		id, err := res.Spawned(p)
+		if err != nil {
+			t.Fatalf("Spawned(p): %v", err)
+		}
+		if got, err := h.eng.Get(id, cidOne, nil); err != nil || !bytes.Equal(got, val(0, 0, 0)) {
+			t.Errorf("the entity of p answers %x, %v; want %x", got, err, val(0, 0, 0))
+		}
+		if err := h.run.Pending(); err != nil || a.Len() != 0 || b.Len() != 0 {
+			t.Errorf("after the commit: Pending %v, a holds %d records and b %d; want nil, 0 and 0", err, a.Len(),
+				b.Len())
+		}
+	})
 }

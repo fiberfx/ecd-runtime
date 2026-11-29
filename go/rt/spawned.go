@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	eid "github.com/fiberfx/ecd-id/go"
+	"github.com/fiberfx/ecd-runtime/go/ecd"
 )
 
 // spawnSet is what a Result keeps of the spawns of one deed: the buffer and the epoch that issued their
@@ -27,7 +28,7 @@ func (r Result) Spawned(ref Ref) (eid.ID, error) {
 		if s.buf != ref.buf || s.epoch != ref.epoch {
 			continue
 		}
-		if r.Outcomes[s.ord] != Committed {
+		if r.Outcomes[s.ord] != ecd.Committed {
 			return eid.ID{}, fmt.Errorf("rt: spawned: deed %d was answered %d: %w", s.ord, r.Outcomes[s.ord], ErrRef)
 		}
 		return s.ids[ref.n], nil

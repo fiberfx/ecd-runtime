@@ -74,7 +74,7 @@ func TestSpawned(t *testing.T) {
 		b.Set(pb, cidOne, val(1, 0, 0))
 		h.store.conflict = map[uint32]bool{1: true}
 		res := h.flush(t)
-		if res.Outcomes[1] != rt.Conflict {
+		if res.Outcomes[1] != ecd.Conflict {
 			t.Fatalf("outcomes %v, want deed 1 answered Conflict", res.Outcomes)
 		}
 		if _, err := res.Spawned(pa); err != nil {

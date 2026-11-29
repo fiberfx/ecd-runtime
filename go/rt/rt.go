@@ -1,6 +1,7 @@
 package rt
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -17,23 +18,17 @@ var (
 	ErrPending = errors.New("rt: records pending") // Pending: a buffer holds a record that no flush has taken
 )
 
-// Outcome is the store's answer for one deed.
-type Outcome uint8
-
-// The outcomes of a deed. Only a deed answered Committed reaches the engine.
-const (
-	Committed Outcome = iota + 1
-	Conflict
-	Refused
-	Unknown
-)
-
 // Committer is the owner store as the flush sees it.
 type Committer interface {
 	// Commit commits the deeds of one flush in one store transaction and writes one outcome per deed into out,
 	// whose length equals the length of deeds. It returns the seq of the transaction, or 0 when it committed no
-	// deed. It keeps neither deeds nor any Op.Value after it returns.
-	Commit(deeds []ecd.Deed, out []Outcome) (seq uint64, err error)
+	// deed. It keeps neither deeds nor any Op.Value after it returns. Only a deed answered ecd.Committed reaches the
+	// engine.
+	//
+	// ctx bounds the transaction. A ctx cancelled before the transaction commits answers an error that matches
+	// ctx.Err(), commits nothing and answers every deed ecd.Unknown; once the transaction committed, Commit returns the
+	// seq and nil whatever ctx says.
+	Commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome) (seq uint64, err error)
 }
 
 // Config is what New needs: the catalog the engine was built from, the engine, the host's one Minter for its
@@ -116,8 +111,9 @@ func (r *Runtime) Register(stage int, name string) (*Buffer, error) {
 }
 
 // Pending answers nil when no buffer holds a record, and otherwise an error that matches ErrPending and names, in
-// flush order, each system whose buffer holds a record with the number of its records. A Flush or a Discard of each
-// such buffer takes the records; Close of a Host answers Pending's error and closes nothing until then.
+// flush order, each system whose buffer holds a record with the number of its records. A Flush that commits or drops
+// the records, or a Discard of each such buffer, takes them; a Flush refused by its context keeps them. Close of a Host
+// answers Pending's error and closes nothing until then.
 func (r *Runtime) Pending() error {
 	var list []byte
 	for _, name := range r.order {

@@ -1,6 +1,7 @@
 package rt_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -81,7 +82,7 @@ func TestBufferSpan(t *testing.T) {
 		a := h.register(t, 0, "a")
 		a.Span(t1, s1)
 		a.Unset(rt.Of(eid.ID{}), cidTwo)
-		if _, err := h.run.Flush(); !errors.Is(err, rt.ErrRef) {
+		if _, err := h.run.Flush(context.Background()); !errors.Is(err, rt.ErrRef) {
 			t.Fatalf("Flush of a zero Ref: %v; want an error that matches ErrRef", err)
 		}
 		a.Spawn(kindAll)

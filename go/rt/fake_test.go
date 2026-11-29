@@ -1,6 +1,7 @@
 package rt_test
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"testing"
@@ -53,9 +54,13 @@ func testCatalog() *ecd.Catalog {
 type countMinter struct {
 	calls  int
 	minted []eid.ID // the eids returned, in call order
+	onMint func()   // when set, called at the start of every Mint
 }
 
 func (m *countMinter) Mint(kind eid.Code) (eid.ID, error) {
+	if m.onMint != nil {
+		m.onMint()
+	}
 	ms := uint64(startMs) + uint64(m.calls/1000)
 	n := uint32(m.calls % 1000)
 	m.calls++
@@ -71,47 +76,63 @@ func (m *countMinter) Mint(kind eid.Code) (eid.ID, error) {
 // it returned.
 type commitCall struct {
 	deeds    []ecd.Deed
-	outcomes []rt.Outcome
+	outcomes []ecd.Outcome
 	seq      uint64
 }
 
 // fakeStore is a Committer that counts its calls and copies every deed and value it is given. It answers Conflict
 // for a deed whose Ord is in conflict and Committed for the others. It returns the next seq from 1 when it
 // commits at least one deed and 0 when it commits none, so the seq it returns is the engine's At()+1. With err
-// set it commits nothing and returns err.
+// set it commits nothing and returns err. As Committer states, a ctx cancelled before the commit makes it commit
+// nothing, answer every deed Unknown and return an error that matches ctx.Err(); once it committed it returns the seq
+// and nil whatever ctx says.
 type fakeStore struct {
-	calls    int
-	seq      uint64
-	conflict map[uint32]bool
-	err      error
-	log      []commitCall // the calls that returned no error, in call order
+	calls       int
+	seq         uint64
+	conflict    map[uint32]bool
+	err         error
+	log         []commitCall // the calls that returned no error, in call order
+	onCommit    func()       // when set, called at the start of every Commit: before the transaction commits
+	onCommitted func()       // when set, called after a Commit committed, before it returns
 }
 
 var errLength = errors.New("fake store: out and deeds differ in length")
 
-func (s *fakeStore) Commit(deeds []ecd.Deed, out []rt.Outcome) (uint64, error) {
+func (s *fakeStore) Commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome) (uint64, error) {
 	s.calls++
+	if s.onCommit != nil {
+		s.onCommit()
+	}
+	if err := ctx.Err(); err != nil {
+		for i := range out {
+			out[i] = ecd.Unknown
+		}
+		return 0, err
+	}
 	if s.err != nil {
 		return 0, s.err
 	}
 	if len(out) != len(deeds) {
 		return 0, errLength
 	}
-	call := commitCall{deeds: copyDeeds(deeds), outcomes: make([]rt.Outcome, len(deeds))}
+	call := commitCall{deeds: copyDeeds(deeds), outcomes: make([]ecd.Outcome, len(deeds))}
 	committed := false
 	for i, d := range deeds {
-		out[i] = rt.Committed
+		out[i] = ecd.Committed
 		if s.conflict[d.Ord] {
-			out[i] = rt.Conflict
+			out[i] = ecd.Conflict
 		}
 		call.outcomes[i] = out[i]
-		committed = committed || out[i] == rt.Committed
+		committed = committed || out[i] == ecd.Committed
 	}
 	if committed {
 		s.seq++
 		call.seq = s.seq
 	}
 	s.log = append(s.log, call)
+	if s.onCommitted != nil {
+		s.onCommitted()
+	}
 	return call.seq, nil
 }
 
@@ -211,10 +232,10 @@ func (h *harness) register(t *testing.T, stage int, name string) *rt.Buffer {
 	return b
 }
 
-// flush runs a flush that must succeed.
+// flush runs a flush with a live context that must succeed.
 func (h *harness) flush(t *testing.T) rt.Result {
 	t.Helper()
-	res, err := h.run.Flush()
+	res, err := h.run.Flush(context.Background())
 	if err != nil {
 		t.Fatalf("Flush: %v", err)
 	}

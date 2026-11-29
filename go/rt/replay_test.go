@@ -3,6 +3,7 @@ package rt_test
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -226,7 +227,7 @@ func replayHistory(t *testing.T, ec engineCase, seed uint64) replayRun {
 		case r < 6:
 			store.conflict = map[uint32]bool{uint32(rng.IntN(len(active))): true}
 		}
-		res, err := run.Flush()
+		res, err := run.Flush(context.Background())
 		if err != nil {
 			t.Fatalf("%s: seed %d flush %d: %v", ec.name, seed, f, err)
 		}
@@ -247,7 +248,7 @@ func replayHistory(t *testing.T, ec engineCase, seed uint64) replayRun {
 				t.Fatalf("%s: seed %d flush %d: deed %d holds %d ops; want the %d records of system %d", ec.name,
 					seed, f, i, len(d.Ops), lens[i], s)
 			}
-			if call.outcomes[i] != rt.Committed {
+			if call.outcomes[i] != ecd.Committed {
 				continue
 			}
 			for _, op := range d.Ops {
@@ -269,7 +270,7 @@ func replayHistory(t *testing.T, ec engineCase, seed uint64) replayRun {
 	for _, c := range journal {
 		var committed []ecd.Deed
 		for i, d := range c.deeds {
-			if c.outcomes[i] != rt.Committed {
+			if c.outcomes[i] != ecd.Committed {
 				continue
 			}
 			committed = append(committed, d)

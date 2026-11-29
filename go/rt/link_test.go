@@ -2,6 +2,7 @@ package rt_test
 
 import (
 	"bytes"
+	"context"
 	"strings"
 	"testing"
 
@@ -168,7 +169,7 @@ func refuseLinks(t *testing.T, cases []badLink) {
 	for _, tc := range cases {
 		mints, calls, applies, at := h.minter.calls, h.store.calls, h.eng.applies, h.eng.At()
 		tc.record(f)
-		_, err := h.run.Flush()
+		_, err := h.run.Flush(context.Background())
 		refused(t, tc.name, err, rt.ErrRef, tc.prefix, f.a, f.b)
 		if err != nil && !strings.Contains(err.Error(), tc.named) {
 			t.Errorf("%s: Flush answered %q; want it to name %q", tc.name, err, tc.named)

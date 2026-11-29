@@ -3,6 +3,7 @@
 package rt_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -37,7 +38,7 @@ func TestOwner(t *testing.T) {
 	var ferr, rerr error
 	var b *rt.Buffer
 	on(func() {
-		_, ferr = h.run.Flush()
+		_, ferr = h.run.Flush(context.Background())
 		b, rerr = h.run.Register(0, "b")
 	})
 	if !errors.Is(ferr, ecd.ErrOwner) {
