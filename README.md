@@ -1052,11 +1052,12 @@ in `rows/groups/98-st44.sh` (the lock, `Create`'s stale files, the reader, the n
 The module `github.com/fiberfx/ecd-runtime/go/ecr`, in `go/ecr/`, package `ecr`, is the facade of Entity Component
 Runtime. A host imports this one package and requires this one module. Every type of `ecr` is an alias of the type of
 the package that defines it: the ids of `github.com/fiberfx/ecd-id/go`, the seam types of package `ecd`, `View` and
-`Outcome` among them, the `Runtime`, `Buffer`, `Ref`, `Result`, `Committer` and `Config` of package `rt`, and the
-`Store` and `Reader` of `go/sqlite`. The constants have the values of the constants they name, every sentinel holds
-the error of its package, so `errors.Is` matches an error of either name (`ErrHeld`, `ErrNested`, `ErrSeq`,
-`ErrExist`, `ErrClosed`, `ErrBusy` and `ErrCatalog` are those of package `store`, and `CatalogError` is its type),
-and each function calls the function of the same name, but `ParseTraceparent`, and `CreateStore` and `OpenStore`,
+`Outcome` among them, the `Runtime`, `Buffer`, `Ref`, `Result`, `Committer`, `Config` and `Held` of package `rt`, and
+the `Store` and `Reader` of `go/sqlite`; each carries a doc `X is pkg.X: ...` of its own. The constants have the values
+of the constants they name, every sentinel holds the error of its package, so `errors.Is` matches an error of either
+name (`ErrHeld`, `ErrNested`, `ErrSeq`, `ErrExist`, `ErrClosed`, `ErrBusy` and `ErrCatalog` are those of package
+`store`, and `CatalogError` is its type), but `ErrAllKind`, the facade's own, of `Host.Load` and `Host.Evict`; and
+each function calls the function of the same name, but `ParseTraceparent`, and `CreateStore` and `OpenStore`,
 which are `sqlite.Create` and `sqlite.Open`. No package of Entity Component Runtime imports `ecr`.
 
 - `CreateStore(ctx, path, cat)` is `sqlite.Create`: the new store for the catalog `cat`, opened and owned (`ErrExist`
