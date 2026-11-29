@@ -4,7 +4,8 @@
 # refusal of CommitAt says, in the same words in go/store/mem and go/sqlite, which seq is missing, that the seq is
 # already committed, or that no transaction has seq 0. The suite's row ST-10 holds the words on both stores. The name
 # 9h sorts after 9g-r30.sh and before 9z-in43.sh. Sourced by the rows harness from /w; the harness supplies say, sel,
-# offline, head_of, count, why_of, go_row and HAVE_GO.
+# offline, head_of, count, why_of, go_row and HAVE_GO. The checks of the words in go/store/mem's TestCommitAtSeq (M27-04
+# in row M27-00, 9d-r27.sh) and go/sqlite's TestCommitAt (row CA-01, 98-st44.sh) run in their own groups' rows.
 #
 #   F31-00   gofmt -l (go): no file that car F changed needs formatting
 #   F31-0v   go vet ./store/... (go): package store, mem and the suite are vet-clean
@@ -67,8 +68,8 @@ f31_plant() {
   rm -rf "$f31_pd"
 }
 
-f31_files="store/store.go store/rebuild.go store/rebuild_test.go store/mem/mem.go store/storetest/commit.go
-sqlite/commit.go ecr/reader.go ecr/rebuild_test.go"
+f31_files="store/store.go store/rebuild.go store/rebuild_test.go store/mem/mem.go store/mem/mem_test.go
+store/storetest/commit.go sqlite/commit.go sqlite/guard_test.go ecr/reader.go ecr/rebuild_test.go"
 if sel F31-00 f31; then
   if [ $HAVE_GO -eq 0 ]; then say F31-00 "gofmt -l of car F's files lists no file" "go not on PATH" CNM
   else
