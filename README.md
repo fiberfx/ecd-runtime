@@ -14,12 +14,12 @@ Earlier records and journals call it Ecd Runtime, and before that Ecd Loom; the 
 ## Install
 
 ```sh
-go get github.com/fiberfx/ecd-runtime/go/ecr@v0.10.1
+go get github.com/fiberfx/ecd-runtime/go/ecr@v0.11.0
 ```
 
 Go 1.27.4 or later. A host imports one package, `github.com/fiberfx/ecd-runtime/go/ecr`, and requires one module:
 
-    require github.com/fiberfx/ecd-runtime/go/ecr v0.10.1
+    require github.com/fiberfx/ecd-runtime/go/ecr v0.11.0
 
 The facade brings in the main module, the SQLite store and the id package at the versions it was released with.
 
@@ -603,9 +603,10 @@ bodies only. Rows BD-01 to BD-06, in `rows/groups/96-bd46.sh`, measure bodies.
 | `github.com/fiberfx/ecd-runtime/go/ecr` | `go/ecr/` | The facade: ids, seam types, Runtime, store and engine behind one import, plus `ecrtest`. | You write a host. This is the one module you need. |
 | `github.com/fiberfx/ecd-runtime/go` | `go/` | The seam package `ecd`, the runtime `rt` and the engine Jacquard. No SQLite driver. | You build a Runtime over your own `Committer`, or an engine, without the store. |
 | `github.com/fiberfx/ecd-runtime/go/sqlite` | `go/sqlite/` | The owner store in one SQLite file (pure-Go driver `modernc.org/sqlite`). | You wire `rt` and the store yourself. |
+| `github.com/fiberfx/ecd-runtime/go/litestream` | `go/litestream/` | A standard-library client of the control socket of a Litestream v0.5.18 sidecar (`GET /info`, `GET /list`, `POST /sync` with wait); no requirement. | You run Litestream beside an owner store and confirm that a seq is covered off the host (roadmap M2). |
 
-The current release is v0.10.1 of all three (tags `go/v0.10.1`, `go/sqlite/v0.10.1`, `go/ecr/v0.10.1`). If you do not use
-`ecr`, upgrade `go` and `go/sqlite` together: `go/sqlite` v0.10.1 requires `go` v0.10.1.
+The current release is v0.11.0 of all four (tags `go/v0.11.0`, `go/sqlite/v0.11.0`, `go/ecr/v0.11.0`, `go/litestream/v0.11.0`). If you do not use
+`ecr`, upgrade `go` and `go/sqlite` together: `go/sqlite` v0.11.0 requires `go` v0.11.0.
 
 ## Migrating to go/v0.11.0
 
@@ -847,7 +848,7 @@ func tick(ctx context.Context, cfg rt.Config, mover ecd.Kind, pos ecd.CID, known
 The module `github.com/fiberfx/ecd-runtime/go/sqlite`, in `go/sqlite/`, package `sqlite`, is an owner store in one
 SQLite file. A host passes it to the Runtime as `rt.Config.Committer`, and after a restart it brings a fresh engine to
 the seq of the committed history. The module has its own tags, `go/sqlite/vX.Y.Z`; `go/sqlite/v0.4.0` is the first. It
-requires `github.com/fiberfx/ecd-runtime/go` v0.10.1, `github.com/fiberfx/ecd-id/go` v0.11.0 and the pure-Go driver
+requires `github.com/fiberfx/ecd-runtime/go` v0.11.0, `github.com/fiberfx/ecd-id/go` v0.11.0 and the pure-Go driver
 `modernc.org/sqlite` v1.37.0. Inside this repository a `replace` directive points the requirement on the main module at
 the parent directory. The main module `go/` does not require the driver.
 
@@ -1145,10 +1146,10 @@ func run(path string, create bool, cat *ecr.Catalog, m ecr.Minter, deedKind ecr.
 
 A host requires the one module:
 
-    require github.com/fiberfx/ecd-runtime/go/ecr v0.10.1
+    require github.com/fiberfx/ecd-runtime/go/ecr v0.11.0
 
-The module requires `github.com/fiberfx/ecd-id/go` v0.11.0, `github.com/fiberfx/ecd-runtime/go` v0.10.1 and
-`github.com/fiberfx/ecd-runtime/go/sqlite` v0.10.1, and its build graph is that of `go/sqlite`. Inside this repository
+The module requires `github.com/fiberfx/ecd-id/go` v0.11.0, `github.com/fiberfx/ecd-runtime/go` v0.11.0 and
+`github.com/fiberfx/ecd-runtime/go/sqlite` v0.11.0, and its build graph is that of `go/sqlite`. Inside this repository
 `replace` directives point the requirements on the main module and on `go/sqlite` at their directories. The refusals
 of package `eid` and its lease and minting types are not in `ecr`, which gives the parse and build functions of an eid
 (`Parse`, `ParseString`, `FromBytes`, `FromParts`, `ParseCode` and `MustCode`), and a `Minter` is passed in.
