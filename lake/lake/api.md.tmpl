@@ -1,0 +1,61 @@
+# {{.Title}}
+
+{{.Summary}}
+
+{{.Description}}
+
+Version {{.Version}}, OpenAPI {{.OpenAPI}}. The document: [/api/openapi.json](/api/openapi.json). The same content as HTML: [/api](/api).
+{{range .Groups}}
+## {{.Name}}
+
+{{.Description}}
+{{range .Ops}}
+### {{.Method}} {{.Path}}
+
+{{.Summary}}
+{{with .Description}}
+{{.}}
+{{end}}
+Required scope: {{.Scope}}
+{{- with .Params}}
+
+Parameters:
+
+| Name | In | Required | Schema | Description |
+|---|---|---|---|---|
+{{- range .}}
+| `{{.Name}}` | {{.In}} | {{if .Required}}yes{{else}}no{{end}} | `{{cell .Schema}}` | {{cell .Description}} |
+{{- end}}
+{{- end}}
+{{- with .Body}}
+
+Request body: {{if .Required}}required{{else}}optional{{end}}{{if .MaxBytes}}, at most {{.MaxBytes}} bytes{{end}}. {{.Description}}
+{{range .Media}}
+- {{template "media" .}}
+{{- end}}
+{{- end}}
+
+Responses:
+
+| Status | Description | Body |
+|---|---|---|
+{{- range .Responses}}
+| {{.Status}} | {{cell .Description}}{{range .Headers}} Header `{{.Name}}`: {{cell .Text}}{{end}} | {{range .Media}}{{template "media" .}}{{end}} |
+{{- end}}
+{{end}}
+{{- end}}
+## Security
+{{range .Security}}
+- `{{.Name}}`: {{.Text}}
+{{- end}}
+
+## Schemas
+{{range .Schemas}}
+### {{.Name}}
+
+```json
+{{.Text}}
+```
+{{end}}
+This content is generated on the server from /api/openapi.json; the HTML page at /api carries no JavaScript, because a JavaScript dependency here must be an mx module.
+{{define "media"}}`{{.Type}}` {{if .Ref}}{{.Schema}}{{else}}`{{cell .Schema}}`{{end}}{{with .Example}}, example `{{cell .}}`{{end}}{{end}}

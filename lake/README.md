@@ -26,6 +26,27 @@ path) answer 400 from the engine.
 2.0's sqlite extension scans them as `SELECT ROWID`, and ECR's `WITHOUT ROWID` tables have no ROWID. Use
 `count(<column>)`, e.g. `SELECT count(seq) FROM ecr.deed`. Story 2 keeps the gap.
 
+## API surface
+
+The Fly application's "/api" (ruling EL-10): the routes above answer again under `/api` (`GET /api/v1/health`,
+`GET /api/v1/views/{name}`, `POST /api/v1/sql`) with the same handlers and scopes, beside three documents that need no
+token:
+
+| Route | Answer |
+|---|---|
+| `GET /api/openapi.json` | the OpenAPI 3.1 document of every `/api` route, `lake/openapi.json`, embedded |
+| `GET /api`, `GET /api/swagger` | the Swagger view: HTML rendered on the server from that document, no JavaScript, no external assets |
+| `GET /api.md` | the same content as Markdown |
+
+The pages are rendered once at startup from the embedded document, and `apiRoutes` in `lake/http.go` is the one list
+the handler registers and `TestAPIDrift` compares with it both ways. Swagger UI's JavaScript application is out of
+scope: a JavaScript dependency must be an mx module. `rows/api.rows.sh` holds rows A1 to A4 and plant A-P1, run as
+`rows/rung1.rows.sh` is. The line for mx-team's llms.txt:
+
+```markdown
+- [ECR lake API](/api.md): the read-only DuckDB door over an ECR store copy; OpenAPI at /api/openapi.json
+```
+
 ## Run
 
 ```sh

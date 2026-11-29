@@ -18,6 +18,7 @@ const MaxBody = 64 << 10
 // NewHandler is the door: GET /healthz and GET /v1/health answer without a token; GET /v1/views/{name}
 // needs a token with scope views and POST /v1/sql (body {"sql":...}, at most MaxBody bytes) one with
 // scope sql. Answers are JSON with Cache-Control: no-store; a result carries Lake-Tokens from its Token.
+// The same routes answer under /api, beside the documents of apiRoutes, which need no token.
 // A nil a admits no token.
 func NewHandler(e Engine, a *Access) http.Handler {
 	if a == nil {
@@ -29,15 +30,58 @@ func NewHandler(e Engine, a *Access) http.Handler {
 	mux.HandleFunc("GET /v1/health", d.health)
 	mux.HandleFunc("GET /v1/views/{name}", d.view)
 	mux.HandleFunc("POST /v1/sql", d.sql)
+	for _, rt := range apiRoutes {
+		mux.HandleFunc(rt.method+" "+rt.path, func(w http.ResponseWriter, r *http.Request) { rt.serve(d, w, r) })
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		mux.ServeHTTP(w, r)
 	})
 }
 
+// apiRoutes are every route under /api, the Fly application's API surface: NewHandler registers exactly these,
+// and openapi.json describes exactly these (api_test.go reads this list against it).
+var apiRoutes = []struct {
+	method, path string
+	serve        func(*door, http.ResponseWriter, *http.Request)
+}{
+	{"GET", "/api/v1/health", (*door).health},
+	{"GET", "/api/v1/views/{name}", (*door).view},
+	{"POST", "/api/v1/sql", (*door).sql},
+	{"GET", "/api/openapi.json", (*door).openapi},
+	{"GET", "/api", (*door).swagger},
+	{"GET", "/api/swagger", (*door).swagger},
+	{"GET", "/api.md", (*door).markdown},
+}
+
 type door struct {
 	e Engine
 	a *Access
+}
+
+// openapi, swagger and markdown answer the documents: openapi.json as embedded, and the pages rendered from it.
+func (d *door) openapi(w http.ResponseWriter, r *http.Request) {
+	writeDoc(w, "application/json", openapiJSON)
+}
+
+func (d *door) swagger(w http.ResponseWriter, r *http.Request) {
+	writeDoc(w, "text/html; charset=utf-8", apiDocs.html)
+}
+
+func (d *door) markdown(w http.ResponseWriter, r *http.Request) {
+	writeDoc(w, "text/markdown; charset=utf-8", apiDocs.md)
+}
+
+// docCSP lets a document load nothing but its own inline style, so the pages run no script even if one slipped in.
+const docCSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+func writeDoc(w http.ResponseWriter, contentType string, b []byte) {
+	h := w.Header()
+	h.Set("Content-Type", contentType)
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", docCSP)
+	w.WriteHeader(http.StatusOK)
+	w.Write(b)
 }
 
 type healthBody struct {
