@@ -195,16 +195,16 @@ and leaves the store open, so the next `Open` of the same store succeeds; the ca
 
 `Open` of an existing store loads every All kind whole, each kind from one read transaction of the store, and brings
 the engine to the store's seq. So after a restart a read or a declared query of an All kind answers from the engine,
-as the store holds it. Touched kinds start empty, so the first read of their entity answers `ErrMiss`: read the entity
-from the store in a view, `h.Store().View(ctx, func(v *ecr.View) error { ... })`, with `v.Rows(kind, ids, f)`. It
-calls `f` once with a source of the stored rows of those eids, and `f` passes it with the view's seq to
-`h.Engine().Hydrate(kind, v.Seq(), src)`, after which `Get` answers from the engine. `Hydrate` answers `ErrGap` when the
-store has committed a transaction that the engine has not applied.
+as the store holds it. Touched kinds start empty, so the first read of their entity answers `ErrMiss`: read the
+entities through with `h.Load(ctx, ids...)`, which groups the eids by kind, reads each kind's rows in one view of the
+store at the engine's seq and hydrates them into the engine, after which `Get` answers from the engine. An eid that the
+store does not hold, or holds destroyed, stays a miss. `h.Evict(ids...)` drops resident Touched entities, which has no
+store meaning: the next `Get` of one answers `ErrMiss` until `Load` reads it again.
 
-Do not read an All kind through in the same way. `Hydrate` of an All kind replaces every entity of that kind with the
-rows it is given, and the kind becomes Warm: after a `Hydrate` of the rows of some entities that `Rows` read, every
-other entity of the kind answers `ErrAbsent`, as if it did not exist, a false 404. `Open` hydrates every All kind whole,
-so after `Open` a host does not call `Hydrate` for an All kind; it reads a kind that `Open` left Cold in a view.
+`Load` and `Evict` refuse an eid of an All kind with an error that matches `ErrAllKind`, and one of a kind that the
+catalog does not declare with `ErrKind`, before any change. `Open` hydrates every All kind whole, and `h.Engine()` is an
+`EngineReader`, with no `Hydrate`, so a host cannot replace an All kind with the rows of some of its entities; it reads
+a kind that `Open` left Cold in a view.
 
 Three cases leave an All kind out of the engine:
 
@@ -224,9 +224,9 @@ The rules are in Reference, under "Starting a host".
 
 ### Attaching trace and span ids
 
-`Buffer.Span(trace, span)` sets the W3C ids that the buffer's next deed carries, and the store keeps them with the
+`Buffer.SetSpan(trace, span)` sets the W3C ids that the buffer's next deed carries, and the store keeps them with the
 deed. The zero values mean no trace and no span. The flush that empties the buffer resets them, but a buffer that
-records nothing keeps them until its next deed, so a host that traces only some units of work calls `Span` with the
+records nothing keeps them until its next deed, so a host that traces only some units of work calls `SetSpan` with the
 zero values for the others. `ecr.ParseTraceparent(header)` returns both ids from a W3C `traceparent` header,
 `00-<trace id>-<span id>-<flags>`, and refuses a version `00` header with another field count, version `ff` or an id
 that `ParseTraceID` or `ParseSpanID` refuses; a higher version reads its first four fields and accepts anything after
@@ -262,7 +262,7 @@ span, err := ecr.ParseSpanID("00f067aa0ba902b7")
 if err != nil {
 	log.Fatal(err)
 }
-signup.Span(trace, span) // the next deed of this buffer carries these ids
+signup.SetSpan(trace, span) // the next deed of this buffer carries these ids
 signup.Set(signup.Spawn(user), handle, []byte("ada-lace"))
 if _, err := h.Flush(ctx); err != nil {
 	log.Fatal(err)
@@ -324,7 +324,7 @@ signup.Set(signup.Spawn(user), handle, []byte("ada-lace"))
 if _, err := h.Flush(ctx); err != nil {
 	log.Fatal(err)
 }
-fmt.Println(h.Engine().Name(), "at seq", h.Engine().At())
+fmt.Println("the engine is at seq", h.Engine().At())
 ```
 
 ### Checking errors
@@ -351,7 +351,8 @@ Every sentinel of ecr holds the error of the package that defines it, so `errors
 | `ErrClosed` | A call of a `Store` or a `Reader` after its `Close`. |
 | `context.Canceled`, `context.DeadlineExceeded` | `Open`, `CreateStore`, `OpenStore`, `OpenReader`, `View` or `Flush` whose ctx is done. A `Flush` refused so before its commit keeps every record, `Pending` names them, and the next `Flush` commits them; after the commit the flush finishes whatever ctx says. |
 | `ErrSeq` | `Store.CommitAt` at a seq other than the store's seq plus one; nothing is committed. |
-| `ErrPending` | `Host.Close` while a buffer holds a record that no `Flush` has taken, a flush refused by a done ctx among them. The error names each such system with its number of records, and nothing is closed: `Flush`, or `Buffer.Discard` each such buffer, then `Close` again. |
+| `ErrPending` | `Host.Close` while a buffer holds a record that no `Flush` has taken, a flush refused by a done ctx among them. The error names each system that `Pending()` lists with its number of records, and nothing is closed: `Flush`, or `Buffer.Discard` each such buffer, then `Close` again. |
+| `ErrAllKind` | `Host.Load` or `Host.Evict` of an eid of an All kind, which `Open` holds whole; nothing changes. An eid of a kind that the catalog does not declare answers `ErrKind`. |
 | `ErrOwner` | In a build with the tag `ecrdebug` (`go test -tags ecrdebug`, `go build -tags ecrdebug`), `Flush` or `Register` from a goroutine other than the owner, the goroutine of the first `Flush`; the refused `Flush` leaves every buffer as it was. Without the tag no check runs. |
 | `Refused`, `Conflict` | Not errors: `Flush` returns nil and `Result.Outcomes` names each deed's outcome. `Refused`: the store's state does not allow the deed. `Conflict`: the deed's eid is already committed (a retry). Only `Committed` deeds reach the engine. |
 | An error of the store's transaction | `Flush` returns an error that wraps `rt: commit:` and the zero `Result`; every collected buffer's records are dropped and nothing reaches the engine. The outcome `Unknown` is answered only by a `Committer` that reports per deed; on the SQLite store a failed transaction is this error instead. |
@@ -677,6 +678,20 @@ Rung 30 gives every store the forward path, a rebuild from a deed log:
   its identity (`r.Identity()`), so the rebuilt store keeps its store id with a new lineage.
 - `store.Rebuild(ctx, src, dst, drops)` replays into any store that has `CommitAt`, an in-memory one included.
 
+Rung 31 narrows the host's engine to its read side and gives the host its read-through:
+
+- `h.Engine()` returns an `ecr.EngineReader` (`At`, `State`, `Get`, `Query`, `Stats`), not an `ecr.Engine`: a function
+  that takes the host's engine takes `ecr.EngineReader`, as `func whole(en ecr.Engine, id eid.ID)` →
+  `func whole(en ecr.EngineReader, id eid.ID)`; its callers pass `h.Engine()`.
+- A read-through of Touched entities, `h.Store().View` with `v.Rows(k, ids, func(src) error { return
+  h.Engine().Hydrate(k, v.Seq(), src) })` (or v0.10.1's `h.Store.Rows(k, ids, func(at, src) error { return
+  h.Engine.Hydrate(k, at, src) })`), → `h.Load(ctx, ids...)`.
+- An eviction, a map of eids by kind and `h.Engine.Evict(k, ids)` for each → `h.Evict(ids...)`.
+- `buf.Span(trace, span)` → `buf.SetSpan(trace, span)`.
+- `h.Pending()` answered an error → it answers `[]ecr.Held{{System, Records}}` in flush order, nil when none;
+  `h.Close()` still answers an error that matches `ErrPending` and names each system.
+- `h.Engine().Name()` → gone from the host's engine; the name of the engine is the `Engine` func's choice.
+
 ## Reference
 
 The sections below are the detailed rules of each package, as before this README was reorganised.
@@ -728,11 +743,12 @@ imports the standard library, `github.com/fiberfx/ecd-id/go` and `github.com/fib
   earlier flush, or an entity that a `Destroy` of the same buffer names, and a component that is not eid-typed, refuse
   the flush with `ErrRef`, naming the record and the component.
 - `Buffer.Discard` drops the buffer's records as a flush that empties it does, and commits nothing: its placeholders
-  are refused afterwards, and its trace id and span id reset. `Runtime.Pending` answers nil while no buffer holds a
-  record, and otherwise an error that matches `ErrPending` and names each such system with its number of records.
-- `Buffer.Span(t, s)` sets the trace id and span id that the buffer's next deed carries, and the flush that empties the
-  buffer resets them; a buffer that records nothing keeps them until its next deed, so a host that traces only some
-  units of work calls `Span` with the zero values for the others.
+  are refused afterwards, and its trace id and span id reset. `Runtime.Pending()` returns a `Held` for each buffer
+  that holds a record, in flush order, with its system's name and its number of records, and nil when none does;
+  `Host.Close` builds its `ErrPending` error from it.
+- `Buffer.SetSpan(t, s)` sets the trace id and span id that the buffer's next deed carries, and the flush that empties
+  the buffer resets them; a buffer that records nothing keeps them until its next deed, so a host that traces only some
+  units of work calls `SetSpan` with the zero values for the others.
 - `Ref` names the entity of a record. `Of(id)` is the `Ref` of an entity that exists, by its eid. `Spawn` returns a
   placeholder `Ref`, valid in the buffer that issued it until the next flush of that buffer.
 - `Runtime.Flush(ctx)` runs the flush and returns a `Result`: `Seq`, the seq of the committed transaction, or 0 when
@@ -1063,16 +1079,20 @@ which are `sqlite.Create` and `sqlite.Open`. No package of Entity Component Runt
   `ctx.Err()`. An error closes the engine that `Open` built and leaves the store open, the caller's to close, and is
   wrapped with `ecr: open: `.
 - `Host` embeds the `Runtime`, so `Register` and `Flush` are its methods. Its fields are unexported: `Store()` returns
-  the read view of its store, a `store.Viewer`; `Engine()` its engine; and `Cold()` each All kind that `Open` left Cold
+  the read view of its store, a `store.Viewer`; `Engine()` the read side of its engine, an `EngineReader`; and
+  `Cold()` each All kind that `Open` left Cold
   with its refusal, which matches `ErrBudget` or, for an entity alive with no component value, `ErrCold`. `Cold()` is
   nil when every All kind is Warm, and the caller must not change the map it returns.
 - `Host.Close` closes the engine, then the store, which the `Host` owns once `Open` returns it, and returns
   `errors.Join` of their errors. The store is closed
   whatever the engine answers. While a buffer holds a record that no flush has taken, `Close` closes nothing and
-  answers an error that matches `ErrPending`, naming each such system: flush the records with `Flush(ctx)`, or
-  `Discard` each such buffer, and `Close` again.
-- `Host.Engine()` holds every All kind whole after `Open`. `Hydrate` of an All kind replaces every entity of that kind,
-  so after `Open` a host does not call `Hydrate` for an All kind (see "Reading after a restart").
+  answers an error that matches `ErrPending`, naming each system that `Pending()` lists: flush the records with
+  `Flush(ctx)`, or `Discard` each such buffer, and `Close` again.
+- `Host.Engine()` returns an `EngineReader` (`At`, `State`, `Get`, `Query`, `Stats`): the engine holds every All kind
+  whole after `Open`, and a host cannot call `Hydrate`, `Apply`, `Start` or `Evict` on it. `Host.Load(ctx, ids...)`
+  reads Touched entities through in one view at the engine's seq, and `Host.Evict(ids...)` drops them; both refuse an
+  eid of an All kind with `ErrAllKind` and one of an undeclared kind with `ErrKind` before any change (see "Reading
+  after a restart").
 - `ParseTraceparent(header)` is the facade's own: it returns the trace id and span id of a W3C `traceparent` header
   with `ParseTraceID` and `ParseSpanID`, and refuses a version `00` header of another field count, a higher version
   with no dash after the flags, version `ff`, flags that are not two lowercase hex characters and an id that those refuse, with the zero ids and an error that matches `ErrSpanID` for
@@ -1115,7 +1135,7 @@ func run(path string, create bool, cat *ecr.Catalog, m ecr.Minter, deedKind ecr.
 	}
 	e := buf.Spawn(kind)
 	buf.Set(e, pos, []byte{1, 2})
-	buf.Span(trace, span) // the ids of the buffer's next deed
+	buf.SetSpan(trace, span) // the ids of the buffer's next deed
 	res, err := h.Flush(ctx)
 	if errors.Is(err, ecr.ErrRef) {
 		return res, fmt.Errorf("tx-0001 named no entity of its buffer: %w", err)
@@ -1150,7 +1170,7 @@ serves the All kinds on Jacquard: each All kind Warm after one hydration, reads 
 panic in a hydration that fails `Open`; and rows L11, L13 and L14 of the contract through `Open`.
 
 Rows RF-01 to RF-09, in `rows/groups/97-rf48.sh`, measure `Buffer.SetRef` and its refusals, on the fake store and
-through `Open` on the SQLite store; the doc of `Hydrate` of an All kind with the replacement it names; `ParseTraceparent`;
+through `Open` on the SQLite store; `ParseTraceparent`;
 `Result.Committed` against a view's `Log`; the owner check with the tag `ecrdebug` and without it; and the
 `ErrPending` of `Host.Close`, with `Buffer.Discard` and `Runtime.Pending`. Each has a plant that changes one line of a
 copy.
