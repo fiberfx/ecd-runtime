@@ -33,7 +33,7 @@ func wantSpan(t *testing.T, what string, d ecd.Deed, tr ecd.TraceID, sp ecd.Span
 	}
 }
 
-// TestBufferSpan holds that a deed carries the trace id and span id of its buffer's last Span call, and the zero
+// TestBufferSpan holds that a deed carries the trace id and span id of its buffer's last SetSpan call, and the zero
 // values without one; that a later call replaces both; that every flush that empties a buffer, committed or
 // refused, resets them; and that a buffer with no record at a flush keeps them for its next deed.
 func TestBufferSpan(t *testing.T) {
@@ -44,7 +44,7 @@ func TestBufferSpan(t *testing.T) {
 	t.Run("carried", func(t *testing.T) {
 		h := newHarness(t, engineCases[0])
 		a, b := h.register(t, 0, "a"), h.register(t, 1, "b")
-		a.Span(t1, s1)
+		a.SetSpan(t1, s1)
 		a.Spawn(kindAll)
 		b.Spawn(kindAll)
 		h.flush(t)
@@ -53,23 +53,32 @@ func TestBufferSpan(t *testing.T) {
 			t.Fatalf("the flush committed %d deeds; want 2", len(deeds))
 		}
 		wantSpan(t, "buffer a", deeds[0], t1, s1)
-		wantSpan(t, "buffer b without Span", deeds[1], none, noSpan)
+		wantSpan(t, "buffer b without SetSpan", deeds[1], none, noSpan)
+	})
+
+	t.Run("R31-16", func(t *testing.T) {
+		h := newHarness(t, engineCases[0])
+		a := h.register(t, 0, "a")
+		a.SetSpan(t1, s1)
+		a.Spawn(kindAll)
+		h.flush(t)
+		wantSpan(t, "after SetSpan", h.store.last(t).deeds[0], t1, s1)
 	})
 
 	t.Run("replaced", func(t *testing.T) {
 		h := newHarness(t, engineCases[0])
 		a := h.register(t, 0, "a")
-		a.Span(t1, s1)
-		a.Span(t2, s2)
+		a.SetSpan(t1, s1)
+		a.SetSpan(t2, s2)
 		a.Spawn(kindAll)
 		h.flush(t)
-		wantSpan(t, "after two Span calls", h.store.last(t).deeds[0], t2, s2)
+		wantSpan(t, "after two SetSpan calls", h.store.last(t).deeds[0], t2, s2)
 	})
 
 	t.Run("reset", func(t *testing.T) {
 		h := newHarness(t, engineCases[0])
 		a := h.register(t, 0, "a")
-		a.Span(t1, s1)
+		a.SetSpan(t1, s1)
 		a.Spawn(kindAll)
 		h.flush(t)
 		a.Spawn(kindAll)
@@ -80,7 +89,7 @@ func TestBufferSpan(t *testing.T) {
 	t.Run("refused", func(t *testing.T) {
 		h := newHarness(t, engineCases[0])
 		a := h.register(t, 0, "a")
-		a.Span(t1, s1)
+		a.SetSpan(t1, s1)
 		a.Unset(rt.Of(eid.ID{}), cidTwo)
 		if _, err := h.run.Flush(context.Background()); !errors.Is(err, rt.ErrRef) {
 			t.Fatalf("Flush of a zero Ref: %v; want an error that matches ErrRef", err)
@@ -93,7 +102,7 @@ func TestBufferSpan(t *testing.T) {
 	t.Run("kept", func(t *testing.T) {
 		h := newHarness(t, engineCases[0])
 		a, b := h.register(t, 0, "a"), h.register(t, 1, "b")
-		a.Span(t1, s1)
+		a.SetSpan(t1, s1)
 		b.Spawn(kindAll)
 		h.flush(t)
 		wantSpan(t, "buffer b", h.store.last(t).deeds[0], none, noSpan)

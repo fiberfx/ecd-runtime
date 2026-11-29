@@ -123,7 +123,7 @@ func Example_span() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	signup.Span(trace, span) // the next deed of this buffer carries these ids
+	signup.SetSpan(trace, span) // the next deed of this buffer carries these ids
 	signup.Set(signup.Spawn(user), handle, []byte("ada-lace"))
 	if _, err := h.Flush(bg); err != nil {
 		log.Fatal(err)
@@ -175,9 +175,9 @@ func Example_model() {
 	if _, err := h.Flush(bg); err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(h.Engine().Name(), "at seq", h.Engine().At())
+	fmt.Println("the engine is at seq", h.Engine().At())
 	// Output:
-	// model at seq 1
+	// the engine is at seq 1
 }
 
 // Example_errors shows the errors of Open and Flush and the outcome of a deed that the store refuses.

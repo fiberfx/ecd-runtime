@@ -2,34 +2,34 @@ package rt_test
 
 import (
 	"context"
-	"errors"
+	"slices"
 	"testing"
 
 	"github.com/fiberfx/ecd-runtime/go/ecd"
 	"github.com/fiberfx/ecd-runtime/go/rt"
 )
 
-// TestPending holds that Pending answers nil while no buffer holds a record and, while one does, an error that matches
-// ErrPending and names, in flush order, each system with its number of records; a Flush takes them.
+// TestPending holds row R31-14: Pending answers nil while no buffer holds a record and, while one does, each buffer
+// that holds records, in flush order, with its system's name and its number of records; a buffer with no record is not
+// listed (violating case), and a Flush takes them.
 func TestPending(t *testing.T) {
 	h := newHarness(t, engineCases[0])
 	b := h.register(t, 1, "b")
 	a := h.register(t, 0, "a")
 	h.register(t, 0, "idle")
-	if err := h.run.Pending(); err != nil {
-		t.Fatalf("Pending with no record: %v; want nil", err)
+	if got := h.run.Pending(); got != nil {
+		t.Fatalf("Pending with no record: %+v; want nil", got)
 	}
 	e := b.Spawn(kindAll)
 	b.Set(e, cidOne, val(1, 0, 0))
 	a.Spawn(kindAll)
-	err := h.run.Pending()
-	const want = `rt: system "a" records 1, system "b" records 2: rt: records pending`
-	if !errors.Is(err, rt.ErrPending) || err.Error() != want {
-		t.Fatalf("Pending: %v; want %q", err, want)
+	want := []rt.Held{{System: "a", Records: 1}, {System: "b", Records: 2}}
+	if got := h.run.Pending(); !slices.Equal(got, want) {
+		t.Fatalf("Pending: %+v; want %+v, with no entry for the idle buffer", got, want)
 	}
 	h.flush(t)
-	if err := h.run.Pending(); err != nil {
-		t.Errorf("Pending after the flush: %v; want nil", err)
+	if got := h.run.Pending(); got != nil {
+		t.Errorf("Pending after the flush: %+v; want nil", got)
 	}
 }
 
@@ -41,7 +41,7 @@ func TestDiscard(t *testing.T) {
 	a := h.register(t, 0, "a")
 	b := h.register(t, 0, "b")
 	trace, span := spanIDs(t, "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7")
-	a.Span(trace, span)
+	a.SetSpan(trace, span)
 	p := a.Spawn(kindAll)
 	a.Set(p, cidOne, val(0, 0, 0))
 	b.Spawn(kindAll)
@@ -49,12 +49,12 @@ func TestDiscard(t *testing.T) {
 	if a.Len() != 0 || b.Len() != 1 {
 		t.Fatalf("after Discard of a: a holds %d records and b %d; want 0 and 1", a.Len(), b.Len())
 	}
-	if err := h.run.Pending(); err == nil || err.Error() != `rt: system "b" records 1: rt: records pending` {
-		t.Errorf("Pending after Discard of a: %v; want b alone", err)
+	if got := h.run.Pending(); !slices.Equal(got, []rt.Held{{System: "b", Records: 1}}) {
+		t.Errorf("Pending after Discard of a: %+v; want b alone, with 1 record", got)
 	}
 	b.Discard()
-	if err := h.run.Pending(); err != nil {
-		t.Errorf("Pending after Discard of both: %v; want nil", err)
+	if got := h.run.Pending(); got != nil {
+		t.Errorf("Pending after Discard of both: %+v; want nil", got)
 	}
 	res, err := h.run.Flush(context.Background())
 	if err != nil || res.Seq != 0 || h.store.calls != 0 || h.minter.calls != 0 {

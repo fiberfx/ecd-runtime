@@ -25,8 +25,8 @@ import (
 // The tests of this file are the rows of story 42 (rung 22): Open serves the All kinds on Jacquard. They run on the
 // catalog of hostCatalog, TestPeakHost on G6's: the All kinds aaa and ccc, the Touched kind bbb, components 1 and 2 of 8
 // bytes and the tag 3, and the declared queries of the store's tests in go/sqlite, whose SQL twins twinSQL writes.
-// Every entity that fill commits holds at least one component value: the seam's Row cannot name an entity with none,
-// so a hydration cannot load one (decision 21), and Open leaves a kind that holds one Cold (TestEmptyHost).
+// Every entity that fill commits holds at least one component value; an entity with none hydrates through a presence
+// row, CID 0 and no value (decision 21 amended, S4), as TestEmptyHost holds.
 var kindOther = ecr.Kind{System: sysTst, Kind: ecr.MustCode("ccc")}
 
 const (
@@ -1026,7 +1026,7 @@ func TestL11Host(t *testing.T) {
 		t.Fatalf("FromParts: %v", err)
 	}
 	spawn := []ecr.Deed{{ID: ddd, Ops: []ecr.Op{{Code: ecr.OpSpawn, Entity: ddd}}}}
-	if err := h.Engine().Apply(at+1, spawn); !errors.Is(err, ecr.ErrKind) || errors.Is(err, ecr.ErrStale) {
+	if err := ecr.EngineOf(h).Apply(at+1, spawn); !errors.Is(err, ecr.ErrKind) || errors.Is(err, ecr.ErrStale) {
 		t.Errorf("Apply of a spawn of kind ddd: %v; want ErrKind, not ErrStale", err)
 	}
 	if seq, _ := twins(t, o.Path, cat); h.Engine().At() != at || seq != at || h.Engine().State(kindAll) != ecr.Warm {
@@ -1117,12 +1117,12 @@ func TestPeakHost(t *testing.T) {
 	}
 }
 
-// TestEmptyHost holds that an All kind holding an entity alive with no component value stays Cold, never Stale (row
-// AD-07). A store holds entities of aaa and ccc and x of aaa, spawned with no set. After Open, Cold holds aaa alone,
-// with an error that matches ErrCold and names x, aaa is Cold and ccc Warm, read from the engine as the store holds
-// it, and the store reads aaa. A Set on x commits and the engine does not become Stale: aaa stays Cold, a Get of x
-// answers ErrCold and ccc answers from the engine at the store's seq. Once x holds a component, a reopen serves aaa
-// with x. The violating half: with no refusal at Open, the engine holds aaa without x, and the Set makes it Stale.
+// TestEmptyHost holds row R31-07 on the host (S4, decision 21 amended): an All kind holding an entity alive with no
+// component value hydrates Warm, the entity resident with none. A store holds entities of aaa and ccc and x of aaa,
+// spawned with no set. After Open, Cold is nil and both kinds are Warm, the engine counts x among the entities of
+// aaa, a Get of x answers ErrAbsent for every component, and both kinds answer from the engine as the store holds
+// them. A Set on x then applies to the engine, which stays Warm, and a Get of x answers the value. The violating
+// case: with aaa over its Budget, Open still leaves aaa Cold, in Cold with an error that matches ErrBudget.
 func TestEmptyHost(t *testing.T) {
 	cat := hostCatalog()
 	o := hostOptions(t, cat)
@@ -1139,19 +1139,20 @@ func TestEmptyHost(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Spawned: %v", err)
 	}
+	withX := append(slices.Clone(all), x)
 
 	h = reopen(t, h, o)
-	cold := h.Cold()[kindAll]
-	if len(h.Cold()) != 1 || !errors.Is(cold, ecr.ErrCold) || !strings.Contains(fmt.Sprint(cold), x.String()) {
-		t.Errorf("Cold after Open: %v; want aaa alone, with an error that matches ErrCold and names %v", h.Cold(), x)
+	if h.Cold() != nil {
+		t.Errorf("Cold after Open: %v; want nil, every All kind Warm", h.Cold())
 	}
-	if sa, so := h.Engine().State(kindAll), h.Engine().State(kindOther); sa != ecr.Cold || so != ecr.Warm {
-		t.Errorf("after Open: State(aaa) %v, State(ccc) %v; want Cold and Warm", sa, so)
+	if sa, so := h.Engine().State(kindAll), h.Engine().State(kindOther); sa != ecr.Warm || so != ecr.Warm {
+		t.Errorf("after Open: State(aaa) %v, State(ccc) %v; want Warm and Warm", sa, so)
 	}
+	if n := entities(h, kindAll); n != int64(len(withX)) {
+		t.Errorf("after Open: the engine counts %d entities of aaa; want %d, x included", n, len(withX))
+	}
+	sameAsStore(t, h, kindAll, withX)
 	sameAsStore(t, h, kindOther, other)
-	if held, _ := stored(t, h.Store(), kindAll, all); len(held) != len(all) {
-		t.Errorf("Store.Rows of aaa: %d entities; want %d", len(held), len(all))
-	}
 
 	b, err = h.Register(0, "set")
 	if err != nil {
@@ -1159,18 +1160,19 @@ func TestEmptyHost(t *testing.T) {
 	}
 	b.Set(ecr.Of(x), cidOne, value(cidOne, 1_000))
 	flushOK(t, h)
-	if st := h.Engine().State(kindAll); st != ecr.Cold {
-		t.Fatalf("after a Set on x: State(aaa) %v; want Cold, not Stale", st)
+	if st := h.Engine().State(kindAll); st != ecr.Warm {
+		t.Fatalf("after a Set on x: State(aaa) %v; want Warm, not Stale", st)
 	}
-	if v, err := h.Engine().Get(x, cidOne, nil); !errors.Is(err, ecr.ErrCold) {
-		t.Errorf("Get of x after the Set: %x, %v; want ErrCold", v, err)
+	if v, err := h.Engine().Get(x, cidOne, nil); err != nil || !bytes.Equal(v, value(cidOne, 1_000)) {
+		t.Errorf("Get of x after the Set: %x, %v; want %x", v, err, value(cidOne, 1_000))
 	}
-	sameAsStore(t, h, kindOther, other)
+	sameAsStore(t, h, kindAll, withX)
 
+	// The violating case: over its Budget, aaa stays Cold, with an error that matches ErrBudget.
+	o.Catalog = budgetCatalog(kindAll, 64)
 	h = reopen(t, h, o)
-	if h.Cold() != nil || h.Engine().State(kindAll) != ecr.Warm {
-		t.Fatalf("a reopen once x holds a component: Cold %v, State(aaa) %v; want nil and Warm", h.Cold(),
-			h.Engine().State(kindAll))
+	if len(h.Cold()) != 1 || !errors.Is(h.Cold()[kindAll], ecr.ErrBudget) || h.Engine().State(kindAll) != ecr.Cold {
+		t.Errorf("Open with aaa over its Budget: Cold %v, State(aaa) %v; want aaa alone, with ErrBudget, and Cold",
+			h.Cold(), h.Engine().State(kindAll))
 	}
-	sameAsStore(t, h, kindAll, append(all, x))
 }

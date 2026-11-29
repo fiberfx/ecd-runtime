@@ -7,9 +7,9 @@
 // package, with no conversion.
 // The constants have the values of the constants they name, and each sentinel holds the error of its package, so
 // errors.Is matches an error of either name; the sentinels of a store's lock, view and commit are those of package
-// store. Each function calls the function of the same name, but ParseTraceparent, which is the facade's own: it parses
-// a W3C traceparent header with ParseTraceID and ParseSpanID; and CreateStore and OpenStore, which call Create and Open
-// of package sqlite.
+// store. ErrAllKind is the facade's own sentinel, of Host.Load and Host.Evict. Each function calls the function of the
+// same name, but ParseTraceparent, which is the facade's own: it parses a W3C traceparent header with ParseTraceID and
+// ParseSpanID; and CreateStore and OpenStore, which call Create and Open of package sqlite.
 //
 // A host opens its owner store first, any store of package store: CreateStore makes a new SQLite store for a catalog
 // and OpenStore opens an existing one, each opened and owned, and mem.New of package store/mem makes a store in memory
@@ -44,34 +44,80 @@ import (
 
 // The ids of package eid.
 type (
-	ID   = eid.ID   // an Ecd ID: 16 bytes, big-endian
-	Code = eid.Code // a 15-bit system code or kind
+	// ID is eid.ID: an Ecd ID, 16 bytes, big-endian.
+	ID = eid.ID
+
+	// Code is eid.Code: a 15-bit system code or kind, three characters of the eid alphabet.
+	Code = eid.Code
 )
 
 // The types of the seam package ecd.
 type (
-	TraceID      = ecd.TraceID // a W3C trace id
-	SpanID       = ecd.SpanID  // a W3C span id
-	Deed         = ecd.Deed
-	Op           = ecd.Op
-	OpCode       = ecd.OpCode
-	Kind         = ecd.Kind  // the (system, kind) pair of an eid
-	Range        = ecd.Range // a half-open byte range of eids, from KindRange and Window
-	CID          = ecd.CID
-	QID          = ecd.QID
-	Catalog      = ecd.Catalog
-	KindDef      = ecd.KindDef
+	// TraceID is ecd.TraceID: a W3C trace id, 16 bytes that are not all zero.
+	TraceID = ecd.TraceID
+
+	// SpanID is ecd.SpanID: a W3C span id, 8 bytes that are not all zero.
+	SpanID = ecd.SpanID
+
+	// Deed is ecd.Deed: one committed deed as an engine applies it, its ops with its trace id and span id.
+	Deed = ecd.Deed
+
+	// Op is ecd.Op: one op of a deed: its OpCode, its entity, and the CID and value of a Set or an Unset.
+	Op = ecd.Op
+
+	// OpCode is ecd.OpCode: the code of an op, OpSpawn, OpSet, OpUnset or OpDestroy.
+	OpCode = ecd.OpCode
+
+	// Kind is ecd.Kind: the (system, kind) pair of an eid.
+	Kind = ecd.Kind
+
+	// Range is ecd.Range: a half-open byte range of eids, from KindRange and Window.
+	Range = ecd.Range
+
+	// CID is ecd.CID: the id of a component of the catalog, from 1.
+	CID = ecd.CID
+
+	// QID is ecd.QID: the index of a declared query of the catalog, from 0.
+	QID = ecd.QID
+
+	// Catalog is ecd.Catalog: the components, kinds and declared queries that the generator emits and Open takes.
+	Catalog = ecd.Catalog
+
+	// KindDef is ecd.KindDef: one kind of a Catalog with its Residency and its Budget.
+	KindDef = ecd.KindDef
+
+	// ComponentDef is ecd.ComponentDef: one component of a Catalog: its CID, name, Form, Size and Pointers flag.
 	ComponentDef = ecd.ComponentDef
-	Form         = ecd.Form
-	QueryDef     = ecd.QueryDef
-	Residency    = ecd.Residency
-	State        = ecd.State
-	Minter       = ecd.Minter
-	Answer       = ecd.Answer
-	Row          = ecd.Row
-	RowSource    = ecd.RowSource
-	Stats        = ecd.Stats
-	KindStats    = ecd.KindStats
+
+	// Form is ecd.Form: the form of a component, Component, Tag, Edge or Body.
+	Form = ecd.Form
+
+	// QueryDef is ecd.QueryDef: one declared query of a Catalog, its kinds and its All, Any and None CIDs.
+	QueryDef = ecd.QueryDef
+
+	// Residency is ecd.Residency: how an engine holds a kind, Touched or All.
+	Residency = ecd.Residency
+
+	// State is ecd.State: the state of a kind in an engine, Cold, Warm or Stale.
+	State = ecd.State
+
+	// Minter is ecd.Minter: the minter of the eids of new entities and deeds, one for the host's lease.
+	Minter = ecd.Minter
+
+	// Answer is ecd.Answer: the result of a query, in slices the caller owns.
+	Answer = ecd.Answer
+
+	// Row is ecd.Row: one stored component value of an entity, as a hydration or a View's Rows reads it.
+	Row = ecd.Row
+
+	// RowSource is ecd.RowSource: the rows of a hydration or a read, one Row at each call of Next.
+	RowSource = ecd.RowSource
+
+	// Stats is ecd.Stats: the numbers of an engine, a KindStats for each kind.
+	Stats = ecd.Stats
+
+	// KindStats is ecd.KindStats: the numbers of one kind in an engine: its state, entities and bytes.
+	KindStats = ecd.KindStats
 )
 
 // View is ecd.View: one read transaction of a store at one seq, as the callback of Store.View or Reader.View receives
@@ -83,11 +129,9 @@ type View = ecd.View
 // Outcome is ecd.Outcome: the answer of the store for one deed of a flush, Committed, Conflict, Refused or Unknown.
 type Outcome = ecd.Outcome
 
-// Engine is the seam of an engine. Hydrate of an All kind replaces every entity of that kind with the rows it is
-// given, and the kind becomes Warm: an entity that the rows do not hold then answers ErrAbsent, as if it did not exist.
-// Open hydrates every All kind whole, so after Open a host does not call Hydrate for an All kind, not even with the
-// rows of some of its entities that a View's Rows reads; it reads a kind that Open left Cold through Host.Store().View.
-// Hydrate of a Touched kind adds the entities of its rows, after an ErrMiss.
+// Engine is ecd.Engine: the seam of an engine, its EngineReader with Name, Apply, Hydrate, Start, Evict and Close. Open
+// builds and hydrates it, and the Runtime applies each committed flush to it; a host reads it through Host.Engine, an
+// EngineReader, and makes Touched entities resident or drops them with Host.Load and Host.Evict.
 type Engine = ecd.Engine
 
 // EngineReader is ecd.EngineReader: the read side of an Engine (At, State, Get, Query, Stats), the calls that may run in
@@ -96,13 +140,28 @@ type EngineReader = ecd.EngineReader
 
 // The types of package rt.
 type (
-	Runtime   = rt.Runtime
-	Buffer    = rt.Buffer
-	Ref       = rt.Ref
-	Result    = rt.Result
+	// Runtime is rt.Runtime: the buffers of the registered systems, which Flush commits and applies to the engine.
+	Runtime = rt.Runtime
+
+	// Buffer is rt.Buffer: the command buffer of one system, its records since the last flush.
+	Buffer = rt.Buffer
+
+	// Ref is rt.Ref: the entity of a record, an eid or a placeholder of a Spawn of the same buffer.
+	Ref = rt.Ref
+
+	// Result is rt.Result: the answer of a flush that reached the store: its seq, deeds, outcomes and spawned eids.
+	Result = rt.Result
+
+	// Committer is rt.Committer: the owner store as the flush sees it, the Commit of one flush's deeds.
 	Committer = rt.Committer
-	Config    = rt.Config
+
+	// Config is rt.Config: what New needs: the catalog, the engine, the Minter, the Committer and the DeedKind.
+	Config = rt.Config
 )
+
+// Held is rt.Held: one buffer that holds records that no flush has taken, as Pending lists it, with the name of its
+// system and its number of records.
+type Held = rt.Held
 
 // Store is the owner store of package sqlite, which CreateStore and OpenStore return. It is a store.Store, so a host
 // passes it as Options.Store.
@@ -110,52 +169,52 @@ type Store = sqlite.Store
 
 // The constants of package ecd.
 const (
-	Touched = ecd.Touched // Residency
-	All     = ecd.All     // Residency
+	Touched = ecd.Touched // Residency: an entity is resident after a read or a write, evicted under a budget
+	All     = ecd.All     // Residency: every entity of the kind is resident, hydrated whole by Open
 
-	Cold  = ecd.Cold  // State
-	Warm  = ecd.Warm  // State
-	Stale = ecd.Stale // State
+	Cold  = ecd.Cold  // State: not loaded; a read answers ErrCold
+	Warm  = ecd.Warm  // State: loaded; reads answer from the engine
+	Stale = ecd.Stale // State: a panic or a failed check; every read answers ErrStale
 
-	Component = ecd.Component // Form
-	Tag       = ecd.Tag       // Form
-	Edge      = ecd.Edge      // Form
+	Component = ecd.Component // Form: a value of exactly Size bytes
+	Tag       = ecd.Tag       // Form: a presence with no value
+	Edge      = ecd.Edge      // Form: an edge, never resident in v1; routed to the store
 
-	OpSpawn   = ecd.OpSpawn   // OpCode
-	OpSet     = ecd.OpSet     // OpCode
-	OpUnset   = ecd.OpUnset   // OpCode
-	OpDestroy = ecd.OpDestroy // OpCode
+	OpSpawn   = ecd.OpSpawn   // OpCode: the spawn of an entity
+	OpSet     = ecd.OpSet     // OpCode: the set of a component
+	OpUnset   = ecd.OpUnset   // OpCode: the unset of a component
+	OpDestroy = ecd.OpDestroy // OpCode: the destroy of an entity
 )
 
 // The outcomes of package ecd.
 const (
-	Committed = ecd.Committed
-	Conflict  = ecd.Conflict
-	Refused   = ecd.Refused
-	Unknown   = ecd.Unknown
+	Committed = ecd.Committed // the store committed the deed; only such a deed reaches the engine
+	Conflict  = ecd.Conflict  // the store answers a conflict; the deed is not committed
+	Refused   = ecd.Refused   // the store refuses the deed; it is not committed
+	Unknown   = ecd.Unknown   // the store's answer is unknown, as when ctx ends the commit
 )
 
 // The sentinels of the packages ecd, rt and sqlite. Each holds the error of its package. The sentinels of package
 // store are beside OpenReader.
 var (
-	ErrTraceID = ecd.ErrTraceID
-	ErrSpanID  = ecd.ErrSpanID
-	ErrGap     = ecd.ErrGap
-	ErrStale   = ecd.ErrStale
-	ErrCold    = ecd.ErrCold
-	ErrMiss    = ecd.ErrMiss
-	ErrAbsent  = ecd.ErrAbsent
-	ErrKind    = ecd.ErrKind
-	ErrOp      = ecd.ErrOp
-	ErrBudget  = ecd.ErrBudget
-	ErrQuery   = ecd.ErrQuery
-	ErrOwner   = ecd.ErrOwner
-	ErrValue   = ecd.ErrValue
-	ErrView    = ecd.ErrView // a read of a View after the callback that received it returned
+	ErrTraceID = ecd.ErrTraceID // a trace id that is not 32 lowercase hex characters, or is all zero
+	ErrSpanID  = ecd.ErrSpanID  // a span id that is not 16 lowercase hex characters, or is all zero
+	ErrGap     = ecd.ErrGap     // an apply or a hydration out of seq order, or a Load whose view is at another seq
+	ErrStale   = ecd.ErrStale   // a read or an apply of a Stale engine
+	ErrCold    = ecd.ErrCold    // a read of a Cold kind
+	ErrMiss    = ecd.ErrMiss    // a read of a Touched entity that is not resident; Load reads it through
+	ErrAbsent  = ecd.ErrAbsent  // a read of a component that a resident entity does not hold
+	ErrKind    = ecd.ErrKind    // an eid of a kind that the catalog does not declare
+	ErrOp      = ecd.ErrOp      // an op or a row that the catalog refuses
+	ErrBudget  = ecd.ErrBudget  // an All kind whose rows exceed its Budget at hydration
+	ErrQuery   = ecd.ErrQuery   // a query that is not declared, or names a Touched kind
+	ErrOwner   = ecd.ErrOwner   // a call from a goroutine other than the owner, in a build with the tag ecrdebug
+	ErrValue   = ecd.ErrValue   // a component value that the codec refuses
+	ErrView    = ecd.ErrView    // a read of a View after the callback that received it returned
 
-	ErrConfig  = rt.ErrConfig // also every refusal of Options by Open
-	ErrRef     = rt.ErrRef
-	ErrPending = rt.ErrPending // also Close while a buffer holds a record
+	ErrConfig  = rt.ErrConfig  // also every refusal of Options by Open
+	ErrRef     = rt.ErrRef     // a flush refused for a record's Ref
+	ErrPending = rt.ErrPending // Close while a buffer holds a record, each of which Pending lists
 
 	ErrSchema = sqlite.ErrSchema // OpenStore of a file not an owner store of user version 3; OpenReader reads 2 too
 )
@@ -164,6 +223,10 @@ var (
 // from the record of the catalog that the store was created with, an added component included. The error is a
 // *CatalogError, which names each difference.
 var ErrCatalog = store.ErrCatalog
+
+// ErrAllKind is the facade's own sentinel: Host.Load and Host.Evict answer an error that matches it, and change
+// nothing, when an id they are given is of an All kind, which Open holds whole.
+var ErrAllKind = errors.New("ecr: an All kind is held whole")
 
 // CatalogError is store.CatalogError, the error of Open when the components of Options.Catalog differ from the store's
 // record: Diffs holds every difference, as ecd.Diff answers them, in CID order, and Error names each component, as in
@@ -286,6 +349,7 @@ type Host struct {
 	store  store.Store
 	engine Engine
 	cold   map[Kind]error
+	kinds  map[Kind]Residency // the residency of each kind of the catalog, for Load and Evict
 }
 
 // Store returns the read view of the host's owner store, the store of Options.Store: a host reads the store through
@@ -293,16 +357,93 @@ type Host struct {
 // no Close: the Runtime commits into the store, and Close closes it.
 func (h *Host) Store() store.Viewer { return h.store }
 
-// Engine returns the engine of the host. It holds every All kind of the catalog that Open did not leave Cold, whole.
-// Its Hydrate of an All kind replaces every entity of that kind, so the host does not call it for an All kind (see the
-// type Engine).
-func (h *Host) Engine() Engine { return h.engine }
+// Engine returns the read side of the host's engine, which holds every All kind of the catalog that Open did not leave
+// Cold, whole, and the resident entities of its Touched kinds. It is an EngineReader, with no Apply, Hydrate, Start or
+// Evict: the Runtime applies each flush to the engine, Open hydrates its All kinds, and the host makes Touched entities
+// resident with Load and drops them with Evict, so it cannot hydrate an All kind with the rows of some of its entities
+// (go/v0.11.0, audit items B3 and B4).
+func (h *Host) Engine() EngineReader { return h.engine }
+
+// Load reads the entities ids of Touched kinds through into the engine, as a host does after a Get that answered
+// ErrMiss. It groups ids by kind with KindOf and checks every kind first: an id of an All kind answers an error that
+// matches ErrAllKind, and one of a kind the catalog does not declare an error that matches ErrKind, and nothing
+// changes. Then, in one View of the store at the engine's seq, it reads the rows of each kind's entities with the
+// View's Rows and hydrates them with the engine's Hydrate, kind by kind in the order of each kind's first id. An id
+// that the store does not hold, or holds destroyed, changes nothing and stays a miss. A view whose seq is not the
+// engine's answers ErrGap, which cannot happen while the Runtime is the only writer. Hydrate is all or nothing per
+// kind, so an error in a later kind leaves the earlier kinds' entities resident, which has no store meaning. ctx bounds
+// the view. Every error is wrapped with "ecr: load: ". Load of no id changes nothing and answers nil.
+func (h *Host) Load(ctx context.Context, ids ...ID) error {
+	kinds, byKind, err := h.group("load", ids)
+	if err != nil || len(kinds) == 0 {
+		return err
+	}
+	at := h.engine.At()
+	err = h.store.View(ctx, func(v *View) error {
+		if v.Seq() != at {
+			return fmt.Errorf("the store is at seq %d and the engine at seq %d: %w", v.Seq(), at, ErrGap)
+		}
+		for _, k := range kinds {
+			err := v.Rows(k, byKind[k], func(src RowSource) error { return h.engine.Hydrate(k, at, src) })
+			if err != nil {
+				return fmt.Errorf("kind %v: %w", k, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("ecr: load: %w", err)
+	}
+	return nil
+}
+
+// Evict drops the resident entities ids of Touched kinds from the engine, which has no store meaning: a later Get of
+// one answers ErrMiss until Load reads it again. It groups ids by kind as Load does and refuses, before any change, an
+// id of an All kind with an error that matches ErrAllKind and one of an undeclared kind with an error that matches
+// ErrKind; then it calls the engine's Evict for each kind. An id that is not resident changes nothing. Every error is
+// wrapped with "ecr: evict: ".
+func (h *Host) Evict(ids ...ID) error {
+	kinds, byKind, err := h.group("evict", ids)
+	if err != nil {
+		return err
+	}
+	for _, k := range kinds {
+		if err := h.engine.Evict(k, byKind[k]); err != nil {
+			return fmt.Errorf("ecr: evict: kind %v: %w", k, err)
+		}
+	}
+	return nil
+}
+
+// group groups ids by kind, in the order of each kind's first id, once every kind is a Touched kind of the catalog: an
+// id of an All kind answers an error that matches ErrAllKind, and an id of a kind that the catalog does not declare
+// one that matches ErrKind, each wrapped with "ecr: " and op.
+func (h *Host) group(op string, ids []ID) ([]Kind, map[Kind][]ID, error) {
+	var kinds []Kind
+	byKind := map[Kind][]ID{}
+	for _, id := range ids {
+		k := KindOf(id)
+		if _, ok := byKind[k]; !ok {
+			r, ok := h.kinds[k]
+			if !ok {
+				return nil, nil, fmt.Errorf("ecr: %s: %v is of kind %v, which the catalog does not declare: %w", op, id,
+					k, ErrKind)
+			}
+			if r == All {
+				return nil, nil, fmt.Errorf("ecr: %s: %v is of the All kind %v, which Open holds whole: %w", op, id, k,
+					ErrAllKind)
+			}
+			kinds = append(kinds, k)
+		}
+		byKind[k] = append(byKind[k], id)
+	}
+	return kinds, byKind, nil
+}
 
 // Cold returns each All kind that Open left Cold, with the refusal of its hydration: an error that matches ErrBudget
-// when its rows exceed its Budget, or one that matches ErrCold and names the entity when it holds an entity alive with
-// no component value, which no hydrated row can name. The engine answers ErrCold for such a kind, and the host reads
-// it through Store().View. Cold is nil when every All kind is Warm. It returns the map that Open left, not a copy: the
-// caller must not change it.
+// when its rows exceed its Budget. The engine answers ErrCold for such a kind, and the host reads it through
+// Store().View. An entity alive with no component value leaves no kind Cold: it hydrates as a presence row (S4). Cold
+// is nil when every All kind is Warm. It returns the map that Open left, not a copy: the caller must not change it.
 func (h *Host) Cold() map[Kind]error { return h.cold }
 
 // Open builds the engine, hydrates every All kind of the catalog into it from the owner store o.Store, brings the
@@ -325,10 +466,10 @@ func (h *Host) Cold() map[Kind]error { return h.cold }
 //     so that each kind is read whole from one read transaction of the store at the store's seq; then call
 //     o.Store.Hydrate with the catalog without its All kinds, which brings the engine to the seq through Start when no
 //     kind was hydrated. Every All kind is then Warm, and its reads and declared queries answer from the engine. An
-//     All kind whose rows exceed its Budget is refused with an error that matches ErrBudget, and an All kind that
-//     holds an entity alive in the store with no component value, which no hydrated row can name (decision 21), with
-//     an error that matches ErrCold and names the entity; either kind stays Cold, with no change to the engine: Open
-//     records the refusal in Host.Cold and goes on, and the host reads that kind from the store. Any other error of a
+//     All kind whose rows exceed its Budget is refused with an error that matches ErrBudget and stays Cold, with no
+//     change to the engine: Open records the refusal in Host.Cold and goes on, and the host reads that kind from the
+//     store. An entity alive in the store with no component value hydrates as a presence row, CID 0 and no value
+//     (decision 21 amended, S4), so its kind is Warm and a Get of the entity answers ErrAbsent. Any other error of a
 //     hydration fails Open, among them an error that matches ErrStale when the engine's Hydrate panicked and the
 //     engine became Stale. The engine of an Engine func is hydrated as Jacquard is, so it serves the All kinds as the
 //     seam states.
@@ -378,7 +519,11 @@ func Open(ctx context.Context, o Options) (*Host, error) {
 	if err != nil {
 		return nil, fail(err, e)
 	}
-	return &Host{Runtime: r, store: o.Store, engine: e, cold: cold}, nil
+	kinds := make(map[Kind]Residency, len(o.Catalog.Kinds))
+	for _, k := range o.Catalog.Kinds {
+		kinds[k.Kind] = k.Residency
+	}
+	return &Host{Runtime: r, store: o.Store, engine: e, cold: cold, kinds: kinds}, nil
 }
 
 // hydrate is step 4 of Open: it hydrates each All kind of cat into e from one read transaction of s, then brings e to
@@ -436,16 +581,14 @@ func withoutAll(cat *Catalog) *Catalog {
 // engine or store is skipped. Jacquard and the stores of the packages sqlite and store/mem answer a second Close with
 // nil, so a second Close of a Host from Open with the default engine and one of those stores returns nil.
 //
-// While a buffer of the Runtime holds a record that no flush has taken, Close closes nothing and returns the error of
-// Pending, wrapped with "ecr: close: ", which matches ErrPending and names each such system with its number of
-// records. Flush the records with Flush(ctx), or Discard each such buffer, and Close then closes the engine and the
-// store. A Flush refused by a done ctx before its commit keeps its records, so Close refuses until a later Flush
-// commits them.
+// While a buffer of the Runtime holds a record that no flush has taken, Close closes nothing and returns an error that
+// matches ErrPending and names, in flush order, each buffer that Pending lists, with its system and its number of
+// records: `ecr: close: system "a" records 2, system "b" records 1: rt: records pending`. Flush the records with
+// Flush(ctx), or Discard each such buffer, and Close then closes the engine and the store. A Flush refused by a done
+// ctx before its commit keeps its records, so Close refuses until a later Flush commits them.
 func (h *Host) Close() error {
-	if h.Runtime != nil {
-		if err := h.Pending(); err != nil {
-			return fmt.Errorf("ecr: close: %w", err)
-		}
+	if h.Runtime != nil && len(h.Pending()) > 0 {
+		return pendingError(h.Pending())
 	}
 	var ee, se error
 	if h.engine != nil {
@@ -455,4 +598,17 @@ func (h *Host) Close() error {
 		se = h.store.Close()
 	}
 	return errors.Join(ee, se)
+}
+
+// pendingError is the error of Close while the buffers of held hold records: it names each buffer's system with its
+// number of records, in the order of held, and matches ErrPending.
+func pendingError(held []Held) error {
+	var list []byte
+	for i, p := range held {
+		if i > 0 {
+			list = append(list, ", "...)
+		}
+		list = fmt.Appendf(list, "system %q records %d", p.System, p.Records)
+	}
+	return fmt.Errorf("ecr: close: %s: %w", list, ErrPending)
 }

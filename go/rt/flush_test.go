@@ -672,7 +672,7 @@ func TestFlush(t *testing.T) {
 				a := h.register(t, 0, "a")
 				b := h.register(t, 1, "b")
 				tr, sp := spanIDs(t, trace, span)
-				a.Span(tr, sp)
+				a.SetSpan(tr, sp)
 				p := a.Spawn(kindAll)
 				a.Set(p, cidOne, val(0, 0, 0))
 				q := b.Spawn(kindAll)
@@ -698,9 +698,9 @@ func TestFlush(t *testing.T) {
 				if a.Len() != 2 || b.Len() != 1 {
 					t.Errorf("a holds %d records and b %d after the refusal; want 2 and 1", a.Len(), b.Len())
 				}
-				const pending = `rt: system "a" records 2, system "b" records 1: rt: records pending`
-				if err := h.run.Pending(); !errors.Is(err, rt.ErrPending) || err.Error() != pending {
-					t.Errorf("Pending after the refusal: %v; want %q", err, pending)
+				pending := []rt.Held{{System: "a", Records: 2}, {System: "b", Records: 1}}
+				if got := h.run.Pending(); !slices.Equal(got, pending) {
+					t.Errorf("Pending after the refusal: %+v; want %+v", got, pending)
 				}
 
 				res = h.flush(t)
@@ -725,8 +725,8 @@ func TestFlush(t *testing.T) {
 				if _, err := res.Spawned(q); err != nil {
 					t.Errorf("Spawned(q): %v", err)
 				}
-				if err := h.run.Pending(); err != nil {
-					t.Errorf("Pending after the next flush: %v; want nil", err)
+				if got := h.run.Pending(); got != nil {
+					t.Errorf("Pending after the next flush: %+v; want nil", got)
 				}
 			})
 		}
@@ -766,8 +766,8 @@ func TestFlush(t *testing.T) {
 		if got, err := h.eng.Get(id, cidOne, nil); err != nil || !bytes.Equal(got, val(0, 0, 0)) {
 			t.Errorf("the entity of p answers %x, %v; want %x", got, err, val(0, 0, 0))
 		}
-		if err := h.run.Pending(); err != nil || a.Len() != 0 || b.Len() != 0 {
-			t.Errorf("after the commit: Pending %v, a holds %d records and b %d; want nil, 0 and 0", err, a.Len(),
+		if got := h.run.Pending(); got != nil || a.Len() != 0 || b.Len() != 0 {
+			t.Errorf("after the commit: Pending %+v, a holds %d records and b %d; want nil, 0 and 0", got, a.Len(),
 				b.Len())
 		}
 	})

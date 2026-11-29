@@ -22,7 +22,7 @@ func TestResultCommitted(t *testing.T) {
 		b.Set(e, cidOne, val(i, 0, 0))
 		b.Set(e, cidMark, nil)
 	}
-	bufs[2].Span(trace, span)
+	bufs[2].SetSpan(trace, span)
 	res := h.flush(t)
 	given := h.store.last(t).deeds
 	want := []ecd.Deed{given[0], given[2]}

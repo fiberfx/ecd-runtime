@@ -35,7 +35,7 @@ func TestResultLog(t *testing.T) {
 	a := bufs[0].Spawn(kindAll)
 	bufs[0].Set(a, cidOne, []byte("aaaaaaaa"))
 	bufs[1].Set(ecr.Of(ghost), cidOne, []byte("bbbbbbbb")) // the store holds no such entity: Refused
-	bufs[2].Span(trace, span)
+	bufs[2].SetSpan(trace, span)
 	c := bufs[2].Spawn(kindAll)
 	bufs[2].Set(c, cidOne, []byte("cccccccc"))
 	bufs[2].Unset(c, cidOne)
