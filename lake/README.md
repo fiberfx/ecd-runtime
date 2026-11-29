@@ -56,7 +56,8 @@ ecr-lake install-extensions DIR   # at image build only: INSTALL and LOAD sqlite
 ```
 
 `serve` listens on `LAKE_HOST:PORT`: every interface while `LAKE_HOST` is empty or unset, loopback only with
-`LAKE_HOST=127.0.0.1` (under Fibervisor); a `LAKE_HOST` it cannot bind exits 2 and names it. It reads the access table
+`LAKE_HOST=127.0.0.1`; a `LAKE_HOST` it cannot bind exits 2 and names it. In the jonnify image it runs as a Fibervisor
+app with `LAKE_HOST=127.0.0.1 PORT=4830` (Deploy). It reads the access table
 from at most one of `LAKE_ACCESS` (its text) or `LAKE_ACCESS_FILE` (its path). With neither set it starts without a
 table, logs `lake: no access table: views and sql answer 401`, and admits no token: health and the documents answer,
 views and sql answer 401. It exits 2 and names the variable, the line or the path when both are set, when the table
@@ -88,5 +89,18 @@ installs the extension and writes the copy (mode 0444). It needs the network. Th
 
 ## Deploy
 
-`fly.toml` targets the app `jonnify` and is **not deployed**: a deploy is the Operator's explicit go, and the head of
-`fly.toml` gives the rollback.
+The lake ships only as a Fibervisor app inside mx-team's jonnify image; the stage that builds it is mx-team's. It has
+no `fly.toml` of its own: one that named the app `jonnify` would build the lake alone, and a `fly deploy` from `lake/`
+would replace jonnify's whole image, edge included. `Dockerfile` stays for the box rows only. The stage, at a REF of
+this repository:
+
+```sh
+CGO_ENABLED=1 GOWORK=off go install github.com/fiberfx/ecd-runtime/lake/cmd/ecr-lake@REF
+ecr-lake install-extensions /srv/lake/extensions        # needs the network, at image build
+GOWORK=off go run github.com/fiberfx/ecd-runtime/lake/fixture@REF /srv/lake
+chmod 0444 /srv/lake/store.db /srv/lake/store.manifest.json
+```
+
+Fibervisor runs `LAKE_HOST=127.0.0.1 PORT=4830 ecr-lake serve`, with the defaults `LAKE_STORE=/srv/lake/store.db` and
+`LAKE_EXTENSIONS=/srv/lake/extensions`, and jonnify's edge forwards `/api/v1/*` to it. `LAKE_ACCESS` is a secret the
+Operator sets; until then the door admits no token (Run). A deploy of jonnify is the Operator's explicit go.
