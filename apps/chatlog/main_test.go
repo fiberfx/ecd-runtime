@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"errors"
 	"io"
@@ -16,6 +17,9 @@ import (
 	"github.com/fiberfx/ecd-runtime/go/ecr/ecrtest"
 	_ "modernc.org/sqlite" // the database/sql driver "sqlite", to turn a store into one of user version 1
 )
+
+// bg is the context of the tests' calls that no test cancels.
+var bg = context.Background()
 
 // sys is the detached system of the tests.
 var sys = ecr.MustCode("3cl")
@@ -76,7 +80,7 @@ func world(c *tool) (room string, msgs []string) {
 }
 
 // TestChatlog runs every command, each in a run of its own, so that every read after the first command reopens the
-// store through Migrate and reads the room through to the store (row AP-01).
+// store and reads the room through to the store (row AP-01).
 func TestChatlog(t *testing.T) {
 	c := newTool(t)
 	room := c.ok("open", "lobby")
@@ -165,7 +169,7 @@ func TestRefusals(t *testing.T) {
 		chat.Total.Set(b, ecr.Of(rid), 9) // a total that no message gives
 		eid0, _ := ecr.ParseString(empty)
 		chat.Total.Set(b, ecr.Of(eid0), 5) // a room with no message
-		if _, err := h.Flush(); err != nil {
+		if _, err := h.Flush(bg); err != nil {
 			t.Fatal(err)
 		}
 		if err := h.Close(); err != nil {
@@ -209,12 +213,14 @@ func TestIter(t *testing.T) {
 	iterLines("in the host", h.Engine)
 	var seqs []uint64
 	var deeds [][]ecr.Deed
-	err = h.Store.Log(0, func(seq uint64, d ecr.Deed) error {
-		if n := len(seqs); n == 0 || seqs[n-1] != seq {
-			seqs, deeds = append(seqs, seq), append(deeds, nil)
-		}
-		deeds[len(deeds)-1] = append(deeds[len(deeds)-1], d)
-		return nil
+	err = h.Store.View(bg, func(v *ecr.View) error {
+		return v.Log(0, func(seq uint64, _ int64, d ecr.Deed) error {
+			if n := len(seqs); n == 0 || seqs[n-1] != seq {
+				seqs, deeds = append(seqs, seq), append(deeds, nil)
+			}
+			deeds[len(deeds)-1] = append(deeds[len(deeds)-1], d)
+			return nil
+		})
 	})
 	if cerr := h.Close(); err != nil || cerr != nil {
 		t.Fatal(err, cerr)
@@ -251,12 +257,15 @@ func userVersion(t *testing.T, db *sql.DB) int {
 	return v
 }
 
-// TestMigrate holds that chatlog migrates a store of user version 1, whose deed table lacks trace_id and span_id,
-// and then works on it with its data intact; Open alone refuses such a store with ErrSchema (row AP-06).
-func TestMigrate(t *testing.T) {
+// TestSchemaRefused holds that chatlog refuses a store of user version 1, whose deed table lacks trace_id and span_id,
+// with exit 1 and ErrSchema's message, and leaves it as it was: Migrate is gone, so no command brings it to version 2
+// (row AP-06). The violating half: a store of user version 2 answers the same command.
+func TestSchemaRefused(t *testing.T) {
 	c := newTool(t)
-	room, msgs := world(c)
-	_, before, _ := c.run("journal")
+	room, _ := world(c)
+	if code, out, errs := c.run("show", room); code != 0 || out != "room "+room+" lobby total 2\n" {
+		t.Fatalf("show on a store of user_version 2: exit %d stdout %q stderr %q", code, out, errs)
+	}
 
 	db, err := sql.Open("sqlite", c.path)
 	if err != nil {
@@ -275,22 +284,16 @@ func TestMigrate(t *testing.T) {
 	}
 
 	code, out, errs := c.run("show", room)
-	if code != 0 || out != "room "+room+" lobby total 2\n" {
-		t.Fatalf("show on a store of user_version 1: exit %d stdout %q stderr %q", code, out, errs)
-	}
-	if code, out, errs := c.run("journal"); code != 0 || out != before {
-		t.Fatalf("journal after the migration: exit %d stdout %q, want %q, stderr %q", code, out, before, errs)
-	}
-	if got := c.ok("show", msgs[0]); got[0] != "msg" || got[len(got)-1] != "world" {
-		t.Fatalf("show msg after the migration: %q", got)
+	if code != 1 || out != "" || !strings.Contains(errs, "not an owner store") {
+		t.Fatalf("show on a store of user_version 1: exit %d stdout %q stderr %q; want exit 1 and ErrSchema", code, out, errs)
 	}
 	db, err = sql.Open("sqlite", c.path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if v := userVersion(t, db); v != 2 {
-		t.Fatalf("user_version %d after the migration, want 2", v)
+	if v := userVersion(t, db); v != 1 {
+		t.Fatalf("user_version %d after the refused command, want 1: nothing migrated the store", v)
 	}
 }
 

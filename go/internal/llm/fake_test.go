@@ -1,6 +1,7 @@
 package llm_test
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -9,6 +10,9 @@ import (
 	"github.com/fiberfx/ecd-runtime/go/internal/llm"
 	"github.com/fiberfx/ecd-runtime/go/rt"
 )
+
+// bg is the context of the tests' calls that no test cancels.
+var bg = context.Background()
 
 // countMinter is a Minter that counts its calls and keeps the eids it returns. Its eids are those of system llm,
 // writer 1, a time that starts at 1795271400000 and advances by 1 ms every 1,000 mints, and a count from 0 to 999
@@ -37,12 +41,12 @@ type fakeStore struct {
 	log [][]ecd.Deed // the deeds of each call, copied, in call order
 }
 
-func (s *fakeStore) Commit(deeds []ecd.Deed, out []rt.Outcome) (uint64, error) {
+func (s *fakeStore) Commit(_ context.Context, deeds []ecd.Deed, out []ecd.Outcome) (uint64, error) {
 	if len(out) != len(deeds) {
 		return 0, fmt.Errorf("fake store: %d outcomes for %d deeds", len(out), len(deeds))
 	}
 	for i := range out {
-		out[i] = rt.Committed
+		out[i] = ecd.Committed
 	}
 	s.log = append(s.log, handleCopyDeeds(deeds))
 	if len(deeds) == 0 {

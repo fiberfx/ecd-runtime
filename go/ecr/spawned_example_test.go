@@ -17,7 +17,7 @@ func Example_spawned() {
 		log.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
-	h, err := ecr.Open(ecr.Options{
+	h, err := ecr.Open(bg, ecr.Options{
 		Path:     filepath.Join(dir, "app.db"),
 		Create:   true,
 		Catalog:  appCatalog(),
@@ -37,7 +37,7 @@ func Example_spawned() {
 	signup.Set(ada, handle, []byte("ada-lace"))
 	bob := signup.Spawn(user)
 	signup.Set(bob, handle, []byte("bob-byte"))
-	res, err := h.Flush()
+	res, err := h.Flush(bg)
 	if err != nil {
 		log.Fatal(err)
 	}

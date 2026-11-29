@@ -86,7 +86,7 @@ func hostOptions(t *testing.T, cat *ecr.Catalog) ecr.Options {
 // mustOpen opens o and closes the Host when the test ends; a second Close of a Host answers nil.
 func mustOpen(t *testing.T, o ecr.Options) *ecr.Host {
 	t.Helper()
-	h, err := ecr.Open(o)
+	h, err := ecr.Open(bg, o)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -107,7 +107,7 @@ func reopen(t *testing.T, h *ecr.Host, o ecr.Options) *ecr.Host {
 // flushOK flushes h and fails the test unless every deed committed.
 func flushOK(t *testing.T, h *ecr.Host) ecr.Result {
 	t.Helper()
-	res, err := h.Flush()
+	res, err := h.Flush(bg)
 	if err != nil {
 		t.Fatalf("Flush: %v", err)
 	}
@@ -155,25 +155,27 @@ func fill(t *testing.T, h *ecr.Host, b *ecr.Buffer, k ecr.Kind, n, per int) []ec
 	return ids
 }
 
-// stored reads the stored values of the entities ids of kind k with Store.Rows, in one read transaction, and returns
-// them by eid and CID with the store's seq.
+// stored reads the stored values of the entities ids of kind k with Rows in one view of the store, and returns them by
+// eid and CID with the view's seq.
 func stored(t *testing.T, s *ecr.Store, k ecr.Kind, ids []ecr.ID) (map[ecr.ID]map[ecr.CID][]byte, uint64) {
 	t.Helper()
 	held := map[ecr.ID]map[ecr.CID][]byte{}
 	var at uint64
-	err := s.Rows(k, ids, func(seq uint64, src ecr.RowSource) error {
-		at = seq
-		var r ecr.Row
-		for {
-			more, err := src.Next(&r)
-			if err != nil || !more {
-				return err
+	err := s.View(bg, func(v *ecr.View) error {
+		at = v.Seq()
+		return v.Rows(k, ids, func(src ecr.RowSource) error {
+			var r ecr.Row
+			for {
+				more, err := src.Next(&r)
+				if err != nil || !more {
+					return err
+				}
+				if held[r.Entity] == nil {
+					held[r.Entity] = map[ecr.CID][]byte{}
+				}
+				held[r.Entity][r.CID] = slices.Clone(r.Value)
 			}
-			if held[r.Entity] == nil {
-				held[r.Entity] = map[ecr.CID][]byte{}
-			}
-			held[r.Entity][r.CID] = slices.Clone(r.Value)
-		}
+		})
 	})
 	if err != nil {
 		t.Fatalf("Rows(%v): %v", k, err)
@@ -664,7 +666,7 @@ func TestStaleHost(t *testing.T) {
 		}
 		return e, err
 	}
-	h, err = ecr.Open(o)
+	h, err = ecr.Open(bg, o)
 	if h != nil || !errors.Is(err, ecr.ErrStale) || !strings.HasPrefix(fmt.Sprint(err), "ecr: open: ") {
 		if h != nil {
 			h.Close()
@@ -720,7 +722,7 @@ func TestL13Host(t *testing.T) {
 		}
 		return e, err
 	}
-	if _, err := ecr.Open(o); !errors.Is(err, ecr.ErrStale) || !stale {
+	if _, err := ecr.Open(bg, o); !errors.Is(err, ecr.ErrStale) || !stale {
 		t.Fatalf("Open with a panic at row 50,000 of aaa: %v, the engine Stale %v; want ErrStale and Stale", err, stale)
 	}
 	o.Engine = nil
@@ -792,7 +794,7 @@ func TestL14Host(t *testing.T) {
 		p.onClose = func(e ecr.Engine) { allStale(t, e, o.Catalog, other[0]) }
 		return e, err
 	}
-	if _, err := ecr.Open(o); !errors.Is(err, ecr.ErrStale) {
+	if _, err := ecr.Open(bg, o); !errors.Is(err, ecr.ErrStale) {
 		t.Fatalf("Open with a panic in the hydration: %v; want ErrStale", err)
 	}
 	o.Engine = nil
@@ -999,7 +1001,7 @@ func TestL11Host(t *testing.T) {
 	at := h.Engine.At()
 	r := b.Spawn(undeclared)
 	b.Set(r, cidOne, value(cidOne, 0))
-	if res, err := h.Flush(); !errors.Is(err, ecr.ErrKind) || res.Seq != 0 {
+	if res, err := h.Flush(bg); !errors.Is(err, ecr.ErrKind) || res.Seq != 0 {
 		t.Errorf("Flush of a spawn of kind ddd: seq %d, %v; want seq 0 and ErrKind", res.Seq, err)
 	}
 	ddd, err := ecr.FromParts(sysTst, undeclared.Kind, startMs, 9, 1)
@@ -1071,7 +1073,7 @@ func TestPeakHost(t *testing.T) {
 	runtime.GC()
 	before := heap()
 	gc := debug.SetGCPercent(-1)
-	h, err = ecr.Open(o)
+	h, err = ecr.Open(bg, o)
 	top := heap()
 	debug.SetGCPercent(gc)
 	if err != nil {

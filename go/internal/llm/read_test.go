@@ -2,7 +2,6 @@ package llm_test
 
 import (
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -16,39 +15,17 @@ import (
 	"github.com/fiberfx/ecd-runtime/go/rt"
 )
 
-// readStore is an ecd.StoreReader over the stored values of a scanStore: Rows as the owner store answers it, the
-// Scan of the scanStore, and Body. rows counts the calls of Rows.
-type readStore struct {
-	*scanStore
-	rows int
-}
-
-var _ ecd.StoreReader = (*readStore)(nil)
-
-// Rows implements ecd.StoreReader as the owner store does: an eid of another kind is an error before f is called,
-// and f receives the stored values of each alive entity of ids, once each, in eid order, then CID order.
-func (s *readStore) Rows(k ecd.Kind, ids []eid.ID, f func(at uint64, src ecd.RowSource) error) error {
-	s.rows++
-	for _, id := range ids {
-		if ecd.KindOf(id) != k {
-			return fmt.Errorf("readStore: rows: eid %v is of kind %v, not %v", id, ecd.KindOf(id), k)
-		}
-	}
-	ids = slices.Clone(ids)
-	slices.SortFunc(ids, eid.ID.Compare)
-	var rows []ecd.Row
-	for _, id := range slices.Compact(ids) {
-		for _, c := range slices.Sorted(maps.Keys(s.state[id])) {
-			rows = append(rows, ecd.Row{Entity: id, CID: c, Value: s.state[id][c]})
-		}
-	}
-	return f(s.at, &scanRows{rows: rows})
-}
-
-// Body implements ecd.StoreReader: the stored value of c of id, appended to dst.
-func (s *readStore) Body(id eid.ID, c ecd.CID, dst []byte) (uint64, []byte, bool, error) {
-	v, ok := s.state[id][c]
-	return s.at, append(dst, v...), ok, nil
+// readMap runs read, a generated ReadK, over ids in one view of s and returns the view's seq with what read returns.
+func readMap[V any](s *scanStore, read func(*ecd.View, []eid.ID) (map[eid.ID]V, error), ids []eid.ID) (uint64, map[eid.ID]V, error) {
+	var at uint64
+	var m map[eid.ID]V
+	err := s.view(func(v *ecd.View) error {
+		at = v.Seq()
+		var err error
+		m, err = read(v, ids)
+		return err
+	})
+	return at, m, err
 }
 
 // readWorld is what readSpawn flushed: the eids of each kind in spawn order, and the entity that was destroyed.
@@ -101,32 +78,38 @@ func readSpawn(t *testing.T, h *harness) readWorld {
 	return w
 }
 
-// readKind checks that read, a generated ReadK over s, answers the store's seq and, for ids, each entity that get, the
-// GetK of the same kind, answers true for on the engine of h, with the same value, and no other; and that readOne, the
-// ReadKOne, answers the same for each id.
-func readKind[V comparable](t *testing.T, name string, h *harness, s *readStore, ids []eid.ID,
-	read func(ecd.StoreReader, []eid.ID) (uint64, map[eid.ID]V, error),
-	readOne func(ecd.StoreReader, eid.ID) (uint64, V, bool, error),
+// readKind checks that read, a generated ReadK over a view of s, answers the store's seq and, for ids, each entity
+// that get, the GetK of the same kind, answers true for on the engine of h, with the same value, and no other; and that
+// readOne, the ReadKOne, answers the same for each id.
+func readKind[V comparable](t *testing.T, name string, h *harness, s *scanStore, ids []eid.ID,
+	read func(*ecd.View, []eid.ID) (map[eid.ID]V, error),
+	readOne func(*ecd.View, eid.ID) (V, bool, error),
 	get func(ecd.Engine, eid.ID) (V, bool, error)) {
 	t.Helper()
-	at, m, err := read(s, ids)
+	at, m, err := readMap(s, read, ids)
 	if err != nil || at != s.at {
 		t.Fatalf("Read%s: seq %d, %v; want %d, nil", name, at, err, s.at)
 	}
 	want := map[eid.ID]V{}
-	for _, id := range ids {
-		v, ok, err := get(h.eng, id)
-		if err != nil {
-			t.Fatalf("Get%s(%v): %v", name, id, err)
+	err = s.view(func(v *ecd.View) error {
+		for _, id := range ids {
+			val, ok, err := get(h.eng, id)
+			if err != nil {
+				t.Fatalf("Get%s(%v): %v", name, id, err)
+			}
+			if ok {
+				want[id] = val
+			}
+			one, ok1, err := readOne(v, id)
+			if err != nil || v.Seq() != s.at || ok1 != ok || one != val {
+				t.Errorf("Read%sOne(%v) answers seq %d, %+v, %v, %v; want %d, %+v, %v, nil", name, id, v.Seq(), one, ok1,
+					err, s.at, val, ok)
+			}
 		}
-		if ok {
-			want[id] = v
-		}
-		at, one, ok1, err := readOne(s, id)
-		if err != nil || at != s.at || ok1 != ok || one != v {
-			t.Errorf("Read%sOne(%v) answers seq %d, %+v, %v, %v; want %d, %+v, %v, nil", name, id, at, one, ok1, err,
-				s.at, v, ok)
-		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("view: %v", err)
 	}
 	if !maps.Equal(m, want) {
 		t.Errorf("Read%s answers %+v; want what Get%s answers on the engine, %+v", name, m, name, want)
@@ -140,7 +123,7 @@ func readKind[V comparable](t *testing.T, name string, h *harness, s *readStore,
 func readWhole(t *testing.T, open func(*ecd.Catalog) (ecd.Engine, error)) {
 	h := newHarness(t, open)
 	w := readSpawn(t, h)
-	s := &readStore{scanStore: scanReplay(h.store)}
+	s := scanReplay(h.store)
 	never, err := eid.FromParts(llm.System, llm.CodeCnv, 1795271400000, 9, 999)
 	if err != nil {
 		t.Fatal(err)
@@ -150,7 +133,7 @@ func readWhole(t *testing.T, open func(*ecd.Catalog) (ecd.Engine, error)) {
 	readKind(t, "Arc", h, s, w.arc, llm.ReadArc, llm.ReadArcOne, llm.GetArc)
 	readKind(t, "Ses", h, s, w.ses, llm.ReadSes, llm.ReadSesOne, llm.GetSes)
 
-	_, m, err := llm.ReadCnv(s, cnv)
+	_, m, err := readMap(s, llm.ReadCnv, cnv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +143,7 @@ func readWhole(t *testing.T, open func(*ecd.Catalog) (ecd.Engine, error)) {
 	if _, ok := m[w.destroyed]; ok {
 		t.Errorf("ReadCnv answers the destroyed %v", w.destroyed)
 	}
-	_, a, err := llm.ReadArc(s, w.arc)
+	_, a, err := readMap(s, llm.ReadArc, w.arc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,10 +152,10 @@ func readWhole(t *testing.T, open func(*ecd.Catalog) (ecd.Engine, error)) {
 		t.Errorf("ReadArc answers %+v; want each arc with its own optional components", a)
 	}
 	again := []eid.ID{w.cnv[1], never, w.cnv[0], w.cnv[1], w.cnv[2], w.cnv[0]}
-	if _, m2, err := llm.ReadCnv(s, again); err != nil || !maps.Equal(m2, map[eid.ID]llm.CnvEntity{w.cnv[0]: m[w.cnv[0]], w.cnv[1]: m[w.cnv[1]]}) {
+	if _, m2, err := readMap(s, llm.ReadCnv, again); err != nil || !maps.Equal(m2, map[eid.ID]llm.CnvEntity{w.cnv[0]: m[w.cnv[0]], w.cnv[1]: m[w.cnv[1]]}) {
 		t.Errorf("ReadCnv of %v answers %+v, %v; want the two whole cnv", again, m2, err)
 	}
-	if at, m3, err := llm.ReadCnv(s, nil); err != nil || at != s.at || len(m3) != 0 {
+	if at, m3, err := readMap(s, llm.ReadCnv, nil); err != nil || at != s.at || len(m3) != 0 {
 		t.Errorf("ReadCnv of no id answers %d, %v, %v; want the seq %d and no entity", at, m3, err, s.at)
 	}
 }
@@ -182,17 +165,23 @@ func readWhole(t *testing.T, open func(*ecd.Catalog) (ecd.Engine, error)) {
 func readKindRefused(t *testing.T) {
 	h := newHarness(t, model.New)
 	w := readSpawn(t, h)
-	s := &readStore{scanStore: scanReplay(h.store)}
+	s := scanReplay(h.store)
 	other, err := eid.FromParts(eid.MustCode("oth"), llm.CodeCnv, 1795271400000, 1, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, bad := range []eid.ID{w.arc[0], other} {
-		at, m, err := llm.ReadCnv(s, []eid.ID{w.cnv[0], bad})
-		if !errors.Is(err, ecd.ErrKind) || !strings.Contains(err.Error(), bad.String()) || at != 0 || m != nil {
-			t.Errorf("ReadCnv with %v answers %d, %v, %v; want 0, nil and ecd.ErrKind naming it", bad, at, m, err)
+		_, m, err := readMap(s, llm.ReadCnv, []eid.ID{w.cnv[0], bad})
+		if !errors.Is(err, ecd.ErrKind) || !strings.Contains(err.Error(), bad.String()) || m != nil {
+			t.Errorf("ReadCnv with %v answers %v, %v; want nil and ecd.ErrKind naming it", bad, m, err)
 		}
-		if _, _, ok, err := llm.ReadCnvOne(s, bad); ok || !errors.Is(err, ecd.ErrKind) {
+		var ok bool
+		err = s.view(func(v *ecd.View) error {
+			var err error
+			_, ok, err = llm.ReadCnvOne(v, bad)
+			return err
+		})
+		if ok || !errors.Is(err, ecd.ErrKind) {
 			t.Errorf("ReadCnvOne(%v) answers %v, %v; want false and ecd.ErrKind", bad, ok, err)
 		}
 	}
@@ -206,22 +195,22 @@ func readKindRefused(t *testing.T) {
 func readLength(t *testing.T) {
 	h := newHarness(t, model.New)
 	w := readSpawn(t, h)
-	s := &readStore{scanStore: scanReplay(h.store)}
+	s := scanReplay(h.store)
 	s.state[w.cnv[0]][llm.CIDDigest] = []byte{1} // no member of cnv: not decoded
-	if _, m, err := llm.ReadCnv(s, w.cnv); err != nil || len(m) != 2 {
+	if _, m, err := readMap(s, llm.ReadCnv, w.cnv); err != nil || len(m) != 2 {
 		t.Fatalf("ReadCnv with a digest on a cnv answers %v, %v; want the two whole cnv", m, err)
 	}
 	bad := w.cnv[1]
 	s.state[bad][llm.CIDUsage] = s.state[bad][llm.CIDUsage][:llm.SizeUsage-1]
-	at, m, err := llm.ReadCnv(s, w.cnv)
+	_, m, err := readMap(s, llm.ReadCnv, w.cnv)
 	if !errors.Is(err, ecd.ErrValue) || !strings.Contains(err.Error(), bad.String()) ||
-		!strings.Contains(err.Error(), "component usage") || at != 0 || m != nil {
-		t.Errorf("ReadCnv over a short usage answers %d, %v, %v; want 0, nil and ecd.ErrValue naming %v and the usage",
-			at, m, err, bad)
+		!strings.Contains(err.Error(), "component usage") || m != nil {
+		t.Errorf("ReadCnv over a short usage answers %v, %v; want nil and ecd.ErrValue naming %v and the usage", m, err,
+			bad)
 	}
 }
 
-// TestRead runs the generated ReadK and ReadKOne over an ecd.StoreReader of the stored values: they answer the whole
+// TestRead runs the generated ReadK and ReadKOne over a view of the stored values: they answer the whole
 // entities that GetK answers on a hydrated engine, model and jacquard, at the store's seq; an id of another kind is
 // refused with ecd.ErrKind before any read; a value of the wrong length answers ecd.ErrValue, naming the entity and
 // the component.
@@ -231,38 +220,4 @@ func TestRead(t *testing.T) {
 	t.Run("kind", readKindRefused)
 	t.Run("length", readLength)
 	t.Run("V26-08", readView)
-}
-
-// TestScanAt runs the generated Turn.ScanAt over a scanner of the stored values: it yields what Turn.Scan yields and
-// returns the store's seq, also when an error of f stops it; an error of the store before the read answers 0.
-func TestScanAt(t *testing.T) {
-	h := newHarness(t, model.New)
-	readSpawn(t, h)
-	st := scanReplay(h.store)
-	want, _ := scanTurns(t, st, llm.KindCnv, eid.ID{})
-	var got []eid.ID
-	at, err := llm.Turn.ScanAt(st, llm.KindCnv, eid.ID{}, func(id eid.ID, _ llm.TurnValue) error {
-		got = append(got, id)
-		return nil
-	})
-	if err != nil || at != st.at || at == 0 || !slices.Equal(got, want) {
-		t.Errorf("Turn.ScanAt answers seq %d, %v and yields %v; want %d, nil and %v", at, err, got, st.at, want)
-	}
-	stop := errors.New("stop")
-	at, err = llm.Turn.ScanAt(st, llm.KindCnv, eid.ID{}, func(eid.ID, llm.TurnValue) error { return stop })
-	if err != stop || at != st.at {
-		t.Errorf("Turn.ScanAt with f answering stop: seq %d, %v; want %d, stop", at, err, st.at)
-	}
-	failed := errors.New("store down")
-	at, err = llm.Turn.ScanAt(failScanner{failed}, llm.KindCnv, eid.ID{}, func(eid.ID, llm.TurnValue) error { return nil })
-	if err != failed || at != 0 {
-		t.Errorf("Turn.ScanAt over a failing store: seq %d, %v; want 0, %v", at, err, failed)
-	}
-}
-
-// failScanner is an ecd.Scanner that fails before it reads.
-type failScanner struct{ err error }
-
-func (s failScanner) Scan(ecd.Kind, ecd.CID, eid.ID, func(uint64, ecd.RowSource) error) error {
-	return s.err
 }

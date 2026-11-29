@@ -2,6 +2,7 @@ package ecr_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -17,7 +18,11 @@ import (
 	"github.com/fiberfx/ecd-runtime/go/engine/jacquard"
 	"github.com/fiberfx/ecd-runtime/go/rt"
 	"github.com/fiberfx/ecd-runtime/go/sqlite"
+	"github.com/fiberfx/ecd-runtime/go/store"
 )
+
+// bg is the context of the tests' calls that no test cancels.
+var bg = context.Background()
 
 // The tests name entities of system tst: kind aaa is an All kind and kind bbb a Touched kind, and component 1 holds 8
 // bytes. The deeds are of kind ded, which is registered nowhere, as in the tests of go/sqlite.
@@ -61,7 +66,7 @@ func (m *countMinter) Mint(kind ecr.Code) (ecr.ID, error) {
 // nopCommitter is a Committer that commits nothing: it answers every call with 0 and no error.
 type nopCommitter struct{}
 
-func (nopCommitter) Commit([]ecr.Deed, []ecr.Outcome) (uint64, error) { return 0, nil }
+func (nopCommitter) Commit(context.Context, []ecr.Deed, []ecr.Outcome) (uint64, error) { return 0, nil }
 
 // options returns the Options of a store file in a new temporary directory, with Create set and the default engine.
 func options(t *testing.T) ecr.Options {
@@ -78,9 +83,11 @@ func absent(t *testing.T, path string) {
 	}
 }
 
-// storeOpen reports whether the store answers Log, which a closed store refuses.
+// storeOpen reports whether the store answers a view, which a closed store refuses.
 func storeOpen(s *ecr.Store) bool {
-	return s.Log(0, func(uint64, ecr.Deed) error { return nil }) == nil
+	return s.View(bg, func(v *ecr.View) error {
+		return v.Log(0, func(uint64, int64, ecr.Deed) error { return nil })
+	}) == nil
 }
 
 // named is an engine that answers Name with its name and counts its Close calls, which call onClose when it is not nil,
@@ -118,8 +125,7 @@ func namedEngine(name string, closeErr error, got **named) func(*ecr.Catalog) (e
 
 // TestAliases holds that every type of ecr is the type of its package, every sentinel the error of its package,
 // every constant the constant of its package, with its type and value, and every function the answer of the function
-// it names, Migrate included: it leaves an owner store as it is, refuses a file that is not an owner store with
-// ErrSchema, and refuses a missing path without making a file.
+// it names.
 func TestAliases(t *testing.T) {
 	t.Run("types", func(t *testing.T) {
 		for _, c := range []struct {
@@ -149,14 +155,14 @@ func TestAliases(t *testing.T) {
 			{"Answer", reflect.TypeFor[ecr.Answer](), reflect.TypeFor[ecd.Answer]()},
 			{"Row", reflect.TypeFor[ecr.Row](), reflect.TypeFor[ecd.Row]()},
 			{"RowSource", reflect.TypeFor[ecr.RowSource](), reflect.TypeFor[ecd.RowSource]()},
-			{"Scanner", reflect.TypeFor[ecr.Scanner](), reflect.TypeFor[ecd.Scanner]()},
+			{"View", reflect.TypeFor[ecr.View](), reflect.TypeFor[ecd.View]()},
 			{"Stats", reflect.TypeFor[ecr.Stats](), reflect.TypeFor[ecd.Stats]()},
 			{"KindStats", reflect.TypeFor[ecr.KindStats](), reflect.TypeFor[ecd.KindStats]()},
 			{"Runtime", reflect.TypeFor[ecr.Runtime](), reflect.TypeFor[rt.Runtime]()},
 			{"Buffer", reflect.TypeFor[ecr.Buffer](), reflect.TypeFor[rt.Buffer]()},
 			{"Ref", reflect.TypeFor[ecr.Ref](), reflect.TypeFor[rt.Ref]()},
 			{"Result", reflect.TypeFor[ecr.Result](), reflect.TypeFor[rt.Result]()},
-			{"Outcome", reflect.TypeFor[ecr.Outcome](), reflect.TypeFor[rt.Outcome]()},
+			{"Outcome", reflect.TypeFor[ecr.Outcome](), reflect.TypeFor[ecd.Outcome]()},
 			{"Committer", reflect.TypeFor[ecr.Committer](), reflect.TypeFor[rt.Committer]()},
 			{"Config", reflect.TypeFor[ecr.Config](), reflect.TypeFor[rt.Config]()},
 			{"Store", reflect.TypeFor[ecr.Store](), reflect.TypeFor[sqlite.Store]()},
@@ -192,7 +198,7 @@ func TestAliases(t *testing.T) {
 			{"ErrValue", ecr.ErrValue, ecd.ErrValue},
 			{"ErrConfig", ecr.ErrConfig, rt.ErrConfig},
 			{"ErrRef", ecr.ErrRef, rt.ErrRef},
-			{"ErrExist", ecr.ErrExist, sqlite.ErrExist},
+			{"ErrExist", ecr.ErrExist, store.ErrExist},
 			{"ErrSchema", ecr.ErrSchema, sqlite.ErrSchema},
 		} {
 			if c.got != c.want {
@@ -225,10 +231,10 @@ func TestAliases(t *testing.T) {
 			{"OpSet", ecr.OpSet, ecd.OpSet},
 			{"OpUnset", ecr.OpUnset, ecd.OpUnset},
 			{"OpDestroy", ecr.OpDestroy, ecd.OpDestroy},
-			{"Committed", ecr.Committed, rt.Committed},
-			{"Conflict", ecr.Conflict, rt.Conflict},
-			{"Refused", ecr.Refused, rt.Refused},
-			{"Unknown", ecr.Unknown, rt.Unknown},
+			{"Committed", ecr.Committed, ecd.Committed},
+			{"Conflict", ecr.Conflict, ecd.Conflict},
+			{"Refused", ecr.Refused, ecd.Refused},
+			{"Unknown", ecr.Unknown, ecd.Unknown},
 		} {
 			if c.got != c.want {
 				t.Errorf("ecr.%s is %T %v; want %T %v", c.name, c.got, c.got, c.want, c.want)
@@ -319,30 +325,6 @@ func TestAliases(t *testing.T) {
 		if _, err := ecr.SpanIDFromBytes(make([]byte, 7)); !errors.Is(err, ecr.ErrSpanID) {
 			t.Errorf("ecr.SpanIDFromBytes of 7 bytes: %v; want ErrSpanID", err)
 		}
-		// Migrate is sqlite.Migrate: it accepts an owner store and refuses what sqlite.Migrate refuses, with its error.
-		o := options(t)
-		h, err := ecr.Open(o)
-		if err != nil {
-			t.Fatalf("ecr.Open with Create: %v", err)
-		}
-		if err := h.Close(); err != nil {
-			t.Fatalf("Close: %v", err)
-		}
-		if err := ecr.Migrate(o.Path); err != nil {
-			t.Errorf("ecr.Migrate of an owner store: %v; want nil", err)
-		}
-		other := filepath.Join(t.TempDir(), "other.db")
-		if err := os.WriteFile(other, nil, 0o600); err != nil {
-			t.Fatalf("WriteFile: %v", err)
-		}
-		if err := ecr.Migrate(other); !errors.Is(err, ecr.ErrSchema) {
-			t.Errorf("ecr.Migrate of an empty file: %v; want an error that matches ErrSchema", err)
-		}
-		missing := filepath.Join(t.TempDir(), "missing.db")
-		if err := ecr.Migrate(missing); err == nil {
-			t.Error("ecr.Migrate of a missing path: no error; want an error")
-		}
-		absent(t, missing)
 	})
 }
 
@@ -356,7 +338,7 @@ func TestAliases(t *testing.T) {
 func TestOpen(t *testing.T) {
 	t.Run("create", func(t *testing.T) {
 		o := options(t)
-		h, err := ecr.Open(o)
+		h, err := ecr.Open(bg, o)
 		if err != nil {
 			t.Fatalf("Open with Create: %v", err)
 		}
@@ -375,14 +357,14 @@ func TestOpen(t *testing.T) {
 		e := buf.Spawn(kindAll)
 		buf.Set(e, cidOne, []byte{1, 2, 3, 4, 5, 6, 7, 8})
 		buf.Span(tr, sp)
-		res, err := h.Flush()
+		res, err := h.Flush(bg)
 		if err != nil || res.Seq != 1 || len(res.Deeds) != 1 || len(res.Outcomes) != 1 ||
 			res.Outcomes[0] != ecr.Committed {
 			t.Fatalf("Flush: %+v, %v; want one deed committed at seq 1", res, err)
 		}
 		// The violating half: a record that names no entity refuses the flush with ErrRef and commits nothing.
 		buf.Set(ecr.Of(ecr.ID{}), cidOne, make([]byte, 8))
-		if r, err := h.Flush(); !errors.Is(err, ecr.ErrRef) || r.Seq != 0 {
+		if r, err := h.Flush(bg); !errors.Is(err, ecr.ErrRef) || r.Seq != 0 {
 			t.Errorf("Flush of a record that names the zero eid: %+v, %v; want seq 0 and an error that matches ErrRef",
 				r, err)
 		}
@@ -391,7 +373,7 @@ func TestOpen(t *testing.T) {
 		}
 
 		o.Create = false
-		h, err = ecr.Open(o)
+		h, err = ecr.Open(bg, o)
 		if err != nil {
 			t.Fatalf("Open of the store without Create: %v", err)
 		}
@@ -408,9 +390,11 @@ func TestOpen(t *testing.T) {
 			t.Errorf("Get of the spawned entity after Open: %v, %v; want its value from the engine", v, err)
 		}
 		var got []ecr.Deed
-		err = h.Store.Log(0, func(seq uint64, d ecr.Deed) error {
-			got = append(got, d)
-			return nil
+		err = h.Store.View(bg, func(v *ecr.View) error {
+			return v.Log(0, func(seq uint64, _ int64, d ecr.Deed) error {
+				got = append(got, d)
+				return nil
+			})
 		})
 		if err != nil || len(got) != 1 {
 			t.Fatalf("Log(0): %d deeds, %v; want 1", len(got), err)
@@ -426,7 +410,7 @@ func TestOpen(t *testing.T) {
 		o.Create = false
 		var got *named
 		o.Engine = namedEngine("named", nil, &got)
-		if h, err := ecr.Open(o); err == nil {
+		if h, err := ecr.Open(bg, o); err == nil {
 			h.Close()
 			t.Fatal("Open of an absent path without Create: no error; want an error")
 		}
@@ -436,7 +420,7 @@ func TestOpen(t *testing.T) {
 		}
 		// The violating half: with Create the same path opens.
 		o.Create = true
-		h, err := ecr.Open(o)
+		h, err := ecr.Open(bg, o)
 		if err != nil {
 			t.Fatalf("Open with Create: %v", err)
 		}
@@ -447,7 +431,7 @@ func TestOpen(t *testing.T) {
 
 	t.Run("exists", func(t *testing.T) {
 		o := options(t)
-		h, err := ecr.Open(o)
+		h, err := ecr.Open(bg, o)
 		if err != nil {
 			t.Fatalf("Open with Create: %v", err)
 		}
@@ -456,7 +440,7 @@ func TestOpen(t *testing.T) {
 		}
 		var got *named
 		o.Engine = namedEngine("named", nil, &got)
-		_, err = ecr.Open(o)
+		_, err = ecr.Open(bg, o)
 		if !errors.Is(err, ecr.ErrExist) || !strings.HasPrefix(fmt.Sprint(err), "ecr: open: ") {
 			t.Errorf("Open with Create of an existing store: %v; want an error that matches ErrExist and begins with "+
 				"\"ecr: open: \"", err)
@@ -466,7 +450,7 @@ func TestOpen(t *testing.T) {
 		}
 		// The violating half: without Create the same store opens.
 		o.Create = false
-		h, err = ecr.Open(o)
+		h, err = ecr.Open(bg, o)
 		if err != nil {
 			t.Fatalf("Open of the store without Create: %v", err)
 		}
@@ -479,7 +463,7 @@ func TestOpen(t *testing.T) {
 		o := options(t)
 		var got *named
 		o.Engine = namedEngine("named", nil, &got)
-		h, err := ecr.Open(o)
+		h, err := ecr.Open(bg, o)
 		if err != nil {
 			t.Fatalf("Open with an Engine func: %v", err)
 		}
@@ -494,11 +478,11 @@ func TestOpen(t *testing.T) {
 		refusal := errors.New("refused by the test")
 		o = options(t)
 		o.Engine = func(*ecr.Catalog) (ecr.Engine, error) { return nil, refusal }
-		if _, err := ecr.Open(o); !errors.Is(err, refusal) {
+		if _, err := ecr.Open(bg, o); !errors.Is(err, refusal) {
 			t.Errorf("Open with a refusing Engine func: %v; want its error", err)
 		}
 		absent(t, o.Path)
-		h, err = ecr.Open(options(t))
+		h, err = ecr.Open(bg, options(t))
 		if err != nil {
 			t.Fatalf("Open without an Engine func: %v", err)
 		}
@@ -514,7 +498,7 @@ func TestOpen(t *testing.T) {
 		// refuses the nil engine, instead of hydrating a kind into the nil engine.
 		o.Catalog = &ecr.Catalog{Components: catalog().Components, Kinds: catalog().Kinds[1:]}
 		o.Engine = func(*ecr.Catalog) (ecr.Engine, error) { return nil, nil }
-		h, err := ecr.Open(o)
+		h, err := ecr.Open(bg, o)
 		if err == nil {
 			h.Close()
 		}
@@ -525,7 +509,7 @@ func TestOpen(t *testing.T) {
 		absent(t, o.Path)
 		// The violating half: an Engine func that returns an engine opens at the same path.
 		o.Engine = jacquard.New
-		h, err = ecr.Open(o)
+		h, err = ecr.Open(bg, o)
 		if err != nil {
 			t.Fatalf("Open with an Engine func that returns an engine: %v", err)
 		}
@@ -547,7 +531,7 @@ func TestOpen(t *testing.T) {
 		} {
 			o := options(t)
 			c.edit(&o)
-			if h, err := ecr.Open(o); !errors.Is(err, ecr.ErrConfig) {
+			if h, err := ecr.Open(bg, o); !errors.Is(err, ecr.ErrConfig) {
 				if err == nil {
 					h.Close()
 				}
@@ -556,7 +540,7 @@ func TestOpen(t *testing.T) {
 			absent(t, o.Path)
 		}
 		// The violating half: the Options with all three open.
-		h, err := ecr.Open(options(t))
+		h, err := ecr.Open(bg, options(t))
 		if err != nil {
 			t.Fatalf("Open: %v", err)
 		}
@@ -569,7 +553,7 @@ func TestOpen(t *testing.T) {
 // store is open.
 func TestClose(t *testing.T) {
 	t.Run("both", func(t *testing.T) {
-		h, err := ecr.Open(options(t))
+		h, err := ecr.Open(bg, options(t))
 		if err != nil {
 			t.Fatalf("Open: %v", err)
 		}
@@ -584,7 +568,7 @@ func TestClose(t *testing.T) {
 			t.Errorf("after Close: State(bbb) %v; want Stale (%v)", st, ecr.Stale)
 		}
 		if storeOpen(h.Store) {
-			t.Error("after Close the store answers Log; want it closed")
+			t.Error("after Close the store answers a view; want it closed")
 		}
 		if err := h.Close(); err != nil {
 			t.Errorf("a second Close: %v; want nil", err)
@@ -596,7 +580,7 @@ func TestClose(t *testing.T) {
 		boom := errors.New("close refused by the test")
 		var got *named
 		o.Engine = namedEngine("named", boom, &got)
-		h, err := ecr.Open(o)
+		h, err := ecr.Open(bg, o)
 		if err != nil {
 			t.Fatalf("Open: %v", err)
 		}
@@ -612,7 +596,7 @@ func TestClose(t *testing.T) {
 		o := options(t)
 		var got *named
 		o.Engine = namedEngine("named", nil, &got)
-		h, err := ecr.Open(o)
+		h, err := ecr.Open(bg, o)
 		if err != nil {
 			t.Fatalf("Open: %v", err)
 		}
@@ -629,9 +613,9 @@ func TestClose(t *testing.T) {
 			t.Errorf("the engine's Close began %d times, with the store open %v; want once, with the store open", calls,
 				open)
 		}
-		// The violating half: the probe tells the states apart, since the store answers no Log after Close.
+		// The violating half: the probe tells the states apart, since the store answers no view after Close.
 		if storeOpen(h.Store) {
-			t.Error("after Close the store answers Log; want it closed")
+			t.Error("after Close the store answers a view; want it closed")
 		}
 	})
 }

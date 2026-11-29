@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -12,6 +13,9 @@ import (
 // This file is a reduced copy of TestHandles of go/internal/llm, written against package ecr alone: the generated file
 // of this package imports ecr and nothing else, and so do its tests. It is an internal test, so every name of it must
 // differ from the names of llm_gen.go.
+
+// bg is the context of the tests' calls that no test cancels.
+var bg = context.Background()
 
 // startMs is the time of the first eid a countMinter mints.
 const startMs = 1795271400000
@@ -34,7 +38,7 @@ type fakeStore struct {
 	log [][]ecr.Deed
 }
 
-func (s *fakeStore) Commit(deeds []ecr.Deed, out []ecr.Outcome) (uint64, error) {
+func (s *fakeStore) Commit(_ context.Context, deeds []ecr.Deed, out []ecr.Outcome) (uint64, error) {
 	if len(out) != len(deeds) {
 		return 0, errors.New("fake store: out and deeds differ in length")
 	}
@@ -105,7 +109,7 @@ func newHarness(t *testing.T, open func(*ecr.Catalog) (ecr.Engine, error)) *harn
 // flush runs a flush that must succeed and commit exactly one deed.
 func (h *harness) flush(t *testing.T) {
 	t.Helper()
-	res, err := h.run.Flush()
+	res, err := h.run.Flush(bg)
 	if err != nil {
 		t.Fatalf("Flush: %v", err)
 	}

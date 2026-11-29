@@ -2,6 +2,7 @@ package lesson
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -12,6 +13,9 @@ import (
 	"github.com/fiberfx/ecd-runtime/go/ecr"
 	"github.com/fiberfx/ecd-runtime/go/engine/jacquard"
 )
+
+// bg is the context of the tests' calls that no test cancels.
+var bg = context.Background()
 
 // startMs is the time of the first eid that countMinter mints.
 const startMs = 1_750_000_000_000
@@ -67,7 +71,7 @@ func open(t *testing.T, path string, create bool) (*ecr.Host, *spyEngine) {
 			spy = &spyEngine{Engine: e, bodies: map[ecr.CID]bool{CIDLessonText: true, CIDFigures: true}}
 			return spy, nil
 		}}
-	h, err := ecr.Open(o)
+	h, err := ecr.Open(bg, o)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -92,12 +96,23 @@ func text(n int, s byte) []byte {
 	return b
 }
 
-// stored returns the value of component c of id that Store.Rows reads, and whether the store holds one.
-func stored(t *testing.T, h *ecr.Host, id ecr.ID, c ecr.CID) ([]byte, bool) {
+// view calls f with one view of the store of h and fails the test when the view fails.
+func view(t *testing.T, h *ecr.Host, f func(v *ecr.View)) {
 	t.Helper()
-	var v []byte
+	if err := h.Store.View(bg, func(v *ecr.View) error {
+		f(v)
+		return nil
+	}); err != nil {
+		t.Fatalf("View: %v", err)
+	}
+}
+
+// stored returns the value of component c of id that Rows in the view v reads, and whether the store holds one.
+func stored(t *testing.T, v *ecr.View, id ecr.ID, c ecr.CID) ([]byte, bool) {
+	t.Helper()
+	var val []byte
 	var ok bool
-	err := h.Store.Rows(ecr.KindOf(id), []ecr.ID{id}, func(_ uint64, src ecr.RowSource) error {
+	err := v.Rows(ecr.KindOf(id), []ecr.ID{id}, func(src ecr.RowSource) error {
 		var r ecr.Row
 		for {
 			more, err := src.Next(&r)
@@ -105,14 +120,14 @@ func stored(t *testing.T, h *ecr.Host, id ecr.ID, c ecr.CID) ([]byte, bool) {
 				return err
 			}
 			if r.CID == c {
-				v, ok = slices.Clone(r.Value), true
+				val, ok = slices.Clone(r.Value), true
 			}
 		}
 	})
 	if err != nil {
 		t.Fatalf("Rows(%v): %v", id, err)
 	}
-	return v, ok
+	return val, ok
 }
 
 // kindBytes returns the KindStats.Bytes and the State of kind k in the engine of h.
@@ -142,7 +157,7 @@ func spawned(t *testing.T, res ecr.Result, rs []ecr.Ref) []ecr.ID {
 }
 
 // TestBodyRoundTrip holds criterion A2 of story 46 (row BD-02): a body set through its generated handle with a value of
-// length L, from 0 to the body's cap, is held by the store whole: Store.Rows and the handle's Get, which reads the
+// length L, from 0 to the body's cap, is held by the store whole: Rows of a view and the handle's Get, which reads the
 // store, answer the same L bytes after the flush and again after the host is reopened, and after a rewrite to a shorter
 // value. The engine keeps only the body's presence: Has answers true from it, Engine.Get appends no byte, and the
 // kind's KindStats.Bytes grow by less than the sum of the lengths, as before and after the reopen. The reopen hydrates
@@ -174,7 +189,7 @@ func TestBodyRoundTrip(t *testing.T) {
 		refs = append(refs, r)
 		sum += n + figures
 	}
-	res, err := h.Flush()
+	res, err := h.Flush(bg)
 	if err != nil {
 		t.Fatalf("Flush: %v", err)
 	}
@@ -186,18 +201,23 @@ func TestBodyRoundTrip(t *testing.T) {
 			if v, ok := rewritten[i]; ok {
 				want = v
 			}
-			got, ok := stored(t, h, id, CIDLessonText)
-			if !ok || !bytes.Equal(got, want) {
-				t.Fatalf("%s: Rows of the lesson_text of %v: %d bytes, held %v; want the %d bytes set", stage, id, len(got), ok, len(want))
-			}
-			got, ok, err := LessonText.Get(h.Store, id)
-			if err != nil || !ok || !bytes.Equal(got, want) {
-				t.Fatalf("%s: LessonText.Get(%v): %d bytes, %v, %v; want the %d bytes set", stage, id, len(got), ok, err, len(want))
-			}
-			got, ok, err = Figures.Get(h.Store, id)
-			if err != nil || !ok || !bytes.Equal(got, text(figures, byte(i+1))) {
-				t.Fatalf("%s: Figures.Get(%v): %d bytes, %v, %v; want the %d bytes set", stage, id, len(got), ok, err, figures)
-			}
+			view(t, h, func(v *ecr.View) {
+				got, ok := stored(t, v, id, CIDLessonText)
+				if !ok || !bytes.Equal(got, want) {
+					t.Fatalf("%s: Rows of the lesson_text of %v: %d bytes, held %v; want the %d bytes set", stage, id, len(got), ok,
+						len(want))
+				}
+				got, ok, err := LessonText.Get(v, id)
+				if err != nil || !ok || !bytes.Equal(got, want) {
+					t.Fatalf("%s: LessonText.Get(%v): %d bytes, %v, %v; want the %d bytes set", stage, id, len(got), ok, err,
+						len(want))
+				}
+				got, ok, err = Figures.Get(v, id)
+				if err != nil || !ok || !bytes.Equal(got, text(figures, byte(i+1))) {
+					t.Fatalf("%s: Figures.Get(%v): %d bytes, %v, %v; want the %d bytes set", stage, id, len(got), ok, err,
+						figures)
+				}
+			})
 			if has, err := LessonText.Has(h.Engine, id); err != nil || !has {
 				t.Fatalf("%s: LessonText.Has(%v) from the engine: %v, %v; want true", stage, id, has, err)
 			}
@@ -235,7 +255,7 @@ func TestBodyRoundTrip(t *testing.T) {
 	if err := LessonText.Set(b, ecr.Of(ids[len(ids)-1]), short); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.Flush(); err != nil {
+	if _, err := h.Flush(bg); err != nil {
 		t.Fatalf("Flush of the rewrite: %v", err)
 	}
 	check("rewrite", map[int][]byte{len(ids) - 1: short})
@@ -266,7 +286,7 @@ func TestBodyOnly(t *testing.T) {
 	if err := Figures.Set(b, ry, figures); err != nil {
 		t.Fatal(err)
 	}
-	res, err := h.Flush()
+	res, err := h.Flush(bg)
 	if err != nil {
 		t.Fatalf("Flush: %v", err)
 	}
@@ -298,22 +318,24 @@ func TestBodyOnly(t *testing.T) {
 			t.Fatalf("Query %d: %v, %v; want %v", q, ans.IDs, err, want)
 		}
 	}
-	if got, ok, err := LessonText.Get(h.Store, y); err != nil || !ok || !bytes.Equal(got, lesson) {
-		t.Fatalf("LessonText.Get(y): %d bytes, %v, %v; want the %d bytes set", len(got), ok, err, len(lesson))
-	}
-	if got, ok, err := Figures.Get(h.Store, y); err != nil || !ok || !bytes.Equal(got, figures) {
-		t.Fatalf("Figures.Get(y): %d bytes, %v, %v; want the %d bytes set", len(got), ok, err, len(figures))
-	}
-	if got, ok, err := LessonText.Get(h.Store, x); err != nil || ok || got != nil {
-		t.Fatalf("LessonText.Get(x): %d bytes, %v, %v; want nil, false and nil", len(got), ok, err)
-	}
+	view(t, h, func(v *ecr.View) {
+		if got, ok, err := LessonText.Get(v, y); err != nil || !ok || !bytes.Equal(got, lesson) {
+			t.Fatalf("LessonText.Get(y): %d bytes, %v, %v; want the %d bytes set", len(got), ok, err, len(lesson))
+		}
+		if got, ok, err := Figures.Get(v, y); err != nil || !ok || !bytes.Equal(got, figures) {
+			t.Fatalf("Figures.Get(y): %d bytes, %v, %v; want the %d bytes set", len(got), ok, err, len(figures))
+		}
+		if got, ok, err := LessonText.Get(v, x); err != nil || ok || got != nil {
+			t.Fatalf("LessonText.Get(x): %d bytes, %v, %v; want nil, false and nil", len(got), ok, err)
+		}
+	})
 
 	b, err = h.Register(0, "lesson")
 	if err != nil {
 		t.Fatal(err)
 	}
 	rz := b.Spawn(KindEch)
-	res, err = h.Flush()
+	res, err = h.Flush(bg)
 	if err != nil {
 		t.Fatalf("Flush of z: %v", err)
 	}
@@ -364,14 +386,16 @@ func TestBodyCap(t *testing.T) {
 	if err := Figures.Set(b, r, over[:CapFigures]); err != nil {
 		t.Fatalf("Figures.Set of %d bytes, the cap: %v", CapFigures, err)
 	}
-	res, err := h.Flush()
+	res, err := h.Flush(bg)
 	if err != nil {
 		t.Fatalf("Flush: %v", err)
 	}
 	id := spawned(t, res, []ecr.Ref{r})[0]
-	if got, ok, err := Figures.Get(h.Store, id); err != nil || !ok || !bytes.Equal(got, over[:CapFigures]) {
-		t.Fatalf("Figures.Get: %d bytes, %v, %v; want the %d bytes set", len(got), ok, err, CapFigures)
-	}
+	view(t, h, func(v *ecr.View) {
+		if got, ok, err := Figures.Get(v, id); err != nil || !ok || !bytes.Equal(got, over[:CapFigures]) {
+			t.Fatalf("Figures.Get: %d bytes, %v, %v; want the %d bytes set", len(got), ok, err, CapFigures)
+		}
+	})
 	if e, ok, err := GetEch(h.Engine, id); err != nil || !ok || e.Title.String() != "whole" {
 		t.Fatalf("GetEch: %q, %v, %v; the deed of a body and a component commits whole", e.Title.String(), ok, err)
 	}
@@ -385,7 +409,7 @@ func TestBodyCap(t *testing.T) {
 	Title.Set(other, ro, title)
 	b.Set(ecr.Of(id), CIDFigures, over)
 	Title.Set(b, ecr.Of(id), titleOf(t, "changed"))
-	_, err = h.Flush()
+	_, err = h.Flush(bg)
 	want = fmt.Sprintf("body %d \"figures\" holds %d bytes, at most %d", CIDFigures, CapFigures+1, CapFigures)
 	if !errors.Is(err, ecr.ErrOp) || !strings.Contains(err.Error(), want) {
 		t.Fatalf("Flush of a body over its cap: %v; want an error that matches ErrOp and holds %q", err, want)
@@ -394,18 +418,20 @@ func TestBodyCap(t *testing.T) {
 		t.Fatalf("after the refused flush, At %d; want %d", h.Engine.At(), at)
 	}
 	var held []ecr.Row
-	err = h.Store.Rows(KindEch, []ecr.ID{id}, func(s uint64, src ecr.RowSource) error {
-		if s != seq {
-			return fmt.Errorf("the store's seq %d; want %d", s, seq)
+	err = h.Store.View(bg, func(v *ecr.View) error {
+		if v.Seq() != seq {
+			return fmt.Errorf("the store's seq %d; want %d", v.Seq(), seq)
 		}
-		var r ecr.Row
-		for {
-			more, err := src.Next(&r)
-			if err != nil || !more {
-				return err
+		return v.Rows(KindEch, []ecr.ID{id}, func(src ecr.RowSource) error {
+			var r ecr.Row
+			for {
+				more, err := src.Next(&r)
+				if err != nil || !more {
+					return err
+				}
+				held = append(held, ecr.Row{Entity: r.Entity, CID: r.CID, Value: slices.Clone(r.Value)})
 			}
-			held = append(held, ecr.Row{Entity: r.Entity, CID: r.CID, Value: slices.Clone(r.Value)})
-		}
+		})
 	})
 	if err != nil {
 		t.Fatal(err)

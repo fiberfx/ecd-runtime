@@ -39,7 +39,7 @@ func TestResultLog(t *testing.T) {
 	c := bufs[2].Spawn(kindAll)
 	bufs[2].Set(c, cidOne, []byte("cccccccc"))
 	bufs[2].Unset(c, cidOne)
-	res, err := h.Flush()
+	res, err := h.Flush(bg)
 	if err != nil {
 		t.Fatalf("Flush: %v", err)
 	}
@@ -63,7 +63,7 @@ func TestResultLog(t *testing.T) {
 	}
 
 	bufs[1].Set(ecr.Of(ghost), cidOne, []byte("bbbbbbbb"))
-	if res, err := h.Flush(); err != nil || res.Seq != 0 || res.Committed != nil {
+	if res, err := h.Flush(bg); err != nil || res.Seq != 0 || res.Committed != nil {
 		t.Errorf("a flush whose one deed was refused: Seq %d, Committed %v, %v; want 0, nil and nil", res.Seq,
 			res.Committed, err)
 	}

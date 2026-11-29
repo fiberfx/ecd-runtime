@@ -8,15 +8,16 @@ import (
 
 	"github.com/fiberfx/ecd-runtime/go/ecr"
 	"github.com/fiberfx/ecd-runtime/go/sqlite"
+	"github.com/fiberfx/ecd-runtime/go/store"
 )
 
 // TestReaderRead holds criterion A3 of story 49: on a reader that sqlite.OpenReader opened beside the owner of a host,
-// ReadCnv, ReadCnvOne, ReadSes, Turn.ScanAt and Turn.Scan answer what they answer on the host's Store, the same seq
-// and the same entities; after a flush of the owner, the reader's reads answer the new seq and values.
+// ReadCnv, ReadCnvOne, ReadSes and Turn.Scan in one view answer what they answer in a view of the host's Store, the
+// same seq and the same entities; after a flush of the owner, the reader's next view answers the new seq and values.
 func TestReaderRead(t *testing.T) {
-	var _ ecr.StoreReader = (*sqlite.Reader)(nil)
+	var _ store.Viewer = (*sqlite.Reader)(nil)
 	path := filepath.Join(t.TempDir(), "llm.db")
-	h, err := ecr.Open(ecr.Options{Path: path, Create: true, Catalog: Catalog(), Minter: &countMinter{},
+	h, err := ecr.Open(bg, ecr.Options{Path: path, Create: true, Catalog: Catalog(), Minter: &countMinter{},
 		DeedKind: ecr.MustCode("ded")})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -39,7 +40,7 @@ func TestReaderRead(t *testing.T) {
 		refs = append(refs, SpawnCnv(b, v))
 	}
 	sr := SpawnSes(b, SesEntity{Session: model})
-	res, err := h.Flush()
+	res, err := h.Flush(bg)
 	if err != nil {
 		t.Fatalf("Flush: %v", err)
 	}
@@ -52,69 +53,80 @@ func TestReaderRead(t *testing.T) {
 		ids = append(ids, id)
 	}
 	cids, sid := ids[:4], ids[4]
-	r, err := sqlite.OpenReader(path)
+	r, err := sqlite.OpenReader(bg, path)
 	if err != nil {
 		t.Fatalf("OpenReader: %v", err)
 	}
 	t.Cleanup(func() { r.Close() })
 
-	same := func(when string) {
+	// answers is what the reads of one view of a store give.
+	type answers struct {
+		at    uint64
+		cnv   map[ecr.ID]CnvEntity
+		one   map[ecr.ID]CnvEntity
+		ses   map[ecr.ID]SesEntity
+		seen  []ecr.ID
+		turns []uint32
+	}
+	read := func(t *testing.T, s store.Viewer) answers {
 		t.Helper()
-		oat, owner, err := ReadCnv(h.Store, cids)
-		if err != nil {
-			t.Fatalf("ReadCnv of the owner %s: %v", when, err)
-		}
-		rat, read, err := ReadCnv(r, cids)
-		if err != nil || rat != oat || !maps.Equal(read, owner) || len(read) != len(cids) {
-			t.Errorf("ReadCnv of the reader %s: seq %d, %+v, %v; the owner answers %d, %+v", when, rat, read, err, oat, owner)
-		}
-		for _, id := range cids {
-			at, v, ok, err := ReadCnvOne(r, id)
-			if err != nil || !ok || at != oat || v != owner[id] {
-				t.Errorf("ReadCnvOne(%v) of the reader %s: seq %d, %+v, %v, %v; want %d, %+v", id, when, at, v, ok, err, oat,
-					owner[id])
+		a := answers{one: map[ecr.ID]CnvEntity{}}
+		err := s.View(bg, func(v *ecr.View) error {
+			a.at = v.Seq()
+			var err error
+			if a.cnv, err = ReadCnv(v, cids); err != nil {
+				return err
 			}
-		}
-		_, oses, _ := ReadSes(h.Store, []ecr.ID{sid})
-		if _, rses, err := ReadSes(r, []ecr.ID{sid}); err != nil || !maps.Equal(rses, oses) || len(rses) != 1 {
-			t.Errorf("ReadSes of the reader %s: %+v, %v; the owner answers %+v", when, rses, err, oses)
-		}
-		scan := func(s ecr.Scanner) (uint64, []ecr.ID, []uint32) {
-			var seen []ecr.ID
-			var seqs []uint32
-			at, err := Turn.ScanAt(s, KindCnv, ecr.ID{}, func(id ecr.ID, v TurnValue) error {
-				seen, seqs = append(seen, id), append(seqs, v.Seq)
+			for _, id := range cids {
+				one, ok, err := ReadCnvOne(v, id)
+				if err != nil {
+					return err
+				}
+				if ok {
+					a.one[id] = one
+				}
+			}
+			if a.ses, err = ReadSes(v, []ecr.ID{sid}); err != nil {
+				return err
+			}
+			return Turn.Scan(v, KindCnv, ecr.ID{}, func(id ecr.ID, tv TurnValue) error {
+				a.seen, a.turns = append(a.seen, id), append(a.turns, tv.Seq)
 				return nil
 			})
-			if err != nil {
-				t.Fatalf("Turn.ScanAt %s: %v", when, err)
-			}
-			return at, seen, seqs
+		})
+		if err != nil {
+			t.Fatalf("the reads of a view: %v", err)
 		}
-		oat2, oseen, oseqs := scan(h.Store)
-		rat2, rseen, rseqs := scan(r)
-		if rat2 != oat2 || oat2 != oat || !slices.Equal(rseen, oseen) || !slices.Equal(rseqs, oseqs) || len(rseen) != 4 {
-			t.Errorf("Turn.ScanAt of the reader %s: seq %d, %v with %v; the owner answers %d, %v with %v", when, rat2, rseen,
-				rseqs, oat2, oseen, oseqs)
+		return a
+	}
+	same := func(when string) {
+		t.Helper()
+		owner, reader := read(t, h.Store), read(t, r)
+		if reader.at != owner.at || !maps.Equal(reader.cnv, owner.cnv) || len(reader.cnv) != len(cids) {
+			t.Errorf("ReadCnv of the reader %s: seq %d, %+v; the owner answers %d, %+v", when, reader.at, reader.cnv,
+				owner.at, owner.cnv)
 		}
-		var scanned []ecr.ID
-		if err := Turn.Scan(r, KindCnv, ecr.ID{}, func(id ecr.ID, _ TurnValue) error {
-			scanned = append(scanned, id)
-			return nil
-		}); err != nil || !slices.Equal(scanned, oseen) {
-			t.Errorf("Turn.Scan of the reader %s: %v, %v; want %v", when, scanned, err, oseen)
+		if !maps.Equal(reader.one, owner.cnv) {
+			t.Errorf("ReadCnvOne of the reader %s: %+v; the owner's ReadCnv answers %+v", when, reader.one, owner.cnv)
+		}
+		if !maps.Equal(reader.ses, owner.ses) || len(reader.ses) != 1 {
+			t.Errorf("ReadSes of the reader %s: %+v; the owner answers %+v", when, reader.ses, owner.ses)
+		}
+		if !slices.Equal(reader.seen, owner.seen) || !slices.Equal(reader.turns, owner.turns) || len(reader.seen) != 4 {
+			t.Errorf("Turn.Scan of the reader %s: %v with %v; the owner answers %v with %v", when, reader.seen,
+				reader.turns, owner.seen, owner.turns)
 		}
 	}
 	same("after the first flush")
 	for _, id := range cids {
 		Turn.Set(b, ecr.Of(id), TurnValue{Seq: 99})
 	}
-	moved, err := h.Flush()
+	moved, err := h.Flush(bg)
 	if err != nil {
 		t.Fatalf("Flush: %v", err)
 	}
-	if at, _, err := ReadCnv(r, cids); err != nil || at != moved.Seq {
-		t.Errorf("ReadCnv of the reader after a flush: seq %d, %v; want %d", at, err, moved.Seq)
+	if a := read(t, r); a.at != moved.Seq {
+		t.Errorf("the reader's view after a flush: seq %d; want %d", a.at, moved.Seq)
 	}
 	same("after a second flush")
 }

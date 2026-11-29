@@ -4,11 +4,9 @@ import (
 	"errors"
 	"maps"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecd"
 	"github.com/fiberfx/ecd-runtime/go/ecr"
 )
 
@@ -16,15 +14,12 @@ import (
 // of the Store answer, at the seq of the last flush, the whole entities that were flushed, each optional component as
 // its Has field, and what GetCnv and GetArc answer on the engine; a cnv with no usage, a destroyed cnv and an eid never
 // minted are absent. After a reopen the engine holds the Touched kind ses Cold, and GetSes answers ErrMiss, while
-// ReadSes and ReadSesOne read it from the store. An arc among the ids of ReadCnv answers ErrKind. ecr.StoreReader is
-// ecd.StoreReader, and the Store of a Host is one.
+// ReadSes and ReadSesOne read it from the store. An arc among the ids of ReadCnv answers ErrKind. The reads of the
+// Store are the reads of a view of it, all at the view's seq.
 func TestStoreRead(t *testing.T) {
-	if reflect.TypeFor[ecr.StoreReader]() != reflect.TypeFor[ecd.StoreReader]() {
-		t.Fatal("ecr.StoreReader is not ecd.StoreReader")
-	}
 	o := ecr.Options{Path: filepath.Join(t.TempDir(), "llm.db"), Create: true, Catalog: Catalog(),
 		Minter: &countMinter{}, DeedKind: ecr.MustCode("ded")}
-	h, err := ecr.Open(o)
+	h, err := ecr.Open(bg, o)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -68,7 +63,7 @@ func TestStoreRead(t *testing.T) {
 		ar = append(ar, SpawnArc(b, v))
 	}
 	sr := SpawnSes(b, SesEntity{Session: model})
-	res, err := h.Flush()
+	res, err := h.Flush(bg)
 	if err != nil {
 		t.Fatalf("Flush: %v", err)
 	}
@@ -83,7 +78,7 @@ func TestStoreRead(t *testing.T) {
 	}
 	cids, aids, pid, sid := spawned(cr...), spawned(ar...), spawned(part)[0], spawned(sr)[0]
 	b.Destroy(ecr.Of(cids[1]))
-	if res, err = h.Flush(); err != nil || res.Seq == 0 {
+	if res, err = h.Flush(bg); err != nil || res.Seq == 0 {
 		t.Fatalf("Flush of the destroy: seq %d, %v", res.Seq, err)
 	}
 	never, err := ecr.FromParts(System, CodeCnv, startMs, 1, 997)
@@ -92,15 +87,43 @@ func TestStoreRead(t *testing.T) {
 	}
 
 	ids := append(slices.Clone(cids), pid, never)
-	at, got, err := ReadCnv(h.Store, ids)
-	if err != nil || at != res.Seq {
-		t.Fatalf("ReadCnv: seq %d, %v; want %d, nil", at, err, res.Seq)
-	}
 	want := map[ecr.ID]CnvEntity{}
 	for i, id := range cids {
 		if i != 1 {
 			want[id] = cnvs[i]
 		}
+	}
+	var got map[ecr.ID]CnvEntity
+	err = h.Store.View(bg, func(v *ecr.View) error {
+		if v.Seq() != res.Seq {
+			t.Errorf("the view's seq is %d; want %d", v.Seq(), res.Seq)
+		}
+		var err error
+		if got, err = ReadCnv(v, ids); err != nil {
+			t.Errorf("ReadCnv: %v; want nil", err)
+		}
+		gotArc, err := ReadArc(v, aids)
+		if err != nil || len(gotArc) != len(arcs) {
+			t.Fatalf("ReadArc: %d entities, %v; want %d, nil", len(gotArc), err, len(arcs))
+		}
+		for i, id := range aids {
+			if gotArc[id] != arcs[i] {
+				t.Errorf("ReadArc answers %+v for %v; want %+v", gotArc[id], id, arcs[i])
+			}
+			if v1, ok, err := ReadArcOne(v, id); err != nil || !ok || v1 != arcs[i] {
+				t.Errorf("ReadArcOne(%v): %+v, %v, %v; want %+v, true, nil", id, v1, ok, err, arcs[i])
+			}
+		}
+		if _, ok, err := ReadCnvOne(v, pid); ok || err != nil {
+			t.Errorf("ReadCnvOne of the cnv with no usage: %v, %v; want false and nil", ok, err)
+		}
+		if m, err := ReadCnv(v, []ecr.ID{cids[0], aids[0]}); !errors.Is(err, ecr.ErrKind) || m != nil {
+			t.Errorf("ReadCnv with an arc: %v, %v; want nil and ErrKind", m, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("View: %v", err)
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("ReadCnv answers %+v; want the five whole cnv that were flushed, %+v", got, want)
@@ -112,51 +135,39 @@ func TestStoreRead(t *testing.T) {
 			t.Errorf("GetCnv(%v) on the engine: %+v, %v, %v; ReadCnv of the store answers %+v, %v", id, v, ok, err, g, gok)
 		}
 	}
-	at, gotArc, err := ReadArc(h.Store, aids)
-	if err != nil || at != res.Seq || len(gotArc) != len(arcs) {
-		t.Fatalf("ReadArc: seq %d, %d entities, %v; want %d, %d, nil", at, len(gotArc), err, res.Seq, len(arcs))
-	}
-	for i, id := range aids {
-		if gotArc[id] != arcs[i] {
-			t.Errorf("ReadArc answers %+v for %v; want %+v", gotArc[id], id, arcs[i])
-		}
-		if at, v, ok, err := ReadArcOne(h.Store, id); err != nil || !ok || at != res.Seq || v != arcs[i] {
-			t.Errorf("ReadArcOne(%v): seq %d, %+v, %v, %v; want %d, %+v, true, nil", id, at, v, ok, err, res.Seq, arcs[i])
-		}
-	}
-	if _, _, ok, err := ReadCnvOne(h.Store, pid); ok || err != nil {
-		t.Errorf("ReadCnvOne of the cnv with no usage: %v, %v; want false and nil", ok, err)
-	}
-	if _, m, err := ReadCnv(h.Store, []ecr.ID{cids[0], aids[0]}); !errors.Is(err, ecr.ErrKind) || m != nil {
-		t.Errorf("ReadCnv with an arc: %v, %v; want nil and ErrKind", m, err)
-	}
 
 	if err := h.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 	o.Create = false
-	if h, err = ecr.Open(o); err != nil {
+	if h, err = ecr.Open(bg, o); err != nil {
 		t.Fatalf("Open of the store: %v", err)
 	}
 	t.Cleanup(func() { h.Close() })
 	if _, ok, err := GetSes(h.Engine, sid); ok || !errors.Is(err, ecr.ErrMiss) {
 		t.Fatalf("GetSes after the reopen: %v, %v; want ErrMiss from the engine", ok, err)
 	}
-	at, ses, err := ReadSes(h.Store, []ecr.ID{sid})
-	if err != nil || at != res.Seq || !maps.Equal(ses, map[ecr.ID]SesEntity{sid: {Session: model}}) {
-		t.Errorf("ReadSes after the reopen: seq %d, %+v, %v; want %d and the session", at, ses, err, res.Seq)
-	}
-	if at, v, ok, err := ReadSesOne(h.Store, sid); err != nil || !ok || at != res.Seq || v.Session != model {
-		t.Errorf("ReadSesOne after the reopen: seq %d, %+v, %v, %v; want %d, the session, true, nil", at, v, ok, err, res.Seq)
+	err = h.Store.View(bg, func(v *ecr.View) error {
+		ses, err := ReadSes(v, []ecr.ID{sid})
+		if err != nil || v.Seq() != res.Seq || !maps.Equal(ses, map[ecr.ID]SesEntity{sid: {Session: model}}) {
+			t.Errorf("ReadSes after the reopen: seq %d, %+v, %v; want %d and the session", v.Seq(), ses, err, res.Seq)
+		}
+		if one, ok, err := ReadSesOne(v, sid); err != nil || !ok || one.Session != model {
+			t.Errorf("ReadSesOne after the reopen: %+v, %v, %v; want the session, true, nil", one, ok, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("View after the reopen: %v", err)
 	}
 }
 
-// TestScanAtHost holds story 49's seq of a scan on a host over a new owner store: Turn.ScanAt of the Store returns the
-// seq of the last flush and yields every cnv with its Turn; a Flush from its f commits, at the next seq, and the scan
-// still yields the values and returns the seq that it read at; the next ScanAt returns the new seq with the new values.
-// Turn.Scan, whose callback is unchanged, yields the same entities.
-func TestScanAtHost(t *testing.T) {
-	h, err := ecr.Open(ecr.Options{Path: filepath.Join(t.TempDir(), "llm.db"), Create: true, Catalog: Catalog(),
+// TestScanSeqHost holds story 49's seq of a scan on a host over a new owner store: Turn.Scan in a view of the Store
+// reads at the seq of the last flush, v.Seq(), and yields every cnv with its Turn; a Flush from its f commits, at the
+// next seq, and the scan still yields the values and the view still reads at the seq that it began at; the next view
+// reads the new seq with the new values.
+func TestScanSeqHost(t *testing.T) {
+	h, err := ecr.Open(bg, ecr.Options{Path: filepath.Join(t.TempDir(), "llm.db"), Create: true, Catalog: Catalog(),
 		Minter: &countMinter{}, DeedKind: ecr.MustCode("ded")})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -170,7 +181,7 @@ func TestScanAtHost(t *testing.T) {
 	for i := range 3 {
 		refs = append(refs, SpawnCnv(b, CnvEntity{Turn: TurnValue{Seq: uint32(10 + i)}}))
 	}
-	res, err := h.Flush()
+	res, err := h.Flush(bg)
 	if err != nil || res.Seq == 0 {
 		t.Fatalf("Flush: seq %d, %v", res.Seq, err)
 	}
@@ -188,42 +199,43 @@ func TestScanAtHost(t *testing.T) {
 		seen  []ecr.ID
 		seqs  []uint32
 		moved ecr.Result
+		at    uint64
 	)
-	at, err := Turn.ScanAt(h.Store, KindCnv, ecr.ID{}, func(id ecr.ID, v TurnValue) error {
-		seen, seqs = append(seen, id), append(seqs, v.Seq)
-		if len(seen) > 1 {
-			return nil
-		}
-		for _, x := range ids {
-			Turn.Set(b, ecr.Of(x), TurnValue{Seq: 100})
-		}
-		var err error
-		moved, err = h.Flush()
+	err = h.Store.View(bg, func(v *ecr.View) error {
+		err := Turn.Scan(v, KindCnv, ecr.ID{}, func(id ecr.ID, tv TurnValue) error {
+			seen, seqs = append(seen, id), append(seqs, tv.Seq)
+			if len(seen) > 1 {
+				return nil
+			}
+			for _, x := range ids {
+				Turn.Set(b, ecr.Of(x), TurnValue{Seq: 100})
+			}
+			var err error
+			moved, err = h.Flush(bg)
+			return err
+		})
+		at = v.Seq()
 		return err
 	})
 	if err != nil || at != res.Seq {
-		t.Fatalf("Turn.ScanAt with a Flush from f: seq %d, %v; want %d, nil", at, err, res.Seq)
+		t.Fatalf("Turn.Scan with a Flush from f: seq %d, %v; want %d, nil", at, err, res.Seq)
 	}
 	if moved.Seq != res.Seq+1 {
 		t.Errorf("the Flush from f committed at seq %d; want %d", moved.Seq, res.Seq+1)
 	}
 	if !slices.Equal(seen, ids) || !slices.Equal(seqs, []uint32{10, 11, 12}) {
-		t.Errorf("Turn.ScanAt yields %v with %v; want %v with the values at seq %d, [10 11 12]", seen, seqs, ids, at)
+		t.Errorf("Turn.Scan yields %v with %v; want %v with the values at seq %d, [10 11 12]", seen, seqs, ids, at)
 	}
 	seen, seqs = nil, nil
-	at, err = Turn.ScanAt(h.Store, KindCnv, ecr.ID{}, func(id ecr.ID, v TurnValue) error {
-		seen, seqs = append(seen, id), append(seqs, v.Seq)
-		return nil
+	err = h.Store.View(bg, func(v *ecr.View) error {
+		at = v.Seq()
+		return Turn.Scan(v, KindCnv, ecr.ID{}, func(id ecr.ID, tv TurnValue) error {
+			seen, seqs = append(seen, id), append(seqs, tv.Seq)
+			return nil
+		})
 	})
 	if err != nil || at != moved.Seq || !slices.Equal(seen, ids) || !slices.Equal(seqs, []uint32{100, 100, 100}) {
-		t.Errorf("Turn.ScanAt after the Flush: seq %d, %v, %v with %v; want %d, nil, %v with [100 100 100]", at, err, seen,
+		t.Errorf("Turn.Scan after the Flush: seq %d, %v, %v with %v; want %d, nil, %v with [100 100 100]", at, err, seen,
 			seqs, moved.Seq, ids)
-	}
-	seen = nil
-	if err := Turn.Scan(h.Store, KindCnv, ecr.ID{}, func(id ecr.ID, _ TurnValue) error {
-		seen = append(seen, id)
-		return nil
-	}); err != nil || !slices.Equal(seen, ids) {
-		t.Errorf("Turn.Scan yields %v, %v; want %v", seen, err, ids)
 	}
 }

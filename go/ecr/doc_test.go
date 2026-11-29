@@ -24,7 +24,7 @@ func flat(s string) string { return strings.Join(strings.Fields(strings.ReplaceA
 
 // TestHydrateDoc holds criterion A2 of story 47: the doc of the facade's type Engine and the README's "Reading after a
 // restart" state that Hydrate of an All kind replaces every entity of that kind and that after Open a host does not
-// call it; and the behaviour they name holds on the engine of Open: a Hydrate of the rows of one entity that Store.Rows
+// call it; and the behaviour they name holds on the engine of Open: a Hydrate of the rows of one entity that a view's Rows
 // read leaves the other entity of the Warm All kind answering ErrAbsent, a false 404 (bad case).
 func TestHydrateDoc(t *testing.T) {
 	f, err := parser.ParseFile(token.NewFileSet(), "ecr.go", nil, parser.ParseComments)
@@ -75,8 +75,10 @@ func TestHydrateDoc(t *testing.T) {
 	if _, err := h.Engine.Get(yid, cidOne, nil); err != nil {
 		t.Fatalf("before the read-through: Get(y) %v; want its value", err)
 	}
-	err = h.Store.Rows(kindAll, []ecr.ID{xid}, func(at uint64, src ecr.RowSource) error {
-		return h.Engine.Hydrate(kindAll, at, src)
+	err = h.Store.View(bg, func(v *ecr.View) error {
+		return v.Rows(kindAll, []ecr.ID{xid}, func(src ecr.RowSource) error {
+			return h.Engine.Hydrate(kindAll, v.Seq(), src)
+		})
 	})
 	if err != nil {
 		t.Fatalf("the read-through of x: %v", err)

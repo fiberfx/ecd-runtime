@@ -11,25 +11,27 @@ import (
 )
 
 // readsAsStore fails the test unless the engine of h is at the store's seq and Engine.Get of each component of the
-// catalog, for every eid of ids, of kind k, gives the bytes that Store.Rows reads, or ErrAbsent where the store holds
-// no value.
+// catalog, for every eid of ids, of kind k, gives the bytes that Rows in a view of the store reads, or ErrAbsent where
+// the store holds no value.
 func readsAsStore(t *testing.T, h *ecr.Host, k ecr.Kind, ids []ecr.ID) {
 	t.Helper()
 	held := map[ecr.ID]map[ecr.CID][]byte{}
 	var at uint64
-	err := h.Store.Rows(k, ids, func(seq uint64, src ecr.RowSource) error {
-		at = seq
-		var r ecr.Row
-		for {
-			more, err := src.Next(&r)
-			if err != nil || !more {
-				return err
+	err := h.Store.View(bg, func(v *ecr.View) error {
+		at = v.Seq()
+		return v.Rows(k, ids, func(src ecr.RowSource) error {
+			var r ecr.Row
+			for {
+				more, err := src.Next(&r)
+				if err != nil || !more {
+					return err
+				}
+				if held[r.Entity] == nil {
+					held[r.Entity] = map[ecr.CID][]byte{}
+				}
+				held[r.Entity][r.CID] = slices.Clone(r.Value)
 			}
-			if held[r.Entity] == nil {
-				held[r.Entity] = map[ecr.CID][]byte{}
-			}
-			held[r.Entity][r.CID] = slices.Clone(r.Value)
-		}
+		})
 	})
 	if err != nil {
 		t.Fatalf("Rows(%v): %v", k, err)
@@ -55,13 +57,13 @@ func readsAsStore(t *testing.T, h *ecr.Host, k ecr.Kind, ids []ecr.ID) {
 // generated handles and ecd.Engine read every entity of the All kinds cnv and arc from the engine, not ErrCold, and
 // each read equals the store at At(). GetCnv and GetArc give the entities that were flushed, an optional component
 // unset after the spawn reads as absent, Pinned.Has gives the tag, a destroyed entity reads as absent, and Engine.Get
-// of each component gives the bytes that Store.Rows reads, or ErrAbsent where the store holds none. After a further
-// flush, applied to the Warm kinds, the reads equal the store again. The violating half: Open does not hydrate the
-// Touched kind ses, so Session.Get of its entity answers ErrMiss.
+// of each component gives the bytes that Rows in a view of the store reads, or ErrAbsent where the store holds none.
+// After a further flush, applied to the Warm kinds, the reads equal the store again. The violating half: Open does not
+// hydrate the Touched kind ses, so Session.Get of its entity answers ErrMiss.
 func TestReadHost(t *testing.T) {
 	o := ecr.Options{Path: filepath.Join(t.TempDir(), "llm.db"), Create: true, Catalog: Catalog(),
 		Minter: &countMinter{}, DeedKind: ecr.MustCode("ded")}
-	h, err := ecr.Open(o)
+	h, err := ecr.Open(bg, o)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -112,7 +114,7 @@ func TestReadHost(t *testing.T) {
 		ar = append(ar, SpawnArc(b, v))
 	}
 	sr := SpawnSes(b, SesEntity{Session: model})
-	res, err := h.Flush()
+	res, err := h.Flush(bg)
 	if err != nil {
 		t.Fatalf("Flush: %v", err)
 	}
@@ -138,7 +140,7 @@ func TestReadHost(t *testing.T) {
 	cnvs[3].Parent, cnvs[3].HasParent = ParentValue{}, false
 	Score.Unset(b, ecr.Of(aids[1]))
 	arcs[1].Score, arcs[1].HasScore = 0, false
-	if _, err := h.Flush(); err != nil {
+	if _, err := h.Flush(bg); err != nil {
 		t.Fatalf("Flush: %v", err)
 	}
 	if err := h.Close(); err != nil {
@@ -146,7 +148,7 @@ func TestReadHost(t *testing.T) {
 	}
 
 	o.Create = false
-	h, err = ecr.Open(o)
+	h, err = ecr.Open(bg, o)
 	if err != nil {
 		t.Fatalf("Open of the store: %v", err)
 	}
@@ -195,7 +197,7 @@ func TestReadHost(t *testing.T) {
 	arcs[0].Turn = TurnValue{Seq: 200, Open: true}
 	Turn.Set(b, ecr.Of(aids[0]), arcs[0].Turn)
 	b.Destroy(ecr.Of(aids[2]))
-	res, err = h.Flush()
+	res, err = h.Flush(bg)
 	if err != nil {
 		t.Fatalf("Flush: %v", err)
 	}

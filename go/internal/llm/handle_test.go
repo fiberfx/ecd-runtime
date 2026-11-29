@@ -67,11 +67,11 @@ func handleMake(t *testing.T) handleValues {
 // handleFlush flushes the buffer of h and requires no error and one deed answered Committed.
 func handleFlush(t *testing.T, h *harness) {
 	t.Helper()
-	res, err := h.run.Flush()
+	res, err := h.run.Flush(bg)
 	if err != nil {
 		t.Fatalf("Flush: %v", err)
 	}
-	if len(res.Outcomes) != 1 || res.Outcomes[0] != rt.Committed {
+	if len(res.Outcomes) != 1 || res.Outcomes[0] != ecd.Committed {
 		t.Fatalf("Flush: outcomes %v, want one Committed", res.Outcomes)
 	}
 }

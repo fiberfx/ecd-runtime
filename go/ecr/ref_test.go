@@ -35,9 +35,11 @@ func logged(t *testing.T, h *ecr.Host, after uint64) ([]uint64, []ecr.Deed) {
 	t.Helper()
 	var seqs []uint64
 	var deeds []ecr.Deed
-	err := h.Store.Log(after, func(seq uint64, d ecr.Deed) error {
-		seqs, deeds = append(seqs, seq), append(deeds, d)
-		return nil
+	err := h.Store.View(bg, func(v *ecr.View) error {
+		return v.Log(after, func(seq uint64, _ int64, d ecr.Deed) error {
+			seqs, deeds = append(seqs, seq), append(deeds, d)
+			return nil
+		})
 	})
 	if err != nil {
 		t.Fatalf("Log(%d): %v", after, err)
@@ -46,7 +48,7 @@ func logged(t *testing.T, h *ecr.Host, after uint64) ([]uint64, []ecr.Deed) {
 }
 
 // TestRefHost holds criterion A1 of story 48 on the SQLite store: a buffer that spawns a course and five lessons, each
-// lesson's course set by SetRef to the course's placeholder, commits one deed; Store.Log shows that one deed, and its
+// lesson's course set by SetRef to the course's placeholder, commits one deed; the store's Log shows that one deed, and its
 // ops hold the eid minted for the course, which the engine answers before and after a reopen. A deed whose store
 // refuses one op commits neither the course nor its lessons, and a SetRef to another buffer's placeholder refuses the
 // flush with ErrRef naming the component, with nothing committed (bad input).
@@ -121,7 +123,7 @@ func TestRefHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	buf.SetRef(ecr.Of(ghost), cidCourse, crs2)
-	res, err = h.Flush()
+	res, err = h.Flush(bg)
 	if err != nil || res.Seq != 0 || res.Outcomes[0] != ecr.Refused {
 		t.Fatalf("a deed with a set the store refuses: Seq %d, outcomes %v, %v; want 0, Refused and nil", res.Seq,
 			res.Outcomes, err)
@@ -141,7 +143,7 @@ func TestRefHost(t *testing.T) {
 	q := buf.Spawn(kindCrs)
 	buf.Set(q, cidOne, value(cidOne, 8))
 	other.SetRef(other.Spawn(kindLsn), cidCourse, q)
-	_, err = h.Flush()
+	_, err = h.Flush(bg)
 	if !errors.Is(err, ecr.ErrRef) || !strings.Contains(err.Error(), `system "other" record 1: component 4: `) {
 		t.Errorf("a SetRef to another buffer's placeholder: %v; want ErrRef naming the record and component 4", err)
 	}

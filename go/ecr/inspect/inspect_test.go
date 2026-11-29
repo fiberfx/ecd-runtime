@@ -2,6 +2,7 @@ package inspect_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -17,9 +18,12 @@ import (
 	eid "github.com/fiberfx/ecd-id/go"
 	"github.com/fiberfx/ecd-runtime/go/ecd"
 	"github.com/fiberfx/ecd-runtime/go/ecr/inspect"
-	"github.com/fiberfx/ecd-runtime/go/rt"
 	"github.com/fiberfx/ecd-runtime/go/sqlite"
+	"github.com/fiberfx/ecd-runtime/go/store"
 )
+
+// bg is the context of the tests' calls that no test cancels.
+var bg = context.Background()
 
 // fixture is an owner store of the catalog testdata/inspect.catalog.json, built by commits, and the owner that holds
 // it for the whole test. Its seqs:
@@ -38,8 +42,8 @@ type fixture struct {
 	t              [4]ecd.TraceID
 	s              [6]ecd.SpanID
 	note           []byte
-	refused        []rt.Outcome // the outcomes of seq 5
-	before, after  int64        // Unix ms around the commits
+	refused        []ecd.Outcome // the outcomes of seq 5
+	before, after  int64         // Unix ms around the commits
 }
 
 var (
@@ -114,10 +118,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	dir := t.TempDir()
 	f := &fixture{store: filepath.Join(dir, "app.db"), catalog: filepath.Join("testdata", "inspect.catalog.json")}
-	if err := sqlite.Create(f.store); err != nil {
-		t.Fatal(err)
-	}
-	owner, err := sqlite.Open(f.store)
+	owner, err := sqlite.Create(bg, f.store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,10 +141,10 @@ func newFixture(t *testing.T) *fixture {
 		return ecd.Op{Code: ecd.OpSet, Entity: id, CID: c, Value: v}
 	}
 	op := func(code ecd.OpCode, id eid.ID, c ecd.CID) ecd.Op { return ecd.Op{Code: code, Entity: id, CID: c} }
-	commit := func(want uint64, deeds ...ecd.Deed) []rt.Outcome {
+	commit := func(want uint64, deeds ...ecd.Deed) []ecd.Outcome {
 		t.Helper()
-		out := make([]rt.Outcome, len(deeds))
-		seq, err := owner.Commit(deeds, out)
+		out := make([]ecd.Outcome, len(deeds))
+		seq, err := owner.Commit(bg, deeds, out)
 		if err != nil || seq != want {
 			t.Fatalf("commit: seq %d, %v; want seq %d", seq, err, want)
 		}
@@ -384,7 +385,7 @@ func TestDeed(t *testing.T) {
 // and no history names it; every deed named has the outcome "committed".
 func TestOutcome(t *testing.T) {
 	f := newFixture(t)
-	if len(f.refused) != 2 || f.refused[0] != rt.Refused || f.refused[1] != rt.Committed {
+	if len(f.refused) != 2 || f.refused[0] != ecd.Refused || f.refused[1] != ecd.Committed {
 		t.Fatalf("outcomes of seq 5: %v", f.refused)
 	}
 	_, err := inspect.Inspect(f.d[6].String(), inspect.Options{Store: f.store, Catalog: f.catalog})
@@ -475,7 +476,7 @@ func TestMissingStore(t *testing.T) {
 // TestBesideOwner: inspect reads while an owner holds the store, takes no lock, and sees each commit of the owner.
 func TestBesideOwner(t *testing.T) {
 	f := newFixture(t)
-	if s, err := sqlite.Open(f.store); !errors.Is(err, sqlite.ErrHeld) {
+	if s, err := sqlite.Open(bg, f.store); !errors.Is(err, store.ErrHeld) {
 		if s != nil {
 			s.Close()
 		}
@@ -484,8 +485,8 @@ func TestBesideOwner(t *testing.T) {
 	if rep := f.inspect(t, f.x, false); rep.Seq != 6 {
 		t.Fatalf("x at seq %d, want 6", rep.Seq)
 	}
-	out := make([]rt.Outcome, 1)
-	if seq, err := f.owner.Commit([]ecd.Deed{{ID: mint(t, sysApp, kindEch, 200), TraceID: f.t[3], Ops: []ecd.Op{{
+	out := make([]ecd.Outcome, 1)
+	if seq, err := f.owner.Commit(bg, []ecd.Deed{{ID: mint(t, sysApp, kindEch, 200), TraceID: f.t[3], Ops: []ecd.Op{{
 		Code: ecd.OpSet, Entity: f.x, CID: 1, Value: text("live", 32)}}}}, out); err != nil || seq != 7 {
 		t.Fatalf("owner commit beside inspect: seq %d, %v", seq, err)
 	}

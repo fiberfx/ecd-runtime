@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -10,9 +11,11 @@ import (
 
 	eid "github.com/fiberfx/ecd-id/go"
 	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/rt"
 	"github.com/fiberfx/ecd-runtime/go/sqlite"
 )
+
+// bg is the context of the tests' calls that no test cancels.
+var bg = context.Background()
 
 const catalog = "../../inspect/testdata/inspect.catalog.json"
 
@@ -29,10 +32,7 @@ func mint(t *testing.T, kind string, n uint32) eid.ID {
 func store(t *testing.T) (path string, x, d eid.ID) {
 	t.Helper()
 	path = filepath.Join(t.TempDir(), "app.db")
-	if err := sqlite.Create(path); err != nil {
-		t.Fatal(err)
-	}
-	owner, err := sqlite.Open(path)
+	owner, err := sqlite.Create(bg, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,8 +43,8 @@ func store(t *testing.T) (path string, x, d eid.ID) {
 	copy(title[1:], "hello")
 	tr, _ := ecd.ParseTraceID("0af7651916cd43dd8448eb211c80319c")
 	sp, _ := ecd.ParseSpanID("b7ad6b7169203331")
-	out := make([]rt.Outcome, 1)
-	if _, err := owner.Commit([]ecd.Deed{{ID: d, TraceID: tr, SpanID: sp, Ops: []ecd.Op{{Code: ecd.OpSpawn, Entity: x},
+	out := make([]ecd.Outcome, 1)
+	if _, err := owner.Commit(bg, []ecd.Deed{{ID: d, TraceID: tr, SpanID: sp, Ops: []ecd.Op{{Code: ecd.OpSpawn, Entity: x},
 		{Code: ecd.OpSet, Entity: x, CID: 1, Value: title}, {Code: ecd.OpSet, Entity: x, CID: 4, Value: []byte("a note")}}}},
 		out); err != nil {
 		t.Fatal(err)

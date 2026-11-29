@@ -3,7 +3,6 @@ package ecr_test
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -49,7 +48,7 @@ func Example() {
 	}
 	defer os.RemoveAll(dir)
 
-	h, err := ecr.Open(ecr.Options{
+	h, err := ecr.Open(bg, ecr.Options{
 		Path:     filepath.Join(dir, "app.db"),
 		Create:   true, // make the file; a later start leaves Create false
 		Catalog:  appCatalog(),
@@ -70,7 +69,7 @@ func Example() {
 	signup.Set(u, handle, []byte("ada-lace"))
 
 	// Flush commits the buffers to the store, then applies what committed to the engine.
-	res, err := h.Flush()
+	res, err := h.Flush(bg)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -91,55 +90,6 @@ func Example() {
 	// usr ada-lace
 }
 
-// start opens the store at path. The first run makes the file; every later run first calls Migrate, which brings a
-// store written by go/sqlite v0.5.x or earlier to the current schema and leaves a current store as it is.
-func start(path string, m ecr.Minter) (*ecr.Host, error) {
-	_, err := os.Stat(path)
-	create := errors.Is(err, fs.ErrNotExist)
-	if !create {
-		if err := ecr.Migrate(path); err != nil {
-			return nil, err // matches ecr.ErrSchema when the file is not an owner store
-		}
-	}
-	return ecr.Open(ecr.Options{Path: path, Create: create, Catalog: appCatalog(), Minter: m, DeedKind: appDeed})
-}
-
-// ExampleMigrate runs start twice: the first run makes the store and commits a deed, the second calls Migrate, which leaves the current store as it is, and opens it.
-func ExampleMigrate() {
-	dir, err := os.MkdirTemp("", "ecr-migrate")
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer os.RemoveAll(dir)
-	path := filepath.Join(dir, "app.db")
-	m := &appMinter{} // one Minter for the life of the process
-
-	h, err := start(path, m)
-	if err != nil {
-		log.Fatal(err)
-	}
-	signup, err := h.Register(0, "signup")
-	if err != nil {
-		log.Fatal(err)
-	}
-	signup.Set(signup.Spawn(user), handle, []byte("ada-lace"))
-	if _, err := h.Flush(); err != nil {
-		log.Fatal(err)
-	}
-	if err := h.Close(); err != nil {
-		log.Fatal(err)
-	}
-
-	h, err = start(path, m)
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer h.Close()
-	fmt.Println("engine at seq", h.Engine.At())
-	// Output:
-	// engine at seq 1
-}
-
 // Example_span attaches the trace id and span id of a request to a deed.
 func Example_span() {
 	dir, err := os.MkdirTemp("", "ecr-span")
@@ -147,7 +97,7 @@ func Example_span() {
 		log.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
-	h, err := ecr.Open(ecr.Options{Path: filepath.Join(dir, "app.db"), Create: true, Catalog: appCatalog(),
+	h, err := ecr.Open(bg, ecr.Options{Path: filepath.Join(dir, "app.db"), Create: true, Catalog: appCatalog(),
 		Minter: &appMinter{}, DeedKind: appDeed})
 	if err != nil {
 		log.Fatal(err)
@@ -169,20 +119,22 @@ func Example_span() {
 	}
 	signup.Span(trace, span) // the next deed of this buffer carries these ids
 	signup.Set(signup.Spawn(user), handle, []byte("ada-lace"))
-	if _, err := h.Flush(); err != nil {
+	if _, err := h.Flush(bg); err != nil {
 		log.Fatal(err)
 	}
 
 	// The flush reset the ids, so this deed carries none.
 	signup.Set(signup.Spawn(user), handle, []byte("bob-byte"))
-	if _, err := h.Flush(); err != nil {
+	if _, err := h.Flush(bg); err != nil {
 		log.Fatal(err)
 	}
 
 	// The store keeps each deed's ids with it; the zero values mean none.
-	err = h.Store.Log(0, func(seq uint64, d ecr.Deed) error {
-		fmt.Println(seq, d.TraceID, d.SpanID)
-		return nil
+	err = h.Store.View(bg, func(v *ecr.View) error {
+		return v.Log(0, func(seq uint64, _ int64, d ecr.Deed) error {
+			fmt.Println(seq, d.TraceID, d.SpanID)
+			return nil
+		})
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -199,7 +151,7 @@ func Example_model() {
 		log.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
-	h, err := ecr.Open(ecr.Options{Path: filepath.Join(dir, "app.db"), Create: true, Catalog: appCatalog(),
+	h, err := ecr.Open(bg, ecr.Options{Path: filepath.Join(dir, "app.db"), Create: true, Catalog: appCatalog(),
 		Minter: &appMinter{}, DeedKind: appDeed, Engine: ecrtest.NewModel})
 	if err != nil {
 		log.Fatal(err)
@@ -210,7 +162,7 @@ func Example_model() {
 		log.Fatal(err)
 	}
 	signup.Set(signup.Spawn(user), handle, []byte("ada-lace"))
-	if _, err := h.Flush(); err != nil {
+	if _, err := h.Flush(bg); err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println(h.Engine.Name(), "at seq", h.Engine.At())
@@ -231,17 +183,17 @@ func Example_errors() {
 	// Options that miss a required field are refused before any file is made.
 	bad := o
 	bad.Minter = nil
-	_, err = ecr.Open(bad)
+	_, err = ecr.Open(bg, bad)
 	fmt.Println("no Minter:", errors.Is(err, ecr.ErrConfig))
 
-	h, err := ecr.Open(o)
+	h, err := ecr.Open(bg, o)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer h.Close()
 
 	// Create refuses a path at which anything exists.
-	_, err = ecr.Open(o)
+	_, err = ecr.Open(bg, o)
 	fmt.Println("exists:", errors.Is(err, ecr.ErrExist))
 
 	// Open refuses a file that is not an owner store of the current schema.
@@ -249,7 +201,7 @@ func Example_errors() {
 	if err := os.WriteFile(empty, nil, 0o600); err != nil {
 		log.Fatal(err)
 	}
-	_, err = ecr.Open(ecr.Options{Path: empty, Catalog: appCatalog(), Minter: &appMinter{}, DeedKind: appDeed})
+	_, err = ecr.Open(bg, ecr.Options{Path: empty, Catalog: appCatalog(), Minter: &appMinter{}, DeedKind: appDeed})
 	fmt.Println("not a store:", errors.Is(err, ecr.ErrSchema))
 
 	// A deed that the store does not allow is not an error: its Outcome says so, and nothing is committed.
@@ -262,12 +214,12 @@ func Example_errors() {
 		log.Fatal(err)
 	}
 	rename.Set(ecr.Of(nobody), handle, []byte("nobody.."))
-	res, err := h.Flush()
+	res, err := h.Flush(bg)
 	fmt.Println("refused:", err == nil && res.Outcomes[0] == ecr.Refused, "seq", res.Seq)
 
 	// A record that names no entity refuses the whole flush.
 	rename.Set(ecr.Of(ecr.ID{}), handle, []byte("nobody.."))
-	_, err = h.Flush()
+	_, err = h.Flush(bg)
 	fmt.Println("no entity:", errors.Is(err, ecr.ErrRef))
 	// Output:
 	// no Minter: true

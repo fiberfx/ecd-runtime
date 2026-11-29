@@ -15,11 +15,45 @@ import (
 	"github.com/fiberfx/ecd-runtime/go/rt"
 )
 
-// scanStore is an ecd.Scanner over the stored values that the deeds of a fakeStore leave, replayed op by op: a
-// spawn makes an entity alive, a set stores a value, an unset drops it and a destroy drops every value.
+// scanStore is an ecd.Snapshot over the stored values that the deeds of a fakeStore leave, replayed op by op: a
+// spawn makes an entity alive, a set stores a value, an unset drops it and a destroy drops every value. Its reads are
+// those of a view over it, which view opens with ecd.RunView. rows counts the calls of Rows.
 type scanStore struct {
 	at    uint64
 	state map[eid.ID]map[ecd.CID][]byte
+	rows  int
+}
+
+var _ ecd.Snapshot = (*scanStore)(nil)
+
+// view calls f with a View over s at its seq and returns f's error.
+func (s *scanStore) view(f func(v *ecd.View) error) error { return ecd.RunView(s, f) }
+
+func (s *scanStore) Seq() uint64 { return s.at }
+
+// Rows implements ecd.Snapshot as the owner store does: f receives the stored values of each alive entity of ids,
+// which the View hands sorted and with no repeat, in CID order.
+func (s *scanStore) Rows(k ecd.Kind, ids []eid.ID, f func(src ecd.RowSource) error) error {
+	s.rows++
+	var rows []ecd.Row
+	for _, id := range ids {
+		for _, c := range slices.Sorted(maps.Keys(s.state[id])) {
+			rows = append(rows, ecd.Row{Entity: id, CID: c, Value: s.state[id][c]})
+		}
+	}
+	return f(&scanRows{rows: rows})
+}
+
+// Log implements ecd.Snapshot with no deed: the generated reads do not read the log.
+func (s *scanStore) Log(after uint64, f func(seq uint64, ms int64, d ecd.Deed) error) error { return nil }
+
+// Body implements ecd.Snapshot: the stored value of c of id, appended to dst.
+func (s *scanStore) Body(id eid.ID, c ecd.CID, dst []byte) ([]byte, bool, error) {
+	v, ok := s.state[id][c]
+	if !ok {
+		return dst, false, nil
+	}
+	return append(dst, v...), true, nil
 }
 
 // scanReplay replays the log of s into a scanStore.
@@ -44,16 +78,15 @@ func scanReplay(s *fakeStore) *scanStore {
 	return st
 }
 
-// Scan implements ecd.Scanner as the owner store does, except that it does not refuse an after of another kind: the
-// values of c of the entities of k above after, in eid order.
-func (s *scanStore) Scan(k ecd.Kind, c ecd.CID, after eid.ID, f func(at uint64, src ecd.RowSource) error) error {
+// Scan implements ecd.Snapshot: the values of c of the entities of k above after, in eid order.
+func (s *scanStore) Scan(k ecd.Kind, c ecd.CID, after eid.ID, f func(src ecd.RowSource) error) error {
 	var rows []ecd.Row
 	for _, id := range slices.SortedFunc(maps.Keys(s.state), eid.ID.Compare) {
 		if v, ok := s.state[id][c]; ok && ecd.KindOf(id) == k && id.Compare(after) > 0 {
 			rows = append(rows, ecd.Row{Entity: id, CID: c, Value: v})
 		}
 	}
-	return f(s.at, &scanRows{rows: rows})
+	return f(&scanRows{rows: rows})
 }
 
 // scanRows is the RowSource of a scanStore.
@@ -67,15 +100,17 @@ func (s *scanRows) Next(r *ecd.Row) (bool, error) {
 	return true, nil
 }
 
-// scanTurns runs Turn.Scan of kind k after after and keeps what it yields.
-func scanTurns(t *testing.T, s ecd.Scanner, k ecd.Kind, after eid.ID) ([]eid.ID, []llm.TurnValue) {
+// scanTurns runs Turn.Scan of kind k after after in one view of s and keeps what it yields.
+func scanTurns(t *testing.T, s *scanStore, k ecd.Kind, after eid.ID) ([]eid.ID, []llm.TurnValue) {
 	t.Helper()
 	var ids []eid.ID
 	var vs []llm.TurnValue
-	if err := llm.Turn.Scan(s, k, after, func(id eid.ID, v llm.TurnValue) error {
-		ids = append(ids, id)
-		vs = append(vs, v)
-		return nil
+	if err := s.view(func(v *ecd.View) error {
+		return llm.Turn.Scan(v, k, after, func(id eid.ID, val llm.TurnValue) error {
+			ids = append(ids, id)
+			vs = append(vs, val)
+			return nil
+		})
 	}); err != nil {
 		t.Fatalf("Turn.Scan(%v): %v", k, err)
 	}
@@ -126,9 +161,11 @@ func scanLength(t *testing.T) {
 	bad := iterSorted(w.all, 0, 2, 4)[1] // the second cnv in eid order
 	st.state[bad][llm.CIDTurn] = st.state[bad][llm.CIDTurn][:llm.SizeTurn-1]
 	var seen []eid.ID
-	err := llm.Turn.Scan(st, llm.KindCnv, eid.ID{}, func(id eid.ID, _ llm.TurnValue) error {
-		seen = append(seen, id)
-		return nil
+	err := st.view(func(v *ecd.View) error {
+		return llm.Turn.Scan(v, llm.KindCnv, eid.ID{}, func(id eid.ID, _ llm.TurnValue) error {
+			seen = append(seen, id)
+			return nil
+		})
 	})
 	if !errors.Is(err, ecd.ErrValue) || !bytes.Contains([]byte(err.Error()), []byte(bad.String())) {
 		t.Errorf("Turn.Scan over a short Turn answers %v, want ecd.ErrValue naming %v", err, bad)
@@ -147,9 +184,11 @@ func scanStop(t *testing.T) {
 	cnv := iterSorted(w.all, 0, 2, 4)
 	stop := errors.New("stop")
 	n := 0
-	err := llm.Turn.Scan(st, llm.KindCnv, eid.ID{}, func(eid.ID, llm.TurnValue) error {
-		n++
-		return stop
+	err := st.view(func(v *ecd.View) error {
+		return llm.Turn.Scan(v, llm.KindCnv, eid.ID{}, func(eid.ID, llm.TurnValue) error {
+			n++
+			return stop
+		})
 	})
 	if err != stop || n != 1 {
 		t.Errorf("Turn.Scan with f answering stop: %v after %d calls, want stop after 1", err, n)
@@ -159,12 +198,39 @@ func scanStop(t *testing.T) {
 	}
 }
 
-// TestScan runs the generated Turn.Scan over a scanner of the stored values: it yields what Turn.Iter yields on a
+// scanStoreError is the subtest store: an error of the store before the read, which Turn.Scan of a view meets in the
+// snapshot's Scan, comes back unchanged and f is never called.
+func scanStoreError(t *testing.T) {
+	h := newHarness(t, model.New)
+	iterSpawn(t, h)
+	failed := errors.New("store down")
+	called := false
+	err := ecd.RunView(failSnapshot{scanStore: scanReplay(h.store), err: failed}, func(v *ecd.View) error {
+		return llm.Turn.Scan(v, llm.KindCnv, eid.ID{}, func(eid.ID, llm.TurnValue) error {
+			called = true
+			return nil
+		})
+	})
+	if err != failed || called {
+		t.Errorf("Turn.Scan over a failing store: %v, f called %v; want %v and f not called", err, called, failed)
+	}
+}
+
+// failSnapshot is an ecd.Snapshot whose Scan fails before it reads.
+type failSnapshot struct {
+	*scanStore
+	err error
+}
+
+func (s failSnapshot) Scan(ecd.Kind, ecd.CID, eid.ID, func(src ecd.RowSource) error) error { return s.err }
+
+// TestScan runs the generated Turn.Scan over a view of the stored values: it yields what Turn.Iter yields on a
 // hydrated engine, model and jacquard; a value of the wrong length answers ecd.ErrValue and stops the scan; an error
-// of f stops it and is returned; a resumed scan starts after its eid.
+// of f stops it and is returned; an error of the store is returned; a resumed scan starts after its eid.
 func TestScan(t *testing.T) {
 	t.Run("model", func(t *testing.T) { scanTurn(t, model.New) })
 	t.Run("jacquard", func(t *testing.T) { scanTurn(t, jacquard.New) })
 	t.Run("length", scanLength)
 	t.Run("stop", scanStop)
+	t.Run("store", scanStoreError)
 }

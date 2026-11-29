@@ -20,7 +20,7 @@ func kindSpawn(t *testing.T, open func(*ecd.Catalog) (ecd.Engine, error)) {
 	want := llm.CnvEntity{Turn: v.turn, Usage: v.usage, Parent: v.parent, HasParent: true}
 
 	r := llm.SpawnCnv(h.buf, want)
-	res, err := h.run.Flush()
+	res, err := h.run.Flush(bg)
 	if err != nil {
 		t.Fatalf("Flush: %v", err)
 	}
@@ -58,7 +58,7 @@ func kindSpawn(t *testing.T, open func(*ecd.Catalog) (ecd.Engine, error)) {
 // spawnOps flushes h and returns the eid that r names and the ops of the one deed of the flush.
 func spawnOps(t *testing.T, h *harness, r rt.Ref) (eid.ID, []ecd.Op) {
 	t.Helper()
-	res, err := h.run.Flush()
+	res, err := h.run.Flush(bg)
 	if err != nil {
 		t.Fatalf("Flush: %v", err)
 	}
@@ -110,7 +110,7 @@ func kindWrongKind(t *testing.T, open func(*ecd.Catalog) (ecd.Engine, error)) {
 	h := newHarness(t, open)
 	v := handleMake(t)
 	r := llm.SpawnSes(h.buf, llm.SesEntity{Session: v.session})
-	res, err := h.run.Flush()
+	res, err := h.run.Flush(bg)
 	if err != nil {
 		t.Fatalf("Flush: %v", err)
 	}
