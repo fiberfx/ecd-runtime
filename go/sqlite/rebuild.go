@@ -45,8 +45,10 @@ const sqlRebuilt = `INSERT INTO ecd_history (lineage, parent, fork, cause, at) V
 // path, and a second Rebuild of path runs. Only an error of the folder's sync, after the rename, leaves the whole store
 // at path. ctx bounds the replay and the history's row.
 //
-// A store of user_version 2, which Open refuses, is rebuilt through OpenReader and one view's Log, with the zero
-// Identity:
+// A host whose store may be of user_version 2, which Open refuses, calls Upgrade (ecr.UpgradeStore), which runs this
+// rebuild under the store's own lock and swaps the files, keeping the old one as "<path>.v2.bak"; not Rebuild and a
+// swap by hand, which leave a window for a second owner between the read and the open. Rebuild reads such a store
+// into a new path through OpenReader and one view's Log, with the zero Identity:
 //
 //	r, err := sqlite.OpenReader(ctx, oldPath)
 //	...
@@ -55,7 +57,7 @@ const sqlRebuilt = `INSERT INTO ecd_history (lineage, parent, fork, cause, at) V
 //		return err
 //	})
 //
-// and the host swaps the files after Rebuild returns; the file of version 2 is never written.
+// and the file of version 2 is never written.
 func Rebuild(ctx context.Context, path string, cat *ecd.Catalog, src store.DeedSource, from store.Identity,
 	drops []ecd.CID) (seq uint64, err error) {
 	if err := ctx.Err(); err != nil {

@@ -364,7 +364,7 @@ func TestUpgrade(t *testing.T) {
 		real := realOf(t, path)
 		before := files(t, path)
 		want, _ := v2Log(t)
-		restore := sqlite.FailRename(4, errCrash) // the swap: the -shm, the -wal and the file are renamed
+		restore := sqlite.FailRename(t, 4, errCrash, false) // the swap: the -shm, the -wal and the file are renamed
 		upgradeRefused(t, "the move stopped before the swap", path, errCrash)
 		restore()
 		noneAt(t, "the move stopped before the swap", real, real+"-wal", real+"-shm")
@@ -392,7 +392,7 @@ func TestUpgrade(t *testing.T) {
 		// Another mix: the move stopped before the swap, and a -wal file stands at the path's name.
 		mix := v2Store(t)
 		rm := realOf(t, mix)
-		restore = sqlite.FailRename(4, errCrash)
+		restore = sqlite.FailRename(t, 4, errCrash, false)
 		upgradeRefused(t, "the move stopped before the swap", mix, errCrash)
 		restore()
 		stray := []byte("a -wal file that is not the rebuilt store's")
@@ -477,7 +477,7 @@ func TestUpgrade(t *testing.T) {
 			path := walOnlyStore(t)
 			real := realOf(t, path)
 			before := files(t, path)
-			restore := sqlite.FailRename(k, errCrash)
+			restore := sqlite.FailRename(t, k, errCrash, false)
 			upgradeRefused(t, fmt.Sprintf("k %d: the stopped move", k), path, errCrash)
 			restore()
 			bak := real + ".v2.bak"
@@ -560,5 +560,84 @@ func TestUpgrade(t *testing.T) {
 			t.Errorf("the upgraded empty store's log holds %d deeds; want none", len(l))
 		}
 		oneRebuildRow(t, path, s.Identity().Lineage, nil, 0, start, end)
+	})
+
+	// Row R35-U14: an error of a rename that is no crash reverses the renames done, in reverse order: FailRename fails
+	// the k-th rename once, for k 2 (the -wal file), 3 (the file) and 4 (the swap), on a store whose deed of seq 2
+	// lives only in its -wal file; the file of version 2 is back at the path with its -wal and -shm files, nothing is
+	// at the backup's names or at "<path>.rebuild", and the next Upgrade moves the store with every deed.
+	t.Run("R35-U14", func(t *testing.T) {
+		want, _ := v2Log(t)
+		for k := 2; k <= 4; k++ {
+			path := walOnlyStore(t)
+			real := realOf(t, path)
+			before := files(t, path)
+			restore := sqlite.FailRename(t, k, errCrash, true)
+			upgradeRefused(t, fmt.Sprintf("k %d: a rename's error", k), path, errCrash)
+			restore()
+			sameFile(t, fmt.Sprintf("k %d: the file of version 2 after the reversal", k), path, before)
+			for _, f := range []string{real + "-wal", real + "-shm"} {
+				if _, err := os.Lstat(f); err != nil {
+					t.Errorf("k %d: %s is not back after the reversal: %v", k, f, err)
+				}
+			}
+			noneAt(t, fmt.Sprintf("k %d: after the reversal", k), real+".v2.bak", real+".v2.bak-wal",
+				real+".v2.bak-shm", real+".rebuild")
+			s, up := upgradeOf(t, path)
+			if up != (sqlite.Upgraded{From: 2, Seq: 2, Backup: real + ".v2.bak"}) {
+				t.Errorf("k %d: the next Upgrade: %+v; want From 2, Seq 2", k, up)
+			}
+			sameTimedLog(t, fmt.Sprintf("k %d: the upgraded log", k), timedLog(t, s), want)
+		}
+	})
+
+	// Row R35-U15: a -wal file that appears at the path's name during the move, as an OpenReader of the path, which no
+	// lock keeps out, makes it, is refused with an error that names it and says no OpenReader may run, the files left
+	// as they are: after the old file's rename (before the swap; the next Upgrade then names it among the files of a
+	// stopped move) and after the swap (before the open).
+	t.Run("R35-U15", func(t *testing.T) {
+		path := v2Store(t)
+		real := realOf(t, path)
+		stray := func() {
+			if err := os.WriteFile(real+"-wal", nil, 0o644); err != nil {
+				t.Fatalf("WriteFile: %v", err)
+			}
+		}
+		restore := sqlite.AfterRename(t, 3, stray) // the file is at the backup's name
+		upgradeRefused(t, "a -wal file before the swap", path, nil, real+"-wal", "OpenReader")
+		restore()
+		noneAt(t, "a -wal file before the swap", real)
+		upgradeRefused(t, "the next Upgrade beside the stray -wal file", path, nil, real+"-wal", real+".v2.bak",
+			real+".rebuild")
+		noneAt(t, "the next Upgrade beside the stray -wal file", real)
+
+		after := v2Store(t)
+		ra := realOf(t, after)
+		restore = sqlite.AfterRename(t, 4, func() { // the swap is done
+			if err := os.WriteFile(ra+"-wal", nil, 0o644); err != nil {
+				t.Fatalf("WriteFile: %v", err)
+			}
+		})
+		upgradeRefused(t, "a -wal file before the open", after, nil, ra+"-wal", "OpenReader")
+		restore()
+	})
+
+	// Row R35-U16: a stopped move whose rebuilt store has a -wal file that is not empty, which rebuildTo never leaves,
+	// is not finished: the next Upgrade answers an error that names "<path>.rebuild-wal", and changes nothing.
+	t.Run("R35-U16", func(t *testing.T) {
+		path := v2Store(t)
+		real := realOf(t, path)
+		restore := sqlite.FailRename(t, 4, errCrash, false)
+		upgradeRefused(t, "the move stopped before the swap", path, errCrash)
+		restore()
+		log := []byte("a write-ahead log the rebuilt store's close did not leave")
+		if err := os.WriteFile(real+".rebuild-wal", log, 0o644); err != nil {
+			t.Fatalf("WriteFile: %v", err)
+		}
+		rebuilt := files(t, real+".rebuild")
+		upgradeRefused(t, "a rebuilt store with a -wal file", path, nil, real+".rebuild-wal")
+		noneAt(t, "a rebuilt store with a -wal file", real)
+		sameFile(t, "the rebuilt store", real+".rebuild", rebuilt)
+		sameFile(t, "its -wal file", real+".rebuild-wal", log)
 	})
 }

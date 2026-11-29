@@ -377,7 +377,7 @@ func initialize(ctx context.Context, db *sql.DB, rec ecd.CatalogRecord, id store
 // cannot be opened for writing answers an error that names it and its cause, and opens no connection either. A file
 // whose user version or journal mode is not the store's (3 and wal) is refused with an error that matches ErrSchema:
 // Open never migrates, so a store of user version 2, whose file has no _store, ecd_component or ecd_history, is
-// refused with the text "user_version 2: rebuild with sqlite.Rebuild" and left as it is, and a store of user version
+// refused with the text "user_version 2: upgrade with sqlite.Upgrade" and left as it is, and a store of user version
 // 1, whose deed table has no trace id and span id, is refused too. Open then reads the store's identity from _store
 // and the catalog's record from ecd_component, once, and keeps them: a missing table, a _store that does not hold
 // exactly one row, and a row that the tables' CHECKs refuse or a name held twice in ecd_component are each refused
@@ -461,7 +461,7 @@ func check(ctx context.Context, db *sql.DB, op string, reader bool) (int64, erro
 	case v == 2 && reader:
 		return v, nil
 	case v == 2:
-		return 0, fmt.Errorf("sqlite: %s: user_version 2: rebuild with sqlite.Rebuild: %w", op, ErrSchema)
+		return 0, fmt.Errorf("sqlite: %s: user_version 2: upgrade with sqlite.Upgrade: %w", op, ErrSchema)
 	}
 	return 0, fmt.Errorf("sqlite: %s: user_version %d, journal_mode %q: %w", op, v, mode, ErrSchema)
 }

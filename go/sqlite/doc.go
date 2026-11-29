@@ -122,17 +122,21 @@
 //
 // # Rebuild
 //
-// Rebuild makes a new store at a path from the deeds of a view's Log, through store.Rebuild, and is the way forward
-// for a store of user_version 2, which Open refuses: a view of OpenReader of the old file is the source, with the
-// zero Identity, so the new store draws a new store id and its history row names no parent. A source of version 3
-// passes Reader.Identity: the new store keeps the store id, draws a new lineage and names the source's as its parent.
-// Each deed keeps its eid, seq, Ord, trace id, span id and commit time; Set and Unset ops of the CIDs dropped are
-// skipped, and an op of a CID that the catalog does not declare is refused. Rebuild takes the path's lock before it
-// looks at the path (store.ErrHeld while an owner holds it, then store.ErrExist when anything is there), writes the
-// store at "<path>.rebuild" under that lock, with no lock of the temporary store's own, and renames it to the path
-// only after the last seq, the history's row, the close and the file's sync; the folder is synced after the rename.
-// A failure or a panic at any step removes the temporary file, and a leftover of a killed Rebuild is removed under
-// the lock by the next. A Store is not rebuilt in place: the host stops, rebuilds into a new path and swaps the files.
+// Rebuild makes a new store at a path from the deeds of a view's Log, through store.Rebuild. A host whose store may be
+// of user_version 2, which Open refuses, calls Upgrade (ecr.UpgradeStore) instead of Open: under the store's own lock,
+// held from the read of the old file to the return of the owned store, it rebuilds the store this way from a view of
+// OpenReader of the old file, with the zero Identity, so the new store draws a new store id and its history row names
+// no parent, then renames the old file's -shm and -wal files and the file itself, last, to "<path>.v2.bak-shm",
+// "<path>.v2.bak-wal" and "<path>.v2.bak", and the rebuilt store to the path; a move that a crash stopped after the old
+// file's rename is finished by the next Upgrade, and any other mix of files is refused with an error that names them.
+// No OpenReader of the path may run during Upgrade. A source of version 3 passes Reader.Identity to Rebuild: the new
+// store keeps the store id, draws a new lineage and names the source's as its parent. Each deed keeps its eid, seq,
+// Ord, trace id, span id and commit time; Set and Unset ops of the CIDs dropped are skipped, and an op of a CID that
+// the catalog does not declare is refused. Rebuild takes the path's lock before it looks at the path (store.ErrHeld
+// while an owner holds it, then store.ErrExist when anything is there), writes the store at "<path>.rebuild" under that
+// lock, with no lock of the temporary store's own, and renames it to the path only after the last seq, the history's
+// row, the close and the file's sync; the folder is synced after the rename. A failure or a panic at any step removes
+// the temporary file, and a leftover of a killed Rebuild is removed under the lock by the next.
 //
 // # Settings
 //
@@ -141,21 +145,21 @@
 // sets page_size 4096 and auto_vacuum INCREMENTAL before the first table, then journal_mode WAL, and writes the schema,
 // the identity, the record, the history's first row and user_version 3 in one transaction. Open never creates or
 // migrates a file, and refuses a file whose user_version is not 3 or whose journal_mode is not wal, with an error that
-// matches ErrSchema: no migration is kept. A store of user_version 2 is refused with the text "user_version 2: rebuild
-// with sqlite.Rebuild": keep the file, stop the host, rebuild it into a new path through Rebuild from a view of an
-// OpenReader of it, and swap the files only after Rebuild returned; the version 2 file is never written. A store of
-// user_version 1, whose deed table has no trace_id and span_id, is refused too. Open reads _store and ecd_component
-// once and keeps them: a missing table, a _store that does not hold exactly one row, and a row that the CHECKs refuse
-// or a name held twice answer ErrSchema. OpenReader admits user_version 2 and 3 and reads both through the same views,
-// since their four tables are the same; it answers no record, and the identity in _store of a store of version 3 only.
-// The writer is one connection with busy_timeout 2000 ms, foreign_keys on, synchronous FULL and, on darwin, fullfsync
-// and checkpoint_fullfsync; each of its transactions begins BEGIN IMMEDIATE. The reader is one connection with
-// busy_timeout 2000 ms and query_only. Each Hydrate opens a connection of its own with the reader's settings, mode=rw,
-// busy_timeout 2000 ms and query_only, through SQLite's C interface as modernc.org/sqlite compiles it, and closes it
-// before it returns. An error of the store whose SQLite result is busy matches store.ErrBusy on every connection, from
-// Hydrate as from a View or a Commit; an error of a view's callback is never wrapped. A call after Close answers an
-// error that matches store.ErrClosed, and a Commit or a CommitAt after a COMMIT that failed answers one that matches
-// store.ErrUnconfirmed until a new Open. wal_autocheckpoint keeps SQLite's default.
+// matches ErrSchema: no migration is kept. A store of user_version 2 is refused with the text "user_version 2: upgrade
+// with sqlite.Upgrade": Upgrade moves it to user_version 3 under the store's lock and keeps the version 2 file, never
+// written, as "<path>.v2.bak" with its -wal and -shm files. A store of user_version 1, whose deed table has no trace_id
+// and span_id, is refused too. Open reads _store and ecd_component once and keeps them: a missing table, a _store that
+// does not hold exactly one row, and a row that the CHECKs refuse or a name held twice answer ErrSchema. OpenReader
+// admits user_version 2 and 3 and reads both through the same views, since their four tables are the same; it answers
+// no record, and the identity in _store of a store of version 3 only. The writer is one connection with busy_timeout
+// 2000 ms, foreign_keys on, synchronous FULL and, on darwin, fullfsync and checkpoint_fullfsync; each of its
+// transactions begins BEGIN IMMEDIATE. The reader is one connection with busy_timeout 2000 ms and query_only. Each
+// Hydrate opens a connection of its own with the reader's settings, mode=rw, busy_timeout 2000 ms and query_only,
+// through SQLite's C interface as modernc.org/sqlite compiles it, and closes it before it returns. An error of the
+// store whose SQLite result is busy matches store.ErrBusy on every connection, from Hydrate as from a View or a Commit;
+// an error of a view's callback is never wrapped. A call after Close answers an error that matches store.ErrClosed, and
+// a Commit or a CommitAt after a COMMIT that failed answers one that matches store.ErrUnconfirmed until a new Open.
+// wal_autocheckpoint keeps SQLite's default.
 //
 // # Limits
 //
