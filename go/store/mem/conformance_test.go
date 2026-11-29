@@ -9,7 +9,7 @@ import (
 	"github.com/fiberfx/ecd-runtime/go/store/storetest"
 )
 
-// TestConformance runs the store conformance suite, rows ST-01 to ST-19, on the store of package mem, of class D0:
+// TestConformance runs the store conformance suite, rows ST-01 to ST-20, on the store of package mem, of class D0:
 // it keeps nothing across Close, so Options has no Reopen and the rows of a reopen skip, ST-15 and ST-16 whole and
 // the reopen half of ST-18 and ST-19 (row ST-ME).
 func TestConformance(t *testing.T) {

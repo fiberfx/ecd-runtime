@@ -1,8 +1,8 @@
 // Package store is the seam between Entity Component Runtime and the stores that keep its deeds: what a store owes,
 // whatever keeps it. A store implements Store, and may implement the capabilities a caller finds by a type assertion
-// (Importer for CommitAt, Identified for the store's identity); package sqlite is the first and package mem the
-// second. The package imports only the standard library, ecd and the Ecd ID, so a store depends on no runtime and the
-// runtime on no store.
+// (Importer for CommitAt at a named seq and commit time, Identified for the store's identity); package sqlite is the
+// first and package mem the second. The package imports only the standard library, ecd and the Ecd ID, so a store
+// depends on no runtime and the runtime on no store.
 //
 // A store owes the following.
 //
@@ -38,6 +38,12 @@
 //
 // A store that implements Identified answers its Identity: a store id drawn at create and kept for good, and a lineage
 // drawn at create and drawn again when a new line of history starts, 16 bytes each from crypto/rand.
+//
+// Rebuild replays a DeedSource, as the Log of a view of another store, into a new store that is an Importer: one
+// CommitAt per seq, with each deed's eid, Ord, trace id and span id and each seq's commit time, so the new store
+// answers the same log; the Set and Unset ops of the components it is told to drop are skipped, and any other op of
+// a component the new store's catalog does not declare is refused with an error that matches ErrCatalog. A store
+// with a file of its own, as SQLite's, wraps it in a rebuild of that file.
 //
 // Class names what "Committed" means: at D0, held in the process's memory and lost with the process; at D1, written
 // to the operating system, surviving the process and lost with the host's power; at D2, synced to the host's storage

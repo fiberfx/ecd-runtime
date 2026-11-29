@@ -39,6 +39,9 @@ var cids = []ecd.CID{cidOne, cidTwo, cidMark, cidText}
 // startMs is the time of the first eid that a minter mints.
 const startMs = 1795271400000
 
+// knownMs is a commit time that a row passes to CommitAt, a day before startMs, so no store stamps it as now.
+const knownMs = startMs - 86_400_000
+
 // bg is the context of the suite's calls that no row cancels.
 var bg = context.Background()
 
@@ -242,6 +245,29 @@ func times(l []logged) string {
 		if i > 0 && l[i-1].seq == e.seq && l[i-1].ms != e.ms {
 			return fmt.Sprintf("deed %d of seq %d has the commit time %d, and the deed before it of the same seq %d", i,
 				e.seq, e.ms, l[i-1].ms)
+		}
+	}
+	return ""
+}
+
+// firstMs returns the commit time of the first deed of l, or -1 when l is empty.
+func firstMs(l []logged) int64 {
+	if len(l) == 0 {
+		return -1
+	}
+	return l[0].ms
+}
+
+// sameTimes answers "" when got and want hold as many deeds and each deed of got has the commit time of the deed of
+// want at its index, and otherwise the first that differs.
+func sameTimes(got, want []logged) string {
+	if len(got) != len(want) {
+		return fmt.Sprintf("%d deeds against %d", len(got), len(want))
+	}
+	for i := range got {
+		if got[i].ms != want[i].ms {
+			return fmt.Sprintf("deed %d of seq %d has the commit time %d against %d", i, got[i].seq, got[i].ms,
+				want[i].ms)
 		}
 	}
 	return ""

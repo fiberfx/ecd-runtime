@@ -196,20 +196,25 @@ func (h *handle) leave() { h.busy.Store(false) }
 // keeps no deed and no value of the caller after it returns: it copies each value it holds. A Commit from the
 // callback of a view succeeds, and the view goes on answering the values at its seq.
 func (s *Store) Commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome) (seq uint64, err error) {
-	return s.commitIf(ctx, false, 0, deeds, out)
+	return s.commitIf(ctx, false, 0, 0, deeds, out)
 }
 
-// CommitAt commits as Commit does, only at the seq want: before any deed is applied, a store whose seq plus one is
-// not want refuses with an error that matches store.ErrSeq and names both seqs, commits nothing and answers every
-// deed ecd.Unknown. A want of 0, which no transaction has, is always refused. With no deed CommitAt returns 0 and nil
-// and claims no seq. CommitAt implements store.Importer.
-func (s *Store) CommitAt(ctx context.Context, want uint64, deeds []ecd.Deed, out []ecd.Outcome) (seq uint64, err error) {
-	return s.commitIf(ctx, true, want, deeds, out)
+// CommitAt commits as Commit does, only at the seq want and with the commit time ms, in Unix milliseconds, which Log
+// yields for every deed of the transaction: an ms of 0 means now, the time Commit stamps, and any other value is kept
+// as given. Before any deed is applied, a store whose seq plus one is not want refuses with an error that matches
+// store.ErrSeq and names both seqs, commits nothing and answers every deed ecd.Unknown. A want of 0, which no
+// transaction has, is always refused. With no deed CommitAt returns 0 and nil and claims no seq. CommitAt implements
+// store.Importer.
+func (s *Store) CommitAt(ctx context.Context, want uint64, ms int64, deeds []ecd.Deed,
+	out []ecd.Outcome) (seq uint64, err error) {
+	return s.commitIf(ctx, true, want, ms, deeds, out)
 }
 
 // commitIf is Commit, and CommitAt when expect is true, in the order of SQLite's checks: the length of out, no deed,
-// Close, then the transaction. An error seen while ctx is done matches ctx.Err() as well.
-func (s *Store) commitIf(ctx context.Context, expect bool, want uint64, deeds []ecd.Deed, out []ecd.Outcome) (uint64, error) {
+// Close, then the transaction. ms is the commit time, 0 for now. An error seen while ctx is done matches ctx.Err() as
+// well.
+func (s *Store) commitIf(ctx context.Context, expect bool, want uint64, ms int64, deeds []ecd.Deed,
+	out []ecd.Outcome) (uint64, error) {
 	if len(out) != len(deeds) {
 		return 0, fmt.Errorf("mem: commit: %d outcomes for %d deeds", len(out), len(deeds))
 	}
@@ -222,7 +227,7 @@ func (s *Store) commitIf(ctx context.Context, expect bool, want uint64, deeds []
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	seq, err := s.commit(ctx, deeds, out, expect, want)
+	seq, err := s.commit(ctx, deeds, out, expect, want, ms)
 	if err != nil {
 		unknown(out)
 		if cerr := ctx.Err(); cerr != nil && !errors.Is(err, cerr) {
@@ -240,9 +245,11 @@ func unknown(out []ecd.Outcome) {
 	}
 }
 
-// commit runs the transaction of Commit, and refuses a transaction whose seq is not want when expect is true. ctx is
-// checked before the first deed and before the state is published; nothing is published on an error.
-func (s *Store) commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome, expect bool, want uint64) (uint64, error) {
+// commit runs the transaction of Commit, and refuses a transaction whose seq is not want when expect is true. Its
+// deeds get the commit time ms, or the time now when ms is 0. ctx is checked before the first deed and before the
+// state is published; nothing is published on an error.
+func (s *Store) commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome, expect bool, want uint64,
+	ms int64) (uint64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
@@ -251,7 +258,10 @@ func (s *Store) commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome,
 	if expect && next != want {
 		return 0, fmt.Errorf("the expected seq is %d and the transaction's seq %d: %w", want, next, store.ErrSeq)
 	}
-	at := time.Now().UnixMilli()
+	at := ms
+	if at == 0 {
+		at = time.Now().UnixMilli()
+	}
 	ents, done := cur.ents, cur.deeds
 	var recs []record
 	var ords map[uint32]eid.ID // the Ord of each deed committed in the call, when it has more than one deed

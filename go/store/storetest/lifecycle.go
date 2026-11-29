@@ -34,7 +34,7 @@ func closed(t *testing.T, open Factory, _ Options) {
 	}
 	if im, ok := s.(store.Importer); ok {
 		out[0] = ecd.Committed
-		if seq, err := im.CommitAt(bg, 2, deeds, out); !errors.Is(err, store.ErrClosed) || seq != 0 ||
+		if seq, err := im.CommitAt(bg, 2, 0, deeds, out); !errors.Is(err, store.ErrClosed) || seq != 0 ||
 			out[0] != ecd.Unknown {
 			t.Fatalf("CommitAt after Close: seq %d, %v, %v; want 0, Unknown and an error that matches ErrClosed", seq,
 				out, err)

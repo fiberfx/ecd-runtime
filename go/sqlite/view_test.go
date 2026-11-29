@@ -297,7 +297,7 @@ func TestCommit(t *testing.T) {
 				"an error that matches context.Canceled", seq, out, err)
 		}
 		out = []ecd.Outcome{ecd.Committed, ecd.Committed}
-		if seq, err := s.CommitAt(ctx, 1, deeds, out); !errors.Is(err, context.Canceled) || seq != 0 ||
+		if seq, err := s.CommitAt(ctx, 1, 0, deeds, out); !errors.Is(err, context.Canceled) || seq != 0 ||
 			!slices.Equal(out, []ecd.Outcome{ecd.Unknown, ecd.Unknown}) {
 			t.Errorf("CommitAt with a cancelled ctx: seq %d, outcomes %v, %v; want 0, every deed unknown, "+
 				"an error that matches context.Canceled", seq, out, err)

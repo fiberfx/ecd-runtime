@@ -131,14 +131,23 @@ type Identified interface {
 	Identity() Identity
 }
 
-// Importer is a store that commits at a seq the caller names: how a replay of a log into a new store keeps each
-// deed's seq. A caller finds it by a type assertion on a Store.
+// Importer is a store that commits at a seq the caller names and with the commit time the caller names: how a
+// replay of a log into a new store keeps each deed's seq and time. A caller finds it by a type assertion on a Store.
 type Importer interface {
-	// CommitAt commits as Commit does, only at the seq want: a store whose seq plus one is not want refuses with an
-	// error that matches ErrSeq and names both seqs, commits nothing and answers every deed ecd.Unknown. A want of 0,
-	// which no transaction has, is always refused. With no deed it returns 0 and nil and claims no seq.
-	CommitAt(ctx context.Context, want uint64, deeds []ecd.Deed, out []ecd.Outcome) (uint64, error)
+	// CommitAt commits as Commit does, only at the seq want and with the commit time ms, in Unix milliseconds, which
+	// Log then yields for every deed of the transaction; an ms of 0 means now, the time Commit stamps, and any other
+	// value is kept as given. A store whose seq plus one is not want refuses with an error that matches ErrSeq and
+	// names both seqs, commits nothing and answers every deed ecd.Unknown. A want of 0, which no transaction has, is
+	// always refused. With no deed it returns 0 and nil and claims no seq.
+	CommitAt(ctx context.Context, want uint64, ms int64, deeds []ecd.Deed, out []ecd.Outcome) (uint64, error)
 }
+
+// DeedSource is a source of committed deeds, as a replay reads them: it calls f with each deed whose seq is above
+// after, in seq order, then ord order, with the deed's seq and its commit time in Unix milliseconds (ms), 0 when the
+// source does not know it, and stops at the first error of f, which it returns unchanged. The deed and its slices
+// are valid only until f returns: a source may reuse them for the next deed. The Log method of an ecd.View is one,
+// as the method value v.Log, valid while the view is.
+type DeedSource func(after uint64, f func(seq uint64, ms int64, d ecd.Deed) error) error
 
 // Class is the durability class of a store: what has survived when Commit answers a deed ecd.Committed.
 type Class uint8

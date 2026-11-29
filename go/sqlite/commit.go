@@ -46,24 +46,28 @@ const sqlClear = `DELETE FROM state WHERE id = ?1`
 // returns. Commit runs on the writer, so a Commit from the callback of a view succeeds, and the view goes on
 // answering the values at its seq.
 func (s *Store) Commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome) (seq uint64, err error) {
-	return s.commitIf(ctx, false, 0, deeds, out)
+	return s.commitIf(ctx, false, 0, 0, deeds, out)
 }
 
-// CommitAt commits as Commit does, only at the seq want: inside the transaction, before any deed is written, a store
-// whose seq plus one is not want refuses with an error that matches store.ErrSeq and names both seqs, rolls back and
-// commits nothing, and every deed is answered ecd.Unknown, as on any error of Commit. A want of 0, which no
-// transaction has, is always refused. With no deed CommitAt returns 0 and nil, as Commit does, and claims no seq. So a
-// replay of a view's Log into a new store, one CommitAt per seq with the deeds of that seq, keeps each deed's seq, and
-// a seq missing from the replay, or a group whose every deed is refused, stops it at the next CommitAt instead of
-// shifting every later deed. A replayed deed's commit time is not restored. CommitAt implements store.Importer.
-func (s *Store) CommitAt(ctx context.Context, want uint64, deeds []ecd.Deed, out []ecd.Outcome) (seq uint64, err error) {
-	return s.commitIf(ctx, true, want, deeds, out)
+// CommitAt commits as Commit does, only at the seq want and with the commit time ms, in Unix milliseconds, which
+// deed.at keeps and Log yields for every deed of the transaction: an ms of 0 means now, the time Commit stamps, and
+// any other value is stored as given. Inside the transaction, before any deed is written, a store whose seq plus one
+// is not want refuses with an error that matches store.ErrSeq and names both seqs, rolls back and commits nothing,
+// and every deed is answered ecd.Unknown, as on any error of Commit. A want of 0, which no transaction has, is always
+// refused. With no deed CommitAt returns 0 and nil, as Commit does, and claims no seq. So a replay of a view's Log
+// into a new store, one CommitAt per seq with the deeds and the commit time of that seq, keeps each deed's seq and
+// time, and a seq missing from the replay, or a group whose every deed is refused, stops it at the next CommitAt
+// instead of shifting every later deed. CommitAt implements store.Importer.
+func (s *Store) CommitAt(ctx context.Context, want uint64, ms int64, deeds []ecd.Deed,
+	out []ecd.Outcome) (seq uint64, err error) {
+	return s.commitIf(ctx, true, want, ms, deeds, out)
 }
 
-// commitIf is Commit, and CommitAt when expect is true. Every error of the transaction passes through medium, the
-// one wrapper of the store's errors: Commit takes no callback, so each is the store's. An error seen while ctx is done
-// matches ctx.Err() as well.
-func (s *Store) commitIf(ctx context.Context, expect bool, want uint64, deeds []ecd.Deed, out []ecd.Outcome) (uint64, error) {
+// commitIf is Commit, and CommitAt when expect is true; ms is the commit time, 0 for now. Every error of the
+// transaction passes through medium, the one wrapper of the store's errors: Commit takes no callback, so each is the
+// store's. An error seen while ctx is done matches ctx.Err() as well.
+func (s *Store) commitIf(ctx context.Context, expect bool, want uint64, ms int64, deeds []ecd.Deed,
+	out []ecd.Outcome) (uint64, error) {
 	if len(out) != len(deeds) {
 		return 0, fmt.Errorf("sqlite: commit: %d outcomes for %d deeds", len(out), len(deeds))
 	}
@@ -74,7 +78,7 @@ func (s *Store) commitIf(ctx context.Context, expect bool, want uint64, deeds []
 		unknown(out)
 		return 0, fmt.Errorf("sqlite: commit: %w", store.ErrClosed)
 	}
-	seq, err := s.commit(ctx, deeds, out, expect, want)
+	seq, err := s.commit(ctx, deeds, out, expect, want, ms)
 	if err != nil {
 		unknown(out)
 		if cerr := ctx.Err(); cerr != nil && !errors.Is(err, cerr) {
@@ -92,11 +96,12 @@ func unknown(out []ecd.Outcome) {
 	}
 }
 
-// commit runs the transaction of Commit, and refuses a transaction whose seq is not want when expect is true. Every
-// error it returns but that refusal and ctx's is a SQL error, and the transaction is rolled back. ctx is checked
-// before BEGIN and before the COMMIT, and the transaction is begun with it, so database/sql rolls it back when ctx is
-// done before the COMMIT.
-func (s *Store) commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome, expect bool, want uint64) (uint64, error) {
+// commit runs the transaction of Commit, and refuses a transaction whose seq is not want when expect is true. Its
+// deeds get the commit time ms, or the time now when ms is 0. Every error it returns but that refusal and ctx's is a
+// SQL error, and the transaction is rolled back. ctx is checked before BEGIN and before the COMMIT, and the
+// transaction is begun with it, so database/sql rolls it back when ctx is done before the COMMIT.
+func (s *Store) commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome, expect bool, want uint64,
+	ms int64) (uint64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
@@ -113,7 +118,10 @@ func (s *Store) commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome,
 	if expect && next != want {
 		return 0, fmt.Errorf("the expected seq is %d and the transaction's seq %d: %w", want, next, store.ErrSeq)
 	}
-	at := time.Now().UnixMilli()
+	at := ms
+	if at == 0 {
+		at = time.Now().UnixMilli()
+	}
 	committed := 0
 	for i := range deeds {
 		if _, err := tx.Exec("SAVEPOINT deed"); err != nil {
