@@ -6,25 +6,25 @@
 # Car M's plants on the mem store follow at the end. The name 9d sorts after 9c-rr1.sh and before 9z-in43.sh. Sourced
 # by the rows harness from /w; the harness supplies say, sel, offline, head_of, count, why_of, go_row and HAVE_GO.
 #
-#   SC-00    go vet ./store/storetest/ (go): the suite is vet-clean
-#   SC-SQ    TestConformance (go/sqlite): the suite's rows ST-01 to ST-17 on SQLite, the reopen rows ST-15 and ST-16
+#   CF-00    go vet ./store/storetest/ (go): the suite is vet-clean
+#   CF-SQ    TestConformance (go/sqlite): the suite's rows ST-01 to ST-17 on SQLite, the reopen rows ST-15 and ST-16
 #            among them
-#   SC-ME    TestConformance (go/store/mem): the suite's rows on the mem store, of class D0, with no Reopen: ST-15 and
-#            SC-16 skip
-#   SC-DF    TestDifferential (go/sqlite): eight seeded histories through SQLite and the mem store, compared after each
+#   CF-ME    TestConformance (go/store/mem): the suite's rows on the mem store, of class D0, with no Reopen: ST-15 and
+#            CF-16 skip
+#   CF-DF    TestDifferential (go/sqlite): eight seeded histories through SQLite and the mem store, compared after each
 #            Commit and in full after the 30th and the last
-#   SC-01p   plant: the outcome check of commitWant is inverted (store/storetest/fixture.go; ST-01)
-#   SC-01q   plant: the seq check of commitWant is inverted (store/storetest/fixture.go; ST-01)
-#   SC-01r   plant: the dense seqs of Log(0) are not checked (store/storetest/commit.go; ST-01)
-#   SC-02p   plant: sameLog's order check is inverted (store/storetest/fixture.go; ST-02)
-#   SC-05p   plant: the view's seq after the Commit inside it is not checked (store/storetest/view.go; ST-05)
-#   SC-07p   plant: Body of an entity with no value is to answer true (store/storetest/view.go; ST-07)
-#   SC-08p   plant: a View inside a view is to answer no ErrNested (store/storetest/view.go; ST-08)
-#   SC-10p   plant: the ErrSeq check of CommitAt is inverted (store/storetest/commit.go; ST-10)
-#   SC-11p   plant: a Commit with a cancelled ctx is to answer no context.Canceled (store/storetest/commit.go; ST-11)
-#   SC-13p   plant: the failing kind of Hydrate is to answer no ErrOp (store/storetest/lifecycle.go; ST-13)
-#   SC-15p   plant: diff's comparison of two logs is inverted (store/storetest/fixture.go; ST-15)
-#   SC-DFp   plant: Differential's comparison of the outcomes is inverted (store/storetest/differential.go;
+#   CF-01p   plant: the outcome check of commitWant is inverted (store/storetest/fixture.go; ST-01)
+#   CF-01q   plant: the seq check of commitWant is inverted (store/storetest/fixture.go; ST-01)
+#   CF-01r   plant: the dense seqs of Log(0) are not checked (store/storetest/commit.go; ST-01)
+#   CF-02p   plant: sameLog's order check is inverted (store/storetest/fixture.go; ST-02)
+#   CF-05p   plant: the view's seq after the Commit inside it is not checked (store/storetest/view.go; ST-05)
+#   CF-07p   plant: Body of an entity with no value is to answer true (store/storetest/view.go; ST-07)
+#   CF-08p   plant: a View inside a view is to answer no ErrNested (store/storetest/view.go; ST-08)
+#   CF-10p   plant: the ErrSeq check of CommitAt is inverted (store/storetest/commit.go; ST-10)
+#   CF-11p   plant: a Commit with a cancelled ctx is to answer no context.Canceled (store/storetest/commit.go; ST-11)
+#   CF-13p   plant: the failing kind of Hydrate is to answer no ErrOp (store/storetest/lifecycle.go; ST-13)
+#   CF-15p   plant: diff's comparison of two logs is inverted (store/storetest/fixture.go; ST-15)
+#   CF-DFp   plant: Differential's comparison of the outcomes is inverted (store/storetest/differential.go;
 #            TestDifferential)
 #
 # r27_plant id expect mod pkg test case file sedexpr: as v26_plant in 9b-v26.sh: copies /w/go, applies the one-line
@@ -68,35 +68,35 @@ r27_plant() {
   rm -rf "$r27_pd"
 }
 
-go_row SC-00 r27 "go vet ./store/storetest/ rc=0" /w/go vet ./store/storetest/
-go_row SC-SQ r27 "TestConformance of go/sqlite rc=0" /w/go/sqlite test -run '^TestConformance$' .
-go_row SC-ME r27 "TestConformance of go/store/mem rc=0" /w/go test -run '^TestConformance$' ./store/mem/
-go_row SC-DF r27 "TestDifferential of go/sqlite rc=0" /w/go/sqlite test -run '^TestDifferential$' .
+go_row CF-00 r27 "go vet ./store/storetest/ rc=0" /w/go vet ./store/storetest/
+go_row CF-SQ r27 "TestConformance of go/sqlite rc=0" /w/go/sqlite test -run '^TestConformance$' .
+go_row CF-ME r27 "TestConformance of go/store/mem rc=0" /w/go test -run '^TestConformance$' ./store/mem/
+go_row CF-DF r27 "TestDifferential of go/sqlite rc=0" /w/go/sqlite test -run '^TestDifferential$' .
 
 # Plants on the suite: each must make SQLite's run of the suite fail in the named row.
-r27_plant SC-01p "TestConformance/ST-01 fails on the plant" sqlite . TestConformance ST-01 store/storetest/fixture.go \
+r27_plant CF-01p "TestConformance/ST-01 fails on the plant" sqlite . TestConformance ST-01 store/storetest/fixture.go \
   's/if got != seq || !slices\.Equal(out, want) {/if got != seq || slices.Equal(out, want) {/'
-r27_plant SC-01q "TestConformance/ST-01 fails on the plant" sqlite . TestConformance ST-01 store/storetest/fixture.go \
+r27_plant CF-01q "TestConformance/ST-01 fails on the plant" sqlite . TestConformance ST-01 store/storetest/fixture.go \
   's/if got != seq || !slices\.Equal(out, want) {/if got == seq || !slices.Equal(out, want) {/'
-r27_plant SC-01r "TestConformance/ST-01 fails on the plant" sqlite . TestConformance ST-01 store/storetest/commit.go \
+r27_plant CF-01r "TestConformance/ST-01 fails on the plant" sqlite . TestConformance ST-01 store/storetest/commit.go \
   's/; !slices\.Equal(seqs, want) {/; slices.Equal(seqs, want) {/'
-r27_plant SC-02p "TestConformance/ST-02 fails on the plant" sqlite . TestConformance ST-02 store/storetest/fixture.go \
+r27_plant CF-02p "TestConformance/ST-02 fails on the plant" sqlite . TestConformance ST-02 store/storetest/fixture.go \
   's/cmp\.Compare(a\.deed\.Ord, b\.deed\.Ord)) >= 0 {/cmp.Compare(a.deed.Ord, b.deed.Ord)) < 0 {/'
-r27_plant SC-05p "TestConformance/ST-05 fails on the plant" sqlite . TestConformance ST-05 store/storetest/view.go \
+r27_plant CF-05p "TestConformance/ST-05 fails on the plant" sqlite . TestConformance ST-05 store/storetest/view.go \
   's/if got := v\.Seq(); got != 1 {/if got := v.Seq(); got == 1 {/'
-r27_plant SC-07p "TestConformance/ST-07 fails on the plant" sqlite . TestConformance ST-07 store/storetest/view.go \
+r27_plant CF-07p "TestConformance/ST-07 fails on the plant" sqlite . TestConformance ST-07 store/storetest/view.go \
   's/if got, ok := bodyOf(t, s, none\.id, none\.cid, dst); ok || /if got, ok := bodyOf(t, s, none.id, none.cid, dst); !ok || /'
-r27_plant SC-08p "TestConformance/ST-08 fails on the plant" sqlite . TestConformance ST-08 store/storetest/view.go \
+r27_plant CF-08p "TestConformance/ST-08 fails on the plant" sqlite . TestConformance ST-08 store/storetest/view.go \
   's/if !errors\.Is(err, store\.ErrNested) || called {/if errors.Is(err, store.ErrNested) || called {/'
-r27_plant SC-10p "TestConformance/ST-10 fails on the plant" sqlite . TestConformance ST-10 store/storetest/commit.go \
+r27_plant CF-10p "TestConformance/ST-10 fails on the plant" sqlite . TestConformance ST-10 store/storetest/commit.go \
   's/if !errors\.Is(err, store\.ErrSeq) || seq != 0 || out\[0\] != ecd\.Unknown {/if errors.Is(err, store.ErrSeq) || seq != 0 || out[0] != ecd.Unknown {/'
-r27_plant SC-11p "TestConformance/ST-11 fails on the plant" sqlite . TestConformance ST-11 store/storetest/commit.go \
+r27_plant CF-11p "TestConformance/ST-11 fails on the plant" sqlite . TestConformance ST-11 store/storetest/commit.go \
   's/s\.Commit(ctx, deeds, out); !errors\.Is(err, context\.Canceled)/s.Commit(ctx, deeds, out); errors.Is(err, context.Canceled)/'
-r27_plant SC-13p "TestConformance/ST-13 fails on the plant" sqlite . TestConformance ST-13 store/storetest/lifecycle.go \
+r27_plant CF-13p "TestConformance/ST-13 fails on the plant" sqlite . TestConformance ST-13 store/storetest/lifecycle.go \
   's/!errors\.Is(err, ecd\.ErrOp)/errors.Is(err, ecd.ErrOp)/'
-r27_plant SC-15p "TestConformance/ST-15 fails on the plant" sqlite . TestConformance ST-15 store/storetest/fixture.go \
+r27_plant CF-15p "TestConformance/ST-15 fails on the plant" sqlite . TestConformance ST-15 store/storetest/fixture.go \
   's/if x\.seq != y\.seq || !bytes\.Equal(encodeDeed(x\.deed), encodeDeed(y\.deed)) {/if x.seq != y.seq || bytes.Equal(encodeDeed(x.deed), encodeDeed(y.deed)) {/'
-r27_plant SC-DFp "TestDifferential fails on the plant" sqlite . TestDifferential "" store/storetest/differential.go \
+r27_plant CF-DFp "TestDifferential fails on the plant" sqlite . TestDifferential "" store/storetest/differential.go \
   's/if seqA != seqB || !slices\.Equal(outA, outB) {/if seqA != seqB || slices.Equal(outA, outB) {/'
 
 # car M's plants follow

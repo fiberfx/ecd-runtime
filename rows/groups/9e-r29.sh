@@ -76,7 +76,7 @@ r29_plant H29-03p "TestHostStores/H29-03 fails on the plant" ecr . TestHostStore
   's/^\(\t*\)return nil, \(fmt\.Errorf("ecr: open: options DeedKind %v is not a kind: %w", o\.DeedKind, ErrConfig)\)$/\1return nil, errors.Join(\2, o.Store.Close())/'
 go_row H29-04 r29 "TestHostStores/H29-04 rc=0" /w/go/ecr test -run '^TestHostStores$/^H29-04$' .
 r29_plant H29-04p "TestHostStores/H29-04 fails on the plant" ecr . TestHostStores H29-04 ecr/ecr.go \
-  's/^\(\t*\)if h\.store != nil {$/\1if h.store == nil {/'
+  's/^\(\t*\)se = h\.store\.Close()$/\1se = nil/'
 go_row H29-11 r29 "TestOpenContext rc=0" /w/go/ecr test -run '^TestOpenContext$' .
 r29_plant H29-11p "TestOpenContext/V26-11/cancelled_while_Open_hydrates fails on the plant" ecr . TestOpenContext \
   V26-11/cancelled_while_Open_hydrates ecr/ecr.go \

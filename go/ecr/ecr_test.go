@@ -526,9 +526,9 @@ func TestOpen(t *testing.T) {
 		if err == nil {
 			h.Close()
 		}
-		if !errors.Is(err, ecr.ErrConfig) {
-			t.Errorf("Open with an Engine func that returns no engine and no error: %v; want an error that matches "+
-				"ErrConfig", err)
+		if !errors.Is(err, ecr.ErrConfig) || !strings.Contains(fmt.Sprint(err), "returned no engine") {
+			t.Errorf("Open with an Engine func that returns no engine and no error: %v; want Open's own refusal, an "+
+				"error that matches ErrConfig and says the func returned no engine", err)
 		}
 		if !storeOpen(so.Store) {
 			t.Error("after Open refused for the nil engine the store answers no view; want it open")
