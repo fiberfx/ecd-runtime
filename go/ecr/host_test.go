@@ -19,6 +19,7 @@ import (
 
 	"github.com/fiberfx/ecd-runtime/go/ecr"
 	"github.com/fiberfx/ecd-runtime/go/engine/jacquard"
+	"github.com/fiberfx/ecd-runtime/go/store"
 )
 
 // The tests of this file are the rows of story 42 (rung 22): Open serves the All kinds on Jacquard. They run on the
@@ -75,18 +76,28 @@ func value(c ecr.CID, n int) []byte {
 	return binary.BigEndian.AppendUint64(nil, uint64(c)<<56|uint64(n))
 }
 
-// hostOptions returns the Options of a new store file in a temporary directory, with Create set, cat and the default
-// engine. The Minter is shared by every Open of the returned Options.
-func hostOptions(t *testing.T, cat *ecr.Catalog) ecr.Options {
+// hostOptions returns the opts of a new store file in a temporary directory, with Create set, cat and the default
+// engine. The Minter is shared by every Open of the returned opts.
+func hostOptions(t *testing.T, cat *ecr.Catalog) opts {
 	t.Helper()
-	return ecr.Options{Path: filepath.Join(t.TempDir(), "host.db"), Create: true, Catalog: cat,
-		Minter: &countMinter{}, DeedKind: deedKind}
+	return opts{Options: ecr.Options{Catalog: cat, Minter: &countMinter{}, DeedKind: deedKind},
+		Path: filepath.Join(t.TempDir(), "host.db"), Create: true}
 }
 
-// mustOpen opens o and closes the Host when the test ends; a second Close of a Host answers nil.
-func mustOpen(t *testing.T, o ecr.Options) *ecr.Host {
+// release closes the store of the Options that an Open refused, which left it open, so that a new Open can take the
+// file.
+func release(t *testing.T, o ecr.Options) {
 	t.Helper()
-	h, err := ecr.Open(bg, o)
+	if err := o.Store.Close(); err != nil {
+		t.Fatalf("Close of the store that the refused Open left open: %v", err)
+	}
+}
+
+// mustOpen opens the store of o and then o, and closes the Host when the test ends; a second Close of a Host answers
+// nil.
+func mustOpen(t *testing.T, o opts) *ecr.Host {
+	t.Helper()
+	h, err := ecr.Open(bg, withStore(t, o))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -95,7 +106,7 @@ func mustOpen(t *testing.T, o ecr.Options) *ecr.Host {
 }
 
 // reopen closes h and opens o without Create, so that the engine is hydrated from the store.
-func reopen(t *testing.T, h *ecr.Host, o ecr.Options) *ecr.Host {
+func reopen(t *testing.T, h *ecr.Host, o opts) *ecr.Host {
 	t.Helper()
 	if err := h.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
@@ -157,7 +168,7 @@ func fill(t *testing.T, h *ecr.Host, b *ecr.Buffer, k ecr.Kind, n, per int) []ec
 
 // stored reads the stored values of the entities ids of kind k with Rows in one view of the store, and returns them by
 // eid and CID with the view's seq.
-func stored(t *testing.T, s *ecr.Store, k ecr.Kind, ids []ecr.ID) (map[ecr.ID]map[ecr.CID][]byte, uint64) {
+func stored(t *testing.T, s store.Viewer, k ecr.Kind, ids []ecr.ID) (map[ecr.ID]map[ecr.CID][]byte, uint64) {
 	t.Helper()
 	held := map[ecr.ID]map[ecr.CID][]byte{}
 	var at uint64
@@ -188,15 +199,15 @@ func stored(t *testing.T, s *ecr.Store, k ecr.Kind, ids []ecr.ID) (map[ecr.ID]ma
 // which includes a destroyed entity. It returns the number of reads.
 func sameAsStore(t *testing.T, h *ecr.Host, k ecr.Kind, ids []ecr.ID) int {
 	t.Helper()
-	held, at := stored(t, h.Store, k, ids)
-	if at != h.Engine.At() {
-		t.Fatalf("the store's seq %d; the engine's At %d", at, h.Engine.At())
+	held, at := stored(t, h.Store(), k, ids)
+	if at != h.Engine().At() {
+		t.Fatalf("the store's seq %d; the engine's At %d", at, h.Engine().At())
 	}
 	n := 0
 	var dst []byte
 	for _, id := range ids {
 		for _, c := range []ecr.CID{cidOne, cidTwo, cidMark} {
-			got, err := h.Engine.Get(id, c, dst[:0])
+			got, err := h.Engine().Get(id, c, dst[:0])
 			want, ok := held[id][c]
 			switch {
 			case ok && (err != nil || !bytes.Equal(got, want)):
@@ -213,7 +224,7 @@ func sameAsStore(t *testing.T, h *ecr.Host, k ecr.Kind, ids []ecr.ID) int {
 
 // entities returns the number of entities that the engine of h reports for kind k.
 func entities(h *ecr.Host, k ecr.Kind) int64 {
-	for _, s := range h.Engine.Stats().Kinds {
+	for _, s := range h.Engine().Stats().Kinds {
 		if s.Kind == k {
 			return s.Entities
 		}
@@ -349,7 +360,7 @@ func liveCount(t *testing.T, path string, k ecr.Kind) int64 {
 func queriesEqualTwins(t *testing.T, h *ecr.Host, path string, cat *ecr.Catalog) {
 	t.Helper()
 	seq, tw := twins(t, path, cat)
-	if at := h.Engine.At(); at != seq {
+	if at := h.Engine().At(); at != seq {
 		t.Fatalf("the engine's At %d; the store's seq %d", at, seq)
 	}
 	for i, q := range cat.Queries {
@@ -358,7 +369,7 @@ func queriesEqualTwins(t *testing.T, h *ecr.Host, path string, cat *ecr.Catalog)
 			t.Fatalf("query %d: the twin answers no eid", q.QID)
 		}
 		var a ecr.Answer
-		if err := h.Engine.Query(q.QID, nil, &a); err != nil {
+		if err := h.Engine().Query(q.QID, nil, &a); err != nil {
 			t.Fatalf("query %d: %v; want the twin's %d eids", q.QID, err, len(want))
 		}
 		if !slices.Equal(a.IDs, want) || a.Count != int64(len(a.IDs)) {
@@ -462,12 +473,12 @@ func TestOpenAll(t *testing.T) {
 	o.Engine = probeEngine(0, &p)
 	h := mustOpen(t, o)
 	for _, k := range []ecr.Kind{kindAll, kindOther} {
-		if st, n := h.Engine.State(k), p.calls[k]; st != ecr.Warm || n != 1 {
+		if st, n := h.Engine().State(k), p.calls[k]; st != ecr.Warm || n != 1 {
 			t.Errorf("a new store: State(%v) %v after %d Hydrate calls; want Warm after 1", k, st, n)
 		}
 	}
-	if at := h.Engine.At(); at != 0 || h.Cold != nil {
-		t.Errorf("a new store: At %d, Cold %v; want 0 and nil", at, h.Cold)
+	if at := h.Engine().At(); at != 0 || h.Cold() != nil {
+		t.Errorf("a new store: At %d, Cold %v; want 0 and nil", at, h.Cold())
 	}
 	b, err := h.Register(0, "fill")
 	if err != nil {
@@ -486,26 +497,26 @@ func TestOpenAll(t *testing.T) {
 
 	h = reopen(t, h, o)
 	seq, _ := twins(t, o.Path, cat)
-	if at := h.Engine.At(); at != seq || h.Cold != nil {
-		t.Errorf("after Open: At %d, Cold %v; want the store's seq %d and nil", at, h.Cold, seq)
+	if at := h.Engine().At(); at != seq || h.Cold() != nil {
+		t.Errorf("after Open: At %d, Cold %v; want the store's seq %d and nil", at, h.Cold(), seq)
 	}
 	for _, k := range []ecr.Kind{kindAll, kindOther} {
-		held, _ := stored(t, h.Store, k, ids[k])
+		held, _ := stored(t, h.Store(), k, ids[k])
 		rows := 0
 		for _, v := range held {
 			rows += len(v)
 		}
-		st, n, got := h.Engine.State(k), entities(h, k), int64(len(ids[k]))
+		st, n, got := h.Engine().State(k), entities(h, k), int64(len(ids[k]))
 		if st != ecr.Warm || n != got || p.calls[k] != 1 || p.rows[k] != rows {
 			t.Errorf("after Open: State(%v) %v, %d entities, %d Hydrate calls, %d rows; want Warm, %d, 1 and the "+
 				"store's %d rows", k, st, n, p.calls[k], p.rows[k], got, rows)
 		}
 	}
-	if n, c := entities(h, kindTouch), p.calls[kindTouch]; n != 0 || c != 0 || h.Engine.State(kindTouch) != ecr.Warm {
+	if n, c := entities(h, kindTouch), p.calls[kindTouch]; n != 0 || c != 0 || h.Engine().State(kindTouch) != ecr.Warm {
 		t.Errorf("after Open: the Touched kind holds %d entities after %d Hydrate calls; want Warm and none after none",
 			n, c)
 	}
-	if v, err := h.Engine.Get(tid, cidOne, nil); !errors.Is(err, ecr.ErrMiss) {
+	if v, err := h.Engine().Get(tid, cidOne, nil); !errors.Is(err, ecr.ErrMiss) {
 		t.Errorf("Get of the Touched entity after Open: %x, %v; want ErrMiss", v, err)
 	}
 }
@@ -529,7 +540,7 @@ func TestQueryHost(t *testing.T) {
 
 	h = reopen(t, h, o)
 	queriesEqualTwins(t, h, o.Path, cat)
-	if a := (ecr.Answer{}); h.Engine.Query(cat.Queries[len(cat.Queries)-1].QID+1, nil, &a) == nil || len(a.IDs) != 0 {
+	if a := (ecr.Answer{}); h.Engine().Query(cat.Queries[len(cat.Queries)-1].QID+1, nil, &a) == nil || len(a.IDs) != 0 {
 		t.Errorf("an undeclared query: %d eids and no error; want ErrQuery", len(a.IDs))
 	}
 	b, err = h.Register(0, "change")
@@ -569,26 +580,26 @@ func TestBudgetHost(t *testing.T) {
 
 	o.Catalog = budgetCatalog(kindAll, 64)
 	h = reopen(t, h, o)
-	if len(h.Cold) != 1 || !errors.Is(h.Cold[kindAll], ecr.ErrBudget) {
-		t.Fatalf("Cold after Open: %v; want aaa alone, with an error that matches ErrBudget", h.Cold)
+	if len(h.Cold()) != 1 || !errors.Is(h.Cold()[kindAll], ecr.ErrBudget) {
+		t.Fatalf("Cold after Open: %v; want aaa alone, with an error that matches ErrBudget", h.Cold())
 	}
-	if sa, so := h.Engine.State(kindAll), h.Engine.State(kindOther); sa != ecr.Cold || so != ecr.Warm {
+	if sa, so := h.Engine().State(kindAll), h.Engine().State(kindOther); sa != ecr.Cold || so != ecr.Warm {
 		t.Errorf("after Open: State(aaa) %v, State(ccc) %v; want Cold and Warm", sa, so)
 	}
-	if v, err := h.Engine.Get(all[0], cidOne, nil); !errors.Is(err, ecr.ErrCold) {
+	if v, err := h.Engine().Get(all[0], cidOne, nil); !errors.Is(err, ecr.ErrCold) {
 		t.Errorf("Get of an aaa entity: %x, %v; want ErrCold", v, err)
 	}
 	for _, i := range []int{0, 6} { // query 0 runs on every All kind; query 6 names aaa
 		a, q := ecr.Answer{}, o.Catalog.Queries[i].QID
-		if err := h.Engine.Query(q, nil, &a); !errors.Is(err, ecr.ErrCold) || len(a.IDs) != 0 {
+		if err := h.Engine().Query(q, nil, &a); !errors.Is(err, ecr.ErrCold) || len(a.IDs) != 0 {
 			t.Errorf("query %d over the cold aaa: %d eids, %v; want ErrCold and no eid", q, len(a.IDs), err)
 		}
 	}
 	_, tw := twins(t, o.Path, o.Catalog)
-	if a := (ecr.Answer{}); h.Engine.Query(7, nil, &a) != nil || !slices.Equal(a.IDs, tw[7]) || len(tw[7]) == 0 {
+	if a := (ecr.Answer{}); h.Engine().Query(7, nil, &a) != nil || !slices.Equal(a.IDs, tw[7]) || len(tw[7]) == 0 {
 		t.Errorf("query 7 over ccc: %d eids; want its twin's %d", len(a.IDs), len(tw[7]))
 	}
-	if held, _ := stored(t, h.Store, kindAll, all[:1]); !bytes.Equal(held[all[0]][cidOne], value(cidOne, 0)) {
+	if held, _ := stored(t, h.Store(), kindAll, all[:1]); !bytes.Equal(held[all[0]][cidOne], value(cidOne, 0)) {
 		t.Errorf("Store.Rows of an aaa entity: %x; want %x", held[all[0]][cidOne], value(cidOne, 0))
 	}
 	b, err = h.Register(0, "set")
@@ -598,10 +609,10 @@ func TestBudgetHost(t *testing.T) {
 	b.Set(ecr.Of(all[0]), cidOne, value(cidOne, 9_000))
 	b.Set(ecr.Of(other[0]), cidOne, value(cidOne, 9_001))
 	flushOK(t, h)
-	if v, err := h.Engine.Get(other[0], cidOne, nil); err != nil || !bytes.Equal(v, value(cidOne, 9_001)) {
+	if v, err := h.Engine().Get(other[0], cidOne, nil); err != nil || !bytes.Equal(v, value(cidOne, 9_001)) {
 		t.Errorf("Get of the ccc entity after the flush: %x, %v; want %x", v, err, value(cidOne, 9_001))
 	}
-	if v, err := h.Engine.Get(all[0], cidOne, nil); !errors.Is(err, ecr.ErrCold) {
+	if v, err := h.Engine().Get(all[0], cidOne, nil); !errors.Is(err, ecr.ErrCold) {
 		t.Errorf("Get of the aaa entity after the flush: %x, %v; want ErrCold", v, err)
 	}
 
@@ -611,27 +622,27 @@ func TestBudgetHost(t *testing.T) {
 	o.Catalog.Kinds[2].Budget = 64
 	h = reopen(t, h, o)
 	seq, _ := twins(t, o.Path, o.Catalog)
-	if len(h.Cold) != 2 || h.Engine.At() != seq || h.Engine.State(kindOther) != ecr.Cold {
+	if len(h.Cold()) != 2 || h.Engine().At() != seq || h.Engine().State(kindOther) != ecr.Cold {
 		t.Fatalf("both kinds over their Budget: Cold %v, At %d, State(ccc) %v; want both, the store's seq %d and Cold",
-			h.Cold, h.Engine.At(), h.Engine.State(kindOther), seq)
+			h.Cold(), h.Engine().At(), h.Engine().State(kindOther), seq)
 	}
 	b, err = h.Register(0, "set")
 	if err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 	b.Set(ecr.Of(other[0]), cidOne, value(cidOne, 9_002))
-	if res := flushOK(t, h); h.Engine.At() != res.Seq || res.Seq != seq+1 {
-		t.Errorf("a flush over both cold kinds: seq %d, At %d; want %d and the engine at it", res.Seq, h.Engine.At(),
+	if res := flushOK(t, h); h.Engine().At() != res.Seq || res.Seq != seq+1 {
+		t.Errorf("a flush over both cold kinds: seq %d, At %d; want %d and the engine at it", res.Seq, h.Engine().At(),
 			seq+1)
 	}
 
 	o.Catalog = budgetCatalog(kindAll, 0)
 	h = reopen(t, h, o)
-	if h.Cold != nil || h.Engine.State(kindAll) != ecr.Warm {
-		t.Fatalf("Open with no limit: Cold %v, State(aaa) %v; want nil and Warm", h.Cold, h.Engine.State(kindAll))
+	if h.Cold() != nil || h.Engine().State(kindAll) != ecr.Warm {
+		t.Fatalf("Open with no limit: Cold %v, State(aaa) %v; want nil and Warm", h.Cold(), h.Engine().State(kindAll))
 	}
 	sameAsStore(t, h, kindAll, all)
-	if v, err := h.Engine.Get(all[0], cidOne, nil); err != nil || !bytes.Equal(v, value(cidOne, 9_000)) {
+	if v, err := h.Engine().Get(all[0], cidOne, nil); err != nil || !bytes.Equal(v, value(cidOne, 9_000)) {
 		t.Errorf("Get of the aaa entity flushed while it was Cold: %x, %v; want %x", v, err, value(cidOne, 9_000))
 	}
 }
@@ -666,7 +677,8 @@ func TestStaleHost(t *testing.T) {
 		}
 		return e, err
 	}
-	h, err = ecr.Open(bg, o)
+	so := withStore(t, o)
+	h, err = ecr.Open(bg, so)
 	if h != nil || !errors.Is(err, ecr.ErrStale) || !strings.HasPrefix(fmt.Sprint(err), "ecr: open: ") {
 		if h != nil {
 			h.Close()
@@ -679,10 +691,11 @@ func TestStaleHost(t *testing.T) {
 			"1 and 1", checked, p.closes, p.calls[kindAll])
 	}
 
+	release(t, so)
 	o.Engine = nil
 	h = mustOpen(t, o)
-	if h.Cold != nil {
-		t.Errorf("a new Open after the failed one: Cold %v; want nil", h.Cold)
+	if h.Cold() != nil {
+		t.Errorf("a new Open after the failed one: Cold %v; want nil", h.Cold())
 	}
 	sameAsStore(t, h, kindAll, all)
 	sameAsStore(t, h, kindOther, other)
@@ -722,9 +735,11 @@ func TestL13Host(t *testing.T) {
 		}
 		return e, err
 	}
-	if _, err := ecr.Open(bg, o); !errors.Is(err, ecr.ErrStale) || !stale {
+	so := withStore(t, o)
+	if _, err := ecr.Open(bg, so); !errors.Is(err, ecr.ErrStale) || !stale {
 		t.Fatalf("Open with a panic at row 50,000 of aaa: %v, the engine Stale %v; want ErrStale and Stale", err, stale)
 	}
+	release(t, so)
 	o.Engine = nil
 	h = mustOpen(t, o)
 	if n := sameAsStore(t, h, kindAll, ids); n != 300_000 {
@@ -751,13 +766,13 @@ func TestL14Host(t *testing.T) {
 
 	o.Catalog = budgetCatalog(kindOther, 64)
 	h = reopen(t, h, o)
-	if h.Engine.State(kindOther) != ecr.Cold || !errors.Is(h.Cold[kindOther], ecr.ErrBudget) {
-		t.Fatalf("after Open: State(ccc) %v, Cold %v; want Cold, with ErrBudget", h.Engine.State(kindOther), h.Cold)
+	if h.Engine().State(kindOther) != ecr.Cold || !errors.Is(h.Cold()[kindOther], ecr.ErrBudget) {
+		t.Fatalf("after Open: State(ccc) %v, Cold %v; want Cold, with ErrBudget", h.Engine().State(kindOther), h.Cold())
 	}
 	_, cold := twins(t, o.Path, o.Catalog)
 	for _, i := range []int{0, 1, 2, 3, 4, 5, 7} { // every query that runs on ccc
 		a, q := ecr.Answer{}, o.Catalog.Queries[i].QID
-		if err := h.Engine.Query(q, nil, &a); !errors.Is(err, ecr.ErrCold) || len(a.IDs) != 0 || a.Count != 0 {
+		if err := h.Engine().Query(q, nil, &a); !errors.Is(err, ecr.ErrCold) || len(a.IDs) != 0 || a.Count != 0 {
 			t.Errorf("query %d over the cold ccc: %d eids, Count %d, %v; want ErrCold and no eid", q, len(a.IDs),
 				a.Count, err)
 		}
@@ -765,22 +780,22 @@ func TestL14Host(t *testing.T) {
 			t.Errorf("query %d: the store's twin answers no eid", q)
 		}
 	}
-	if v, err := h.Engine.Get(other[0], cidOne, nil); !errors.Is(err, ecr.ErrCold) {
+	if v, err := h.Engine().Get(other[0], cidOne, nil); !errors.Is(err, ecr.ErrCold) {
 		t.Errorf("Get of a ccc entity while ccc is Cold: %x, %v; want ErrCold", v, err)
 	}
-	held, _ := stored(t, h.Store, kindOther, other[0:1])
+	held, _ := stored(t, h.Store(), kindOther, other[0:1])
 
 	o.Catalog = budgetCatalog(kindOther, 0)
 	h = reopen(t, h, o)
 	queriesEqualTwins(t, h, o.Path, o.Catalog)
 	for _, i := range []int{0, 1, 2, 3, 4, 5, 7} {
 		a, q := ecr.Answer{}, o.Catalog.Queries[i].QID
-		if err := h.Engine.Query(q, nil, &a); err != nil || !slices.Equal(a.IDs, cold[i]) {
+		if err := h.Engine().Query(q, nil, &a); err != nil || !slices.Equal(a.IDs, cold[i]) {
 			t.Errorf("query %d once ccc is Warm: %d eids, %v; want the %d eids the store answered while it was Cold",
 				q, len(a.IDs), err, len(cold[i]))
 		}
 	}
-	if v, err := h.Engine.Get(other[0], cidOne, nil); err != nil || !bytes.Equal(v, held[other[0]][cidOne]) {
+	if v, err := h.Engine().Get(other[0], cidOne, nil); err != nil || !bytes.Equal(v, held[other[0]][cidOne]) {
 		t.Errorf("Get of the ccc entity once ccc is Warm: %x, %v; want the stored %x", v, err, held[other[0]][cidOne])
 	}
 	if err := h.Close(); err != nil {
@@ -794,9 +809,11 @@ func TestL14Host(t *testing.T) {
 		p.onClose = func(e ecr.Engine) { allStale(t, e, o.Catalog, other[0]) }
 		return e, err
 	}
-	if _, err := ecr.Open(bg, o); !errors.Is(err, ecr.ErrStale) {
+	so := withStore(t, o)
+	if _, err := ecr.Open(bg, so); !errors.Is(err, ecr.ErrStale) {
 		t.Fatalf("Open with a panic in the hydration: %v; want ErrStale", err)
 	}
+	release(t, so)
 	o.Engine = nil
 	h = mustOpen(t, o)
 	queriesEqualTwins(t, h, o.Path, o.Catalog)
@@ -856,11 +873,11 @@ func TestL11Host(t *testing.T) {
 	flushOK(t, h)
 	delete(m.live[xid], cidOne)
 	delete(m.live, yid)
-	if v, err := h.Engine.Get(xid, cidOne, nil); !errors.Is(err, ecr.ErrAbsent) || entities(h, kindAll) != 2 {
+	if v, err := h.Engine().Get(xid, cidOne, nil); !errors.Is(err, ecr.ErrAbsent) || entities(h, kindAll) != 2 {
 		t.Fatalf("x after the unset of its last component: Get %x, %v, %d entities of aaa; want ErrAbsent and 2", v,
 			err, entities(h, kindAll))
 	}
-	if v, err := h.Engine.Get(yid, cidMark, nil); !errors.Is(err, ecr.ErrAbsent) || entities(h, kindOther) != 0 {
+	if v, err := h.Engine().Get(yid, cidMark, nil); !errors.Is(err, ecr.ErrAbsent) || entities(h, kindOther) != 0 {
 		t.Fatalf("y after its destroy: Get %x, %v, %d entities of ccc; want ErrAbsent and 0", v, err,
 			entities(h, kindOther))
 	}
@@ -868,7 +885,7 @@ func TestL11Host(t *testing.T) {
 	b.Set(ecr.Of(zid), cidTwo, value(cidTwo, 3))
 	flushOK(t, h)
 	m.live[xid][cidOne], m.live[zid][cidTwo] = true, true
-	if v, err := h.Engine.Get(xid, cidOne, nil); err != nil || !bytes.Equal(v, value(cidOne, 2)) {
+	if v, err := h.Engine().Get(xid, cidOne, nil); err != nil || !bytes.Equal(v, value(cidOne, 2)) {
 		t.Fatalf("x after a later Set: %x, %v; want %x", v, err, value(cidOne, 2))
 	}
 	sameAsStore(t, h, kindAll, m.ids[kindAll])
@@ -986,7 +1003,7 @@ func TestL11Host(t *testing.T) {
 	queriesEqualTwins(t, h, o.Path, cat)
 	for i, k := range map[int]ecr.Kind{6: kindAll, 7: kindOther} {
 		a, q := ecr.Answer{}, cat.Queries[i].QID
-		if err := h.Engine.Query(q, nil, &a); err != nil {
+		if err := h.Engine().Query(q, nil, &a); err != nil {
 			t.Fatalf("query %d: %v", q, err)
 		}
 		for _, id := range a.IDs {
@@ -998,7 +1015,7 @@ func TestL11Host(t *testing.T) {
 
 	// The violating case.
 	undeclared := ecr.Kind{System: sysTst, Kind: ecr.MustCode("ddd")}
-	at := h.Engine.At()
+	at := h.Engine().At()
 	r := b.Spawn(undeclared)
 	b.Set(r, cidOne, value(cidOne, 0))
 	if res, err := h.Flush(bg); !errors.Is(err, ecr.ErrKind) || res.Seq != 0 {
@@ -1009,12 +1026,12 @@ func TestL11Host(t *testing.T) {
 		t.Fatalf("FromParts: %v", err)
 	}
 	spawn := []ecr.Deed{{ID: ddd, Ops: []ecr.Op{{Code: ecr.OpSpawn, Entity: ddd}}}}
-	if err := h.Engine.Apply(at+1, spawn); !errors.Is(err, ecr.ErrKind) || errors.Is(err, ecr.ErrStale) {
+	if err := h.Engine().Apply(at+1, spawn); !errors.Is(err, ecr.ErrKind) || errors.Is(err, ecr.ErrStale) {
 		t.Errorf("Apply of a spawn of kind ddd: %v; want ErrKind, not ErrStale", err)
 	}
-	if seq, _ := twins(t, o.Path, cat); h.Engine.At() != at || seq != at || h.Engine.State(kindAll) != ecr.Warm {
+	if seq, _ := twins(t, o.Path, cat); h.Engine().At() != at || seq != at || h.Engine().State(kindAll) != ecr.Warm {
 		t.Errorf("after the refusals: At %d, the store's seq %d, State(aaa) %v; want %d, %d and Warm",
-			h.Engine.At(), seq, h.Engine.State(kindAll), at, at)
+			h.Engine().At(), seq, h.Engine().State(kindAll), at, at)
 	}
 }
 
@@ -1061,6 +1078,7 @@ func TestPeakHost(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 	o.Create = false
+	so := withStore(t, o) // opened before the heap is measured: the measure is that of Open's hydration
 
 	sample := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
 	heap := func() int64 {
@@ -1073,7 +1091,7 @@ func TestPeakHost(t *testing.T) {
 	runtime.GC()
 	before := heap()
 	gc := debug.SetGCPercent(-1)
-	h, err = ecr.Open(bg, o)
+	h, err = ecr.Open(bg, so)
 	top := heap()
 	debug.SetGCPercent(gc)
 	if err != nil {
@@ -1083,9 +1101,9 @@ func TestPeakHost(t *testing.T) {
 	runtime.GC()
 	after := heap()
 	runtime.KeepAlive(h)
-	if h.Engine.State(kindAll) != ecr.Warm || entities(h, kindAll) != peakN || h.Cold != nil {
-		t.Fatalf("after Open: State %v, %d entities, Cold %v; want Warm, %d and nil", h.Engine.State(kindAll),
-			entities(h, kindAll), h.Cold, peakN)
+	if h.Engine().State(kindAll) != ecr.Warm || entities(h, kindAll) != peakN || h.Cold() != nil {
+		t.Fatalf("after Open: State %v, %d entities, Cold %v; want Warm, %d and nil", h.Engine().State(kindAll),
+			entities(h, kindAll), h.Cold(), peakN)
 	}
 	peak, final := top-before, after-before
 	if final <= 0 {
@@ -1123,15 +1141,15 @@ func TestEmptyHost(t *testing.T) {
 	}
 
 	h = reopen(t, h, o)
-	cold := h.Cold[kindAll]
-	if len(h.Cold) != 1 || !errors.Is(cold, ecr.ErrCold) || !strings.Contains(fmt.Sprint(cold), x.String()) {
-		t.Errorf("Cold after Open: %v; want aaa alone, with an error that matches ErrCold and names %v", h.Cold, x)
+	cold := h.Cold()[kindAll]
+	if len(h.Cold()) != 1 || !errors.Is(cold, ecr.ErrCold) || !strings.Contains(fmt.Sprint(cold), x.String()) {
+		t.Errorf("Cold after Open: %v; want aaa alone, with an error that matches ErrCold and names %v", h.Cold(), x)
 	}
-	if sa, so := h.Engine.State(kindAll), h.Engine.State(kindOther); sa != ecr.Cold || so != ecr.Warm {
+	if sa, so := h.Engine().State(kindAll), h.Engine().State(kindOther); sa != ecr.Cold || so != ecr.Warm {
 		t.Errorf("after Open: State(aaa) %v, State(ccc) %v; want Cold and Warm", sa, so)
 	}
 	sameAsStore(t, h, kindOther, other)
-	if held, _ := stored(t, h.Store, kindAll, all); len(held) != len(all) {
+	if held, _ := stored(t, h.Store(), kindAll, all); len(held) != len(all) {
 		t.Errorf("Store.Rows of aaa: %d entities; want %d", len(held), len(all))
 	}
 
@@ -1141,18 +1159,18 @@ func TestEmptyHost(t *testing.T) {
 	}
 	b.Set(ecr.Of(x), cidOne, value(cidOne, 1_000))
 	flushOK(t, h)
-	if st := h.Engine.State(kindAll); st != ecr.Cold {
+	if st := h.Engine().State(kindAll); st != ecr.Cold {
 		t.Fatalf("after a Set on x: State(aaa) %v; want Cold, not Stale", st)
 	}
-	if v, err := h.Engine.Get(x, cidOne, nil); !errors.Is(err, ecr.ErrCold) {
+	if v, err := h.Engine().Get(x, cidOne, nil); !errors.Is(err, ecr.ErrCold) {
 		t.Errorf("Get of x after the Set: %x, %v; want ErrCold", v, err)
 	}
 	sameAsStore(t, h, kindOther, other)
 
 	h = reopen(t, h, o)
-	if h.Cold != nil || h.Engine.State(kindAll) != ecr.Warm {
-		t.Fatalf("a reopen once x holds a component: Cold %v, State(aaa) %v; want nil and Warm", h.Cold,
-			h.Engine.State(kindAll))
+	if h.Cold() != nil || h.Engine().State(kindAll) != ecr.Warm {
+		t.Fatalf("a reopen once x holds a component: Cold %v, State(aaa) %v; want nil and Warm", h.Cold(),
+			h.Engine().State(kindAll))
 	}
 	sameAsStore(t, h, kindAll, append(all, x))
 }

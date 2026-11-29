@@ -17,9 +17,12 @@ func Example_spawned() {
 		log.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
+	s, err := ecr.CreateStore(bg, filepath.Join(dir, "app.db"))
+	if err != nil {
+		log.Fatal(err)
+	}
 	h, err := ecr.Open(bg, ecr.Options{
-		Path:     filepath.Join(dir, "app.db"),
-		Create:   true,
+		Store:    s,
 		Catalog:  appCatalog(),
 		Minter:   &appMinter{},
 		DeedKind: appDeed,
@@ -46,7 +49,7 @@ func Example_spawned() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		v, err := h.Engine.Get(id, handle, nil)
+		v, err := h.Engine().Get(id, handle, nil)
 		if err != nil {
 			log.Fatal(err)
 		}

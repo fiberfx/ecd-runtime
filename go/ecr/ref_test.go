@@ -35,7 +35,7 @@ func logged(t *testing.T, h *ecr.Host, after uint64) ([]uint64, []ecr.Deed) {
 	t.Helper()
 	var seqs []uint64
 	var deeds []ecr.Deed
-	err := h.Store.View(bg, func(v *ecr.View) error {
+	err := h.Store().View(bg, func(v *ecr.View) error {
 		return v.Log(after, func(seq uint64, _ int64, d ecr.Deed) error {
 			seqs, deeds = append(seqs, seq), append(deeds, d)
 			return nil
@@ -100,7 +100,7 @@ func TestRefHost(t *testing.T) {
 	check := func(when string, h *ecr.Host) {
 		t.Helper()
 		for j, id := range ids {
-			if got, err := h.Engine.Get(id, cidCourse, nil); err != nil || !bytes.Equal(got, crsID[:]) {
+			if got, err := h.Engine().Get(id, cidCourse, nil); err != nil || !bytes.Equal(got, crsID[:]) {
 				t.Errorf("%s: lesson %d answers %x, %v for its course; want %v", when, j, got, err, crsID)
 			}
 		}

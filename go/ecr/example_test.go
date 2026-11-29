@@ -48,9 +48,12 @@ func Example() {
 	}
 	defer os.RemoveAll(dir)
 
+	s, err := ecr.CreateStore(bg, filepath.Join(dir, "app.db")) // make the file; a later start opens it with OpenStore
+	if err != nil {
+		log.Fatal(err)
+	}
 	h, err := ecr.Open(bg, ecr.Options{
-		Path:     filepath.Join(dir, "app.db"),
-		Create:   true, // make the file; a later start leaves Create false
+		Store:    s,
 		Catalog:  appCatalog(),
 		Minter:   &appMinter{},
 		DeedKind: appDeed,
@@ -80,7 +83,7 @@ func Example() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	v, err := h.Engine.Get(id, handle, nil)
+	v, err := h.Engine().Get(id, handle, nil)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -97,8 +100,11 @@ func Example_span() {
 		log.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
-	h, err := ecr.Open(bg, ecr.Options{Path: filepath.Join(dir, "app.db"), Create: true, Catalog: appCatalog(),
-		Minter: &appMinter{}, DeedKind: appDeed})
+	s, err := ecr.CreateStore(bg, filepath.Join(dir, "app.db"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	h, err := ecr.Open(bg, ecr.Options{Store: s, Catalog: appCatalog(), Minter: &appMinter{}, DeedKind: appDeed})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -130,7 +136,7 @@ func Example_span() {
 	}
 
 	// The store keeps each deed's ids with it; the zero values mean none.
-	err = h.Store.View(bg, func(v *ecr.View) error {
+	err = h.Store().View(bg, func(v *ecr.View) error {
 		return v.Log(0, func(seq uint64, _ int64, d ecr.Deed) error {
 			fmt.Println(seq, d.TraceID, d.SpanID)
 			return nil
@@ -151,8 +157,12 @@ func Example_model() {
 		log.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
-	h, err := ecr.Open(bg, ecr.Options{Path: filepath.Join(dir, "app.db"), Create: true, Catalog: appCatalog(),
-		Minter: &appMinter{}, DeedKind: appDeed, Engine: ecrtest.NewModel})
+	s, err := ecr.CreateStore(bg, filepath.Join(dir, "app.db"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	h, err := ecr.Open(bg, ecr.Options{Store: s, Catalog: appCatalog(), Minter: &appMinter{}, DeedKind: appDeed,
+		Engine: ecrtest.NewModel})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -165,7 +175,7 @@ func Example_model() {
 	if _, err := h.Flush(bg); err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(h.Engine.Name(), "at seq", h.Engine.At())
+	fmt.Println(h.Engine().Name(), "at seq", h.Engine().At())
 	// Output:
 	// model at seq 1
 }
@@ -178,9 +188,13 @@ func Example_errors() {
 	}
 	defer os.RemoveAll(dir)
 	path := filepath.Join(dir, "app.db")
-	o := ecr.Options{Path: path, Create: true, Catalog: appCatalog(), Minter: &appMinter{}, DeedKind: appDeed}
+	s, err := ecr.CreateStore(bg, path)
+	if err != nil {
+		log.Fatal(err)
+	}
+	o := ecr.Options{Store: s, Catalog: appCatalog(), Minter: &appMinter{}, DeedKind: appDeed}
 
-	// Options that miss a required field are refused before any file is made.
+	// Options that miss a required field are refused, and the store stays open for the caller.
 	bad := o
 	bad.Minter = nil
 	_, err = ecr.Open(bg, bad)
@@ -192,16 +206,16 @@ func Example_errors() {
 	}
 	defer h.Close()
 
-	// Create refuses a path at which anything exists.
-	_, err = ecr.Open(bg, o)
+	// CreateStore refuses a path at which anything exists.
+	_, err = ecr.CreateStore(bg, path)
 	fmt.Println("exists:", errors.Is(err, ecr.ErrExist))
 
-	// Open refuses a file that is not an owner store of the current schema.
+	// OpenStore refuses a file that is not an owner store of the current schema.
 	empty := filepath.Join(dir, "empty.db")
 	if err := os.WriteFile(empty, nil, 0o600); err != nil {
 		log.Fatal(err)
 	}
-	_, err = ecr.Open(bg, ecr.Options{Path: empty, Catalog: appCatalog(), Minter: &appMinter{}, DeedKind: appDeed})
+	_, err = ecr.OpenStore(bg, empty)
 	fmt.Println("not a store:", errors.Is(err, ecr.ErrSchema))
 
 	// A deed that the store does not allow is not an error: its Outcome says so, and nothing is committed.

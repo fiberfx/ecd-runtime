@@ -72,21 +72,21 @@ func TestHydrateDoc(t *testing.T) {
 	res := flushOK(t, h)
 	xid, _ := res.Spawned(x)
 	yid, _ := res.Spawned(y)
-	if _, err := h.Engine.Get(yid, cidOne, nil); err != nil {
+	if _, err := h.Engine().Get(yid, cidOne, nil); err != nil {
 		t.Fatalf("before the read-through: Get(y) %v; want its value", err)
 	}
-	err = h.Store.View(bg, func(v *ecr.View) error {
+	err = h.Store().View(bg, func(v *ecr.View) error {
 		return v.Rows(kindAll, []ecr.ID{xid}, func(src ecr.RowSource) error {
-			return h.Engine.Hydrate(kindAll, v.Seq(), src)
+			return h.Engine().Hydrate(kindAll, v.Seq(), src)
 		})
 	})
 	if err != nil {
 		t.Fatalf("the read-through of x: %v", err)
 	}
-	if _, err := h.Engine.Get(xid, cidOne, nil); err != nil {
+	if _, err := h.Engine().Get(xid, cidOne, nil); err != nil {
 		t.Errorf("after the read-through: Get(x) %v; want its value", err)
 	}
-	if _, err := h.Engine.Get(yid, cidOne, nil); !errors.Is(err, ecr.ErrAbsent) {
+	if _, err := h.Engine().Get(yid, cidOne, nil); !errors.Is(err, ecr.ErrAbsent) {
 		t.Errorf("after the read-through of x: Get(y) %v; want ErrAbsent, the replacement that the doc names", err)
 	}
 }
