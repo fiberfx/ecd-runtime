@@ -89,10 +89,10 @@ r31d_plant R31-12p "TestHostEngineReader fails on the plant" ecr . TestHostEngin
   's/^func (h \*Host) Engine() EngineReader { return h\.engine }$/func (h *Host) Engine() Engine { return h.engine }/'
 go_row R31-13 r31d "TestHostLoad rc=0" /w/go/ecr test -run '^TestHostLoad$' .
 r31d_plant R31-13p "TestHostLoad fails on the plant" ecr . TestHostLoad '' ecr/ecr.go \
-  's/^\(\t*\)if r == All {$/\1if false {/'
+  's/^\(\t*\)if r == All {$/\1if r == All \&\& false {/'
 go_row R31-18 r31d "TestHostEvict rc=0" /w/go/ecr test -run '^TestHostEvict$' .
 r31d_plant R31-18p "TestHostEvict fails on the plant" ecr . TestHostEvict '' ecr/ecr.go \
-  's/^\(\t*\)if r == All {$/\1if false {/'
+  's/^\(\t*\)if r == All {$/\1if r == All \&\& false {/'
 go_row R31-14 r31d "TestPending rc=0" /w/go test -run '^TestPending$' ./rt/
 r31d_plant R31-14p "TestPending fails on the plant" . ./rt/ TestPending '' rt/rt.go \
   's/Held{System: name, Records: n}/Held{System: name, Records: 1}/'

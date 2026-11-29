@@ -18,7 +18,9 @@ type Reader = sqlite.Reader
 // is not an owner store of user version 3 or 2 matches ErrSchema. A store of user version 2, which OpenStore refuses,
 // reads as one of version 3, so a rebuild reads it through a Reader. ctx bounds the open; a ctx that is done fails it
 // with an error that matches ctx.Err().
-func OpenReader(ctx context.Context, path string) (*Reader, error) { return sqlite.OpenReader(ctx, path) }
+func OpenReader(ctx context.Context, path string) (*Reader, error) {
+	return sqlite.OpenReader(ctx, path)
+}
 
 // The sentinels of package store, which every store matches: of its lock, its views, its commit at an expected seq,
 // a rebuild, its Close and its medium. Each holds the error of package store.
