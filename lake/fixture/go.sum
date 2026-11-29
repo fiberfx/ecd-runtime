@@ -2,6 +2,10 @@ github.com/dustin/go-humanize v1.0.1 h1:GzkhY7T5VNhEkwH0PVJgjz+fX1rhBrR7pRT3mDkp
 github.com/dustin/go-humanize v1.0.1/go.mod h1:Mu1zIs6XwVuF/gI1OepvI0qD18qycQx+mFykh5fBlto=
 github.com/fiberfx/ecd-id/go v0.11.0 h1:M8D12NQ8ARnQDZanpFV23/uwC7r7mzzfFNxtRLDl+oE=
 github.com/fiberfx/ecd-id/go v0.11.0/go.mod h1:M5YOPf1cdIPU87e2ZFpmC9OdYXCGRRl24BgWeRGrdOY=
+github.com/fiberfx/ecd-runtime/go v0.11.0 h1:zhzz7dWqbSRezI7OZ9sWE5P7hPoI/oPlQuhxFqHsMvE=
+github.com/fiberfx/ecd-runtime/go v0.11.0/go.mod h1:tTXr3HE6uUqU+ycmz6AWe2FHfqLNPMABptGpECOGxKs=
+github.com/fiberfx/ecd-runtime/go/sqlite v0.11.0 h1:dCXRhMw/mpsRmXyT2pGaku1l4H15q9/WhitvQjbw8Os=
+github.com/fiberfx/ecd-runtime/go/sqlite v0.11.0/go.mod h1:TQbpm/q6anskKwLuFybr68BJklqVYhWD3V1xze8HWPc=
 github.com/google/pprof v0.0.0-20250317173921-a4b03ec1a45e h1:ijClszYn+mADRFY17kjQEVQ1XRhq2/JR1M3sGqeJoxs=
 github.com/google/pprof v0.0.0-20250317173921-a4b03ec1a45e/go.mod h1:boTsfXsheKC2y+lKOCMpSfarhxDeIzfZG1jqGcPl3cA=
 github.com/google/uuid v1.6.0 h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=

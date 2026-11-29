@@ -21,9 +21,3 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.9.1 // indirect
 )
-
-// Inside ecd-runtime the fixture builds against the tree, as go/sqlite builds against go.
-replace (
-	github.com/fiberfx/ecd-runtime/go => ../../go
-	github.com/fiberfx/ecd-runtime/go/sqlite => ../../go/sqlite
-)

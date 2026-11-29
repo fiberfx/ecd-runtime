@@ -34,12 +34,11 @@ import (
 	_ "modernc.org/sqlite" // the database/sql driver "sqlite"
 )
 
-// The entities are of system tst and kind aaa, the deeds of kind ded, as in go/sqlite's tests; ecd-id's registry
-// registers none of them.
+// The entities and the deeds are of system app and kind ech, live in ecd-id's registry: "mx-echo app, and every
+// entity it holds, told apart by components". Deeds and entities share the kind, as the beacon's do.
 var (
-	sysTst   = eid.MustCode("tst")
-	kindAll  = eid.MustCode("aaa")
-	deedKind = eid.MustCode("ded")
+	sysApp  = eid.MustCode("app")
+	kindEch = eid.MustCode("ech")
 )
 
 // The catalog's components: one and two hold 8 bytes, mark is a tag.
@@ -70,7 +69,7 @@ func catalog() *ecd.Catalog {
 	}}
 }
 
-// minter mints eids as go/sqlite's tests' countMinter does: system tst, writer 1, a time that starts at base and
+// minter mints eids as go/sqlite's tests' countMinter does, of system app: writer 1, a time that starts at base and
 // advances by 1 ms every 1,000 mints, and a count from 0 to 999 within each millisecond.
 type minter struct{ calls int }
 
@@ -78,7 +77,7 @@ func (m *minter) Mint(kind eid.Code) (eid.ID, error) {
 	ms := uint64(base.UnixMilli()) + uint64(m.calls/1000)
 	n := uint32(m.calls % 1000)
 	m.calls++
-	return eid.FromParts(sysTst, kind, ms, 1, n)
+	return eid.FromParts(sysApp, kind, ms, 1, n)
 }
 
 // val is the 8-byte value of entity e in commit c.
@@ -155,14 +154,14 @@ func commitHistory(ctx context.Context, s *sqlite.Store) error {
 	ids := make([]eid.ID, entities)
 	for i := range ids {
 		var err error
-		if ids[i], err = m.Mint(kindAll); err != nil {
+		if ids[i], err = m.Mint(kindEch); err != nil {
 			return err
 		}
 	}
 	for _, c := range history(ids) {
 		deeds := make([]ecd.Deed, len(c.ops))
 		for i, ops := range c.ops {
-			did, err := m.Mint(deedKind)
+			did, err := m.Mint(kindEch)
 			if err != nil {
 				return err
 			}
