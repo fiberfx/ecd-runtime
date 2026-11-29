@@ -1,6 +1,6 @@
 # Group ks60 of Entity Component Runtime: story 24, a typed scan of a kind from the owner store. Store.Scan of go/sqlite
 # answers the stored values of one component of the entities of one kind, in eid order, from one read transaction, after
-# a given eid; the generated Scan of a marked handle decodes them through ecd.Scanner and stops at a value that does not
+# a given eid; the generated Scan of a marked handle decodes them through an ecd.View and stops at a value that does not
 # decode, with ErrValue, and at an error of its f. The number 90 is above every group file present.
 # Sourced by the rows harness from /w; the harness supplies say, sel, offline, head_of, count, why_of, go_row and
 # HAVE_GO.
@@ -75,8 +75,8 @@ ks60_plant KS-01r "TestScan/resume fails on the plant" sqlite . TestScan resume 
 go_row KS-02 ks60 "TestScan rc=0" /w/go test -run '^TestScan$' ./internal/llm/
 go_row KS-02e ks60 "TestScanHost of the facade mode rc=0" /w/go/ecr test -run '^TestScanHost$' ./internal/llm/
 ks60_plant KS-02p "TestScan/length fails on the plant" . ./internal/llm/ TestScan length internal/llm/llm_gen.go \
-  's/if err := P(&v)\.Decode(r\.Value); err != nil {/if err := P(\&v).Decode(r.Value); false \&\& err != nil {/'
+  's/if err := P(&x)\.Decode(r\.Value); err != nil {/if err := P(\&x).Decode(r.Value); false \&\& err != nil {/'
 ks60_plant KS-02q "TestScan/stop fails on the plant" . ./internal/llm/ TestScan stop internal/llm/llm_gen.go \
-  's/if err := f(r\.Entity, v); err != nil {/if err := f(r.Entity, v); false \&\& err != nil {/'
+  's/if err := f(r\.Entity, x); err != nil {/if err := f(r.Entity, x); false \&\& err != nil {/'
 ks60_plant KS-02r "TestScan/model fails on the plant" . ./internal/llm/ TestScan model internal/llm/llm_gen.go \
-  's/return scanValues\[TurnValue\](s, k, CIDTurn, after, f)/return scanValues[TurnValue](s, k, CIDUsage, after, f)/'
+  's/return scanValues\[TurnValue\](v, k, CIDTurn, after, f)/return scanValues[TurnValue](v, k, CIDUsage, after, f)/'

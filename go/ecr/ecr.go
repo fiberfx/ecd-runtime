@@ -2,23 +2,27 @@
 // Runtime, the owner store and the default engine.
 //
 // Every type of ecr is an alias of the type of the package that defines it: the ids of package eid
-// (github.com/fiberfx/ecd-id/go), the seam package ecd, the Runtime of package rt and the Store of the module
-// github.com/fiberfx/ecd-runtime/go/sqlite. A value of ecr is therefore a value of that package, with no conversion.
+// (github.com/fiberfx/ecd-id/go), the seam package ecd, its View and Outcome among them, the Runtime of package rt
+// and the Store of the module github.com/fiberfx/ecd-runtime/go/sqlite. A value of ecr is therefore a value of that
+// package, with no conversion.
 // The constants have the values of the constants they name, and each sentinel holds the error of its package, so
-// errors.Is matches an error of either name. Each function calls the function of the same name, but ParseTraceparent,
-// which is the facade's own: it parses a W3C traceparent header with ParseTraceID and ParseSpanID.
+// errors.Is matches an error of either name; the sentinels of a store's lock, view and commit are those of package
+// store. Each function calls the function of the same name, but ParseTraceparent, which is the facade's own: it parses
+// a W3C traceparent header with ParseTraceID and ParseSpanID.
 //
 // Open builds a Host: the engine, Jacquard unless Options names another, with every All kind of the catalog hydrated
 // from the owner store and the engine at the store's seq, and the Runtime that commits into the store. Close closes the
-// engine and the store, and closes nothing while a buffer holds a record that no flush has taken (ErrPending). Migrate
-// brings a store of user version 1 to the user version 2 that Open accepts.
+// engine and the store, and closes nothing while a buffer holds a record that no flush has taken (ErrPending). Open
+// and OpenReader take a context that bounds the open; a host reads the store through Store.View or Reader.View, whose
+// callback receives a View of one read transaction at one seq.
 //
-// The package imports the standard library, package eid and the packages ecd, rt, engine/jacquard and sqlite of
-// Entity Component Runtime. No package of Entity Component Runtime imports ecr. The reference engine of tests is in
+// The package imports the standard library, package eid and the packages ecd, store, rt, engine/jacquard and sqlite
+// of Entity Component Runtime. No package of Entity Component Runtime imports ecr. The reference engine of tests is in
 // package ecrtest of this module, which ecr does not import.
 package ecr
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -57,16 +61,24 @@ type (
 	Answer       = ecd.Answer
 	Row          = ecd.Row
 	RowSource    = ecd.RowSource
-	Scanner      = ecd.Scanner // a store that scans one component of one kind; *Store implements it
 	Stats        = ecd.Stats
 	KindStats    = ecd.KindStats
 )
 
+// View is ecd.View: one read transaction of a store at one seq, as the callback of Store.View or Reader.View receives
+// it. Its Rows, Scan, Log and Body answer the values at its Seq, whatever commits while the callback runs, and each
+// returns its callback's error unchanged. A View is valid only until that callback returns; a read after that answers
+// ErrView. Generated code in ecr mode reads whole entities and bodies through it.
+type View = ecd.View
+
+// Outcome is ecd.Outcome: the answer of the store for one deed of a flush, Committed, Conflict, Refused or Unknown.
+type Outcome = ecd.Outcome
+
 // Engine is the seam of an engine. Hydrate of an All kind replaces every entity of that kind with the rows it is
 // given, and the kind becomes Warm: an entity that the rows do not hold then answers ErrAbsent, as if it did not exist.
 // Open hydrates every All kind whole, so after Open a host does not call Hydrate for an All kind, not even with the
-// rows of some of its entities that Store.Rows reads; it reads a kind that Open left Cold from the store. Hydrate of a
-// Touched kind adds the entities of its rows, after an ErrMiss.
+// rows of some of its entities that a View's Rows reads; it reads a kind that Open left Cold through Store.View.
+// Hydrate of a Touched kind adds the entities of its rows, after an ErrMiss.
 type Engine = ecd.Engine
 
 // The types of package rt.
@@ -75,7 +87,6 @@ type (
 	Buffer    = rt.Buffer
 	Ref       = rt.Ref
 	Result    = rt.Result
-	Outcome   = rt.Outcome
 	Committer = rt.Committer
 	Config    = rt.Config
 )
@@ -102,15 +113,16 @@ const (
 	OpDestroy = ecd.OpDestroy // OpCode
 )
 
-// The outcomes of package rt.
+// The outcomes of package ecd.
 const (
-	Committed = rt.Committed
-	Conflict  = rt.Conflict
-	Refused   = rt.Refused
-	Unknown   = rt.Unknown
+	Committed = ecd.Committed
+	Conflict  = ecd.Conflict
+	Refused   = ecd.Refused
+	Unknown   = ecd.Unknown
 )
 
-// The sentinels of the packages ecd, rt and sqlite. Each holds the error of its package.
+// The sentinels of the packages ecd, rt and sqlite. Each holds the error of its package. The sentinels of package
+// store are beside OpenReader.
 var (
 	ErrTraceID = ecd.ErrTraceID
 	ErrSpanID  = ecd.ErrSpanID
@@ -125,13 +137,13 @@ var (
 	ErrQuery   = ecd.ErrQuery
 	ErrOwner   = ecd.ErrOwner
 	ErrValue   = ecd.ErrValue
+	ErrView    = ecd.ErrView // a read of a View after the callback that received it returned
 
 	ErrConfig  = rt.ErrConfig // also every refusal of Options by Open
 	ErrRef     = rt.ErrRef
 	ErrPending = rt.ErrPending // also Close while a buffer holds a record
 
-	ErrExist  = sqlite.ErrExist
-	ErrSchema = sqlite.ErrSchema
+	ErrSchema = sqlite.ErrSchema // Open and OpenReader of a file that is not an owner store of user version 2
 )
 
 // Parse is eid.Parse: the strict parse of the canonical text of an eid.
@@ -186,10 +198,6 @@ func Of(id ID) Ref { return rt.Of(id) }
 // with it.
 func New(cfg Config) (*Runtime, error) { return rt.New(cfg) }
 
-// Migrate is sqlite.Migrate: it brings the store at path to the user version that Open accepts. A host calls it before
-// Open on a store of user version 1, which Open refuses with ErrSchema; no Store may be open on path while it runs.
-func Migrate(path string) error { return sqlite.Migrate(path) }
-
 // Options is what Open needs. Path, Catalog and Minter are required, and DeedKind must be a kind.
 type Options struct {
 	Path     string                         // the store file; required
@@ -211,7 +219,7 @@ type Host struct {
 	// Cold holds each All kind that Open left Cold, with the refusal of its hydration: an error that matches ErrBudget
 	// when its rows exceed its Budget, or one that matches ErrCold and names the entity when it holds an entity alive
 	// with no component value, which no hydrated row can name. The engine answers ErrCold for such a kind, and the host
-	// reads it from the store. Cold is nil when every All kind is Warm.
+	// reads it through Store.View. Cold is nil when every All kind is Warm.
 	Cold map[Kind]error
 }
 
@@ -220,14 +228,16 @@ type Host struct {
 // steps in this order:
 //
 //  1. Refuse an empty Path, a nil Catalog, a nil Minter and a DeedKind that is not a kind, with an error that matches
-//     ErrConfig.
+//     ErrConfig; then refuse a ctx that is already done, with an error that matches ctx.Err(), before the engine is
+//     built.
 //  2. Build the engine from the catalog with o.Engine, or with Jacquard when o.Engine is nil. An engine func that
 //     returns no engine and no error is refused with ErrConfig.
-//  3. With o.Create, make the store file (sqlite.Create), which refuses a path at which anything exists with an
-//     error that matches ErrExist.
-//  4. Open the store (sqlite.Open), which takes the store's lock (another owner answers ErrHeld), never makes a file,
-//     and refuses a file that is not an owner store of user
-//     version 2 with an error that matches ErrSchema; Migrate brings a store of user version 1 to 2 before Open.
+//  3. With o.Create, make the store file and open it owned (sqlite.Create), which refuses a path at which anything
+//     exists with an error that matches ErrExist and takes the store's lock with no window in which another owner
+//     could open it; step 4 is then skipped.
+//  4. Without o.Create, open the store (sqlite.Open), which takes the store's lock (another owner answers ErrHeld),
+//     never makes a file, and refuses a file that is not an owner store of user version 2 with an error that matches
+//     ErrSchema. Open never migrates: a store of user version 1 is refused too.
 //  5. Hydrate each All kind of the catalog, in catalog order, with Store.Hydrate given a catalog of that kind alone,
 //     so that each kind is read whole from one read transaction of the store at the store's seq; then call
 //     Store.Hydrate with the catalog without its All kinds, which brings the engine to the seq through Start when no
@@ -241,10 +251,13 @@ type Host struct {
 //     seam states.
 //  6. Build the Runtime over the catalog, the engine, the Minter, the store as its Committer and the DeedKind.
 //
-// A refusal in step 1 or 2 makes no file. An error of a step closes what the earlier steps opened, the engine first,
-// and is returned wrapped with "ecr: open: "; it matches what its cause matches. A store file that step 3 made stays
-// at o.Path when a later step fails. After a failed Open, a new Open builds a new engine and hydrates it again.
-func Open(o Options) (*Host, error) {
+// ctx bounds Open up to the Runtime: steps 3 to 5 take it, so a ctx done while the store opens or before a kind
+// hydrates fails Open with an error that matches ctx.Err(). The Host keeps no ctx. A refusal in step 1 or 2 makes no
+// file. An error of a step closes what the earlier steps opened, the engine first, then the store, so no owner of the
+// store is left open, and is returned wrapped with "ecr: open: "; it matches what its cause matches. A store file
+// that step 3 made stays at o.Path when a later step fails. After a failed Open, a new Open builds a new engine and
+// hydrates it again.
+func Open(ctx context.Context, o Options) (*Host, error) {
 	if o.Path == "" {
 		return nil, fmt.Errorf("ecr: open: options have no Path: %w", ErrConfig)
 	}
@@ -257,6 +270,9 @@ func Open(o Options) (*Host, error) {
 	if !o.DeedKind.IsKind() {
 		return nil, fmt.Errorf("ecr: open: options DeedKind %v is not a kind: %w", o.DeedKind, ErrConfig)
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("ecr: open: %w", err)
+	}
 	build := o.Engine
 	if build == nil {
 		build = jacquard.New
@@ -268,16 +284,16 @@ func Open(o Options) (*Host, error) {
 	if e == nil {
 		return nil, fmt.Errorf("ecr: open: the Engine func returned no engine: %w", ErrConfig)
 	}
+	var s *Store
 	if o.Create {
-		if err := sqlite.Create(o.Path); err != nil {
-			return nil, fail(err, e, nil)
-		}
+		s, err = sqlite.Create(ctx, o.Path)
+	} else {
+		s, err = sqlite.Open(ctx, o.Path)
 	}
-	s, err := sqlite.Open(o.Path)
 	if err != nil {
 		return nil, fail(err, e, nil)
 	}
-	cold, err := hydrate(s, e, o.Catalog)
+	cold, err := hydrate(ctx, s, e, o.Catalog)
 	if err != nil {
 		return nil, fail(err, e, s)
 	}
@@ -289,9 +305,10 @@ func Open(o Options) (*Host, error) {
 }
 
 // hydrate is step 5 of Open: it hydrates each All kind of cat into e from one read transaction of s, then brings e to
-// the seq of s. It returns the refusal of each All kind that stays Cold, an error that matches ErrBudget or ErrCold,
-// by kind, or nil when there is none; any other error stops it and is returned.
-func hydrate(s *Store, e Engine, cat *Catalog) (map[Kind]error, error) {
+// the seq of s; each Store.Hydrate checks ctx before it begins. It returns the refusal of each All kind that stays
+// Cold, an error that matches ErrBudget or ErrCold, by kind, or nil when there is none; any other error, one that
+// matches ctx.Err() among them, stops it and is returned.
+func hydrate(ctx context.Context, s *Store, e Engine, cat *Catalog) (map[Kind]error, error) {
 	var cold map[Kind]error
 	for _, k := range cat.Kinds {
 		if k.Residency != All {
@@ -299,7 +316,7 @@ func hydrate(s *Store, e Engine, cat *Catalog) (map[Kind]error, error) {
 		}
 		one := *cat
 		one.Kinds = []KindDef{k}
-		_, err := s.Hydrate(e, &one)
+		_, err := s.Hydrate(ctx, e, &one)
 		switch {
 		case errors.Is(err, ErrBudget), errors.Is(err, ErrCold):
 			if cold == nil {
@@ -310,7 +327,7 @@ func hydrate(s *Store, e Engine, cat *Catalog) (map[Kind]error, error) {
 			return nil, err
 		}
 	}
-	if _, err := s.Hydrate(e, withoutAll(cat)); err != nil {
+	if _, err := s.Hydrate(ctx, e, withoutAll(cat)); err != nil {
 		return nil, err
 	}
 	return cold, nil
@@ -342,7 +359,9 @@ func withoutAll(cat *Catalog) *Catalog {
 //
 // While a buffer of the Runtime holds a record that no flush has taken, Close closes nothing and returns the error of
 // Pending, wrapped with "ecr: close: ", which matches ErrPending and names each such system with its number of
-// records. Flush the records, or Discard each such buffer, and Close then closes the engine and the store.
+// records. Flush the records with Flush(ctx), or Discard each such buffer, and Close then closes the engine and the
+// store. A Flush refused by a done ctx before its commit keeps its records, so Close refuses until a later Flush
+// commits them.
 func (h *Host) Close() error {
 	if h.Runtime != nil {
 		if err := h.Pending(); err != nil {

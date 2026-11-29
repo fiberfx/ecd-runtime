@@ -29,6 +29,48 @@
 #   V26-26p  plant: a class prints in lower case (store/store.go; TestClass)
 #   V26-26q  plant: ErrBusy is ErrHeld (store/store.go; TestSentinels)
 #
+# The rows of the cars CR (go/rt), CS (go/sqlite), CG (the generator and the generated reads) and CE (the facade):
+#
+#   V26-02   TestFlush/V26-02 (go/rt): a cancel before Commit answers context.Canceled, Pending names the records and
+#            the next Flush commits them
+#   V26-02p  plant: the kept path empties the buffers (rt/flush.go; case V26-02)
+#   V26-02q  plant: a cancel before the resolve step drops the records (rt/flush.go; V26-02/cancelled_before_Flush)
+#   V26-02r  plant: the commit step ignores a cancel seen before the call (rt/flush.go;
+#            V26-02/cancelled_during_the_build)
+#   V26-02s  plant: a Commit error that matches ctx.Err() is dropped (rt/flush.go;
+#            V26-02/cancelled_inside_Commit_before_it_commits)
+#   V26-04   TestFlush/V26-04 (go/rt): a cancel inside a Commit that committed changes nothing; the engine reaches the seq
+#   V26-04p  plant: Flush returns on ctx.Err() after the commit (rt/flush.go; case V26-04)
+#   V26-15   go test -tags ecrdebug ./rt/: the tests of go/rt with the owner check built in
+#   V26-01   TestView/V26-01 (go/sqlite): Rows, Scan, Log and Body in one view answer at v.Seq() across a commit
+#   V26-01p  plant: the view's transaction ends before f runs (sqlite/read.go)
+#   V26-03   TestCommit/V26-03 (go/sqlite): a cancelled ctx at Commit answers every outcome Unknown, nothing committed
+#   V26-03p  plant: Commit ignores ctx (sqlite/commit.go)
+#   V26-05   TestLog/V26-05 (go/sqlite): Log's ms lies between the times around the Commit, equal across one seq
+#   V26-05p  plant: ms passed as 0 (sqlite/read.go)
+#   V26-06   TestOpen/V26-06 (go/sqlite): no func Migrate; Open refuses user_version 1 with ErrSchema
+#   V26-06p  plant: the check accepts version 1 (sqlite/store.go)
+#   V26-07   TestBusy/V26-07 (go/sqlite): under an exclusive lock View, Commit and Hydrate match store.ErrBusy
+#   V26-07p  plant: the busy Is answers false (sqlite/errors.go)
+#   V26-10   TestView/V26-10 (go/sqlite): a View or Hydrate inside a view answers ErrNested
+#   V26-10p  plant: the guard always admits (sqlite/store.go)
+#   V26-12   TestLog/V26-12 (go/sqlite): a stored time of 0 reads back as ms 0
+#   V26-12p  plant: 0 read as a time (sqlite/read.go)
+#   V26-13s  TestView/V26-13 (go/sqlite): a sentinel from the callbacks of View, Log, Scan and Rows comes back == itself
+#   V26-13sp plant: View wraps f's error (sqlite/read.go)
+#   V26-16   TestView/nested-read (go/sqlite): a Body inside a Scan's callback of the same view reads the same seq
+#   V26-08   TestRead/V26-08 (go/internal/llm): ReadCnv, ReadCnvOne and Turn.Scan take an *ecd.View and answer at v.Seq()
+#   V26-08p  plant: the generated Scan reads from the first eid whatever its after (internal/llm/llm_gen.go)
+#   V26-08q  plant: the generated Scan swallows its callback's error (internal/llm/llm_gen.go)
+#   V26-08b  TestGet/V26-08 (go/internal/gentest/lesson): a body's Get takes an *ecd.View and answers at v.Seq()
+#   V26-08r  plant: Figures.Get reads the lesson text (internal/gentest/lesson/lesson_gen.go)
+#   V26-14   TestReadGen/no_seq (go/internal/gen): the generated reads return no seq
+#   V26-14p  plant: the generated Scan returns a seq again (internal/gen/emit_scan.go)
+#   V26-11   TestOpenContext/V26-11 (go/ecr): ecr.Open with a cancelled ctx fails with context.Canceled, before the
+#            engine is built, and a cancel while it hydrates closes the engine and the store, so the next Open succeeds
+#   V26-11p  plant: Open drops its ctx check (ecr/ecr.go; V26-11/cancelled_before_Open)
+#   V26-11q  plant: a failed Open leaves its store open (ecr/ecr.go; V26-11/cancelled_while_Open_hydrates)
+#
 # v26_plant id expect mod pkg test case file sedexpr: as wa25_plant in 9a-wa25.sh: copies /w/go, applies the one-line
 # sed to go/<file> in the copy and runs only the named test of package pkg in module directory go/<mod>. KILLED: the
 # test failed in its case (the whole test when case is empty). SURVIVED: it passed, or failed in another case only.
@@ -101,3 +143,65 @@ v26_plant V26-26p "TestClass fails on the plant" . ./store/ TestClass "" store/s
   's/return "D" + strconv\.Itoa(int(c))/return "d" + strconv.Itoa(int(c))/'
 v26_plant V26-26q "TestSentinels fails on the plant" . ./store/ TestSentinels "" store/store.go \
   's/^\(\t*\)ErrBusy = errors\.New("store: busy")$/\1ErrBusy = ErrHeld/'
+
+# Car CR: go/rt.
+go_row V26-02 v26 "TestFlush/V26-02 rc=0" /w/go test -run '^TestFlush$/^V26-02$' ./rt/
+v26_plant V26-02p "TestFlush/V26-02 fails on the plant" . ./rt/ TestFlush V26-02 rt/flush.go \
+  's/return refusal("kept", bufs, cause)/return dropped(bufs, cause)/'
+v26_plant V26-02q "TestFlush/V26-02/cancelled_before_Flush fails on the plant" . ./rt/ TestFlush \
+  V26-02/cancelled_before_Flush rt/flush.go 's/return Result{}, kept(bufs, err)/return Result{}, dropped(bufs, err)/'
+v26_plant V26-02r "TestFlush/V26-02/cancelled_during_the_build fails on the plant" . ./rt/ TestFlush \
+  V26-02/cancelled_during_the_build rt/flush.go 's/if cause := ctx.Err(); cause != nil {/if cause := ctx.Err(); false {/'
+v26_plant V26-02s "TestFlush/V26-02/cancelled_inside_Commit_before_it_commits fails on the plant" . ./rt/ TestFlush \
+  V26-02/cancelled_inside_Commit_before_it_commits rt/flush.go 's/errors.Is(err, cerr)/errors.Is(err, nil)/'
+go_row V26-04 v26 "TestFlush/V26-04 rc=0" /w/go test -run '^TestFlush$/^V26-04$' ./rt/
+v26_plant V26-04p "TestFlush/V26-04 fails on the plant" . ./rt/ TestFlush V26-04 rt/flush.go \
+  's/return r.apply(seq, deeds, out, sets)/if err := ctx.Err(); err != nil { return Result{}, err }; return r.apply(seq, deeds, out, sets)/'
+go_row V26-15 v26 "go test -tags ecrdebug ./rt/ rc=0" /w/go test -tags ecrdebug ./rt/
+
+# Car CS: go/sqlite, a module of its own.
+go_row V26-01 v26 "TestView/V26-01 rc=0" /w/go/sqlite test -run '^TestView$/^V26-01$' .
+v26_plant V26-01p "TestView/V26-01 fails on the plant" sqlite . TestView V26-01 sqlite/read.go \
+  's|defer tx.Rollback() // the reader writes nothing|conn.ExecContext(ctx, "COMMIT"); defer tx.Rollback() // the reader writes nothing|'
+go_row V26-03 v26 "TestCommit/V26-03 rc=0" /w/go/sqlite test -run '^TestCommit$/^V26-03$' .
+v26_plant V26-03p "TestCommit/V26-03 fails on the plant" sqlite . TestCommit V26-03 sqlite/commit.go \
+  's/s.commit(ctx, deeds/s.commit(context.Background(), deeds/'
+go_row V26-05 v26 "TestLog/V26-05 rc=0" /w/go/sqlite test -run '^TestLog$/^V26-05$' .
+v26_plant V26-05p "TestLog/V26-05 fails on the plant" sqlite . TestLog V26-05 sqlite/read.go \
+  's/f(uint64(seq), at.Int64, d)/f(uint64(seq), 0, d)/'
+go_row V26-06 v26 "TestOpen/V26-06 rc=0" /w/go/sqlite test -run '^TestOpen$/^V26-06$' .
+v26_plant V26-06p "TestOpen/V26-06 fails on the plant" sqlite . TestOpen V26-06 sqlite/store.go \
+  's/if v != 2 || mode != "wal" {/if v < 1 || v > 2 || mode != "wal" {/'
+go_row V26-07 v26 "TestBusy/V26-07 rc=0" /w/go/sqlite test -run '^TestBusy$/^V26-07$' .
+v26_plant V26-07p "TestBusy/V26-07 fails on the plant" sqlite . TestBusy V26-07 sqlite/errors.go \
+  's/rc&0xff == sqlite3.SQLITE_BUSY/rc\&0xff == sqlite3.SQLITE_LOCKED/'
+go_row V26-10 v26 "TestView/V26-10 rc=0" /w/go/sqlite test -run '^TestView$/^V26-10$' .
+v26_plant V26-10p "TestView/V26-10 fails on the plant" sqlite . TestView V26-10 sqlite/store.go \
+  's/!s.busy.CompareAndSwap(false, true)/!s.busy.CompareAndSwap(s.busy.Load(), true)/'
+go_row V26-12 v26 "TestLog/V26-12 rc=0" /w/go/sqlite test -run '^TestLog$/^V26-12$' .
+v26_plant V26-12p "TestLog/V26-12 fails on the plant" sqlite . TestLog V26-12 sqlite/read.go \
+  's/f(uint64(seq), at.Int64, d)/f(uint64(seq), at.Int64|1, d)/'
+go_row V26-13s v26 "TestView/V26-13 of go/sqlite rc=0" /w/go/sqlite test -run '^TestView$/^V26-13$' .
+v26_plant V26-13sp "TestView/V26-13 of go/sqlite fails on the plant" sqlite . TestView V26-13 sqlite/read.go \
+  's/return ecd.RunView(&snapshot{tx: tx, seq: seq}, f)/return medium(ecd.RunView(\&snapshot{tx: tx, seq: seq}, f))/'
+go_row V26-16 v26 "TestView/nested-read rc=0" /w/go/sqlite test -run '^TestView$/^nested-read$' .
+
+# Car CG: the generator and the generated reads.
+go_row V26-08 v26 "TestRead/V26-08 rc=0" /w/go test -run '^TestRead$/^V26-08$' ./internal/llm/
+v26_plant V26-08p "TestRead/V26-08 fails on the plant" . ./internal/llm/ TestRead V26-08 internal/llm/llm_gen.go \
+  's/return v.Scan(k, c, after, func/return v.Scan(k, c, eid.ID{}, func/'
+v26_plant V26-08q "TestRead/V26-08 fails on the plant" . ./internal/llm/ TestRead V26-08 internal/llm/llm_gen.go \
+  's/if err := f(r.Entity, x); err != nil {/if err := f(r.Entity, x); err != nil \&\& false {/'
+go_row V26-08b v26 "TestGet/V26-08 rc=0" /w/go test -run '^TestGet$/^V26-08$' ./internal/gentest/lesson/
+v26_plant V26-08r "TestGet/V26-08 fails on the plant" . ./internal/gentest/lesson/ TestGet V26-08 \
+  internal/gentest/lesson/lesson_gen.go 's/return v.Body(id, CIDFigures, nil)/return v.Body(id, CIDLessonText, nil)/'
+go_row V26-14 v26 "TestReadGen/no_seq rc=0" /w/go test -run '^TestReadGen$/^no_seq$' ./internal/gen/
+v26_plant V26-14p "TestReadGen/no_seq fails on the plant" . ./internal/gen/ TestReadGen no_seq internal/gen/emit_scan.go \
+  's/", val ", typ, ") error) error {/", val ", typ, ") error) (seq uint64, err error) {/'
+
+# Car CE: the facade, a module of its own.
+go_row V26-11 v26 "TestOpenContext/V26-11 rc=0" /w/go/ecr test -run '^TestOpenContext$/^V26-11$' .
+v26_plant V26-11p "TestOpenContext/V26-11/cancelled_before_Open fails on the plant" ecr . TestOpenContext \
+  V26-11/cancelled_before_Open ecr/ecr.go 's/^\(\t*\)if err := ctx\.Err(); err != nil {$/\1if err := ctx.Err(); false \&\& err != nil {/'
+v26_plant V26-11q "TestOpenContext/V26-11/cancelled_while_Open_hydrates fails on the plant" ecr . TestOpenContext \
+  V26-11/cancelled_while_Open_hydrates ecr/ecr.go 's/^\(\t*\)h := &Host{Store: s, Engine: e}$/\1h := \&Host{Engine: e}/'

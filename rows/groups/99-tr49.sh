@@ -26,16 +26,12 @@
 #            Store answer the seq of the last flush and the whole entities flushed, as GetCnv and GetArc answer on the
 #            engine; after a reopen, GetSes answers ErrMiss from the engine (the Touched kind ses is not resident) and
 #            ReadSes and ReadSesOne read it from the store; ecr.StoreReader is ecd.StoreReader
-#   TR-03p   plant: readEntities keeps seq 0 (ecr/internal/llm/llm_gen.go; TestStoreRead)
-#   TR-04    TestScanAt (go/internal/llm), criterion A2 over a scanner of the stored values: Turn.ScanAt yields what
-#            Turn.Scan yields and returns the store's seq, also when an error of f stops it; an error of the store before
-#            the read answers 0
-#   TR-04p   plant: scanValues keeps seq 0 (internal/llm/llm_gen.go; TestScanAt)
-#   TR-05    TestScanAtHost (go/ecr, internal/llm), criterion A2 on a host: Turn.ScanAt of the Store returns the seq of
-#            the last flush; a Flush from its f commits at the next seq, and the scan still yields the values and
-#            returns the seq that it read at; the next ScanAt returns the new seq and values; Turn.Scan, whose callback
-#            is unchanged, yields the same entities
-#   TR-05p   plant: scanValues keeps seq 0 (ecr/internal/llm/llm_gen.go; TestScanAtHost)
+#   TR-03p   retired in rung 26: the generated reads keep no seq (V26-08 measures v.Seq()); the id stays reserved
+#   TR-04    retired in rung 26 with ScanAt and TestScanAt, as is TR-04p; the ids stay reserved
+#   TR-05    TestScanSeqHost (go/ecr, internal/llm), repointed in rung 26 from TestScanAtHost: Turn.Scan in a view of the
+#            Store reads at the seq of the last flush, v.Seq(); a Flush from its f commits at the next seq, and the view
+#            still reads at its seq; the next view reads the new seq and values
+#   TR-05p   plant: the view answers a seq one above that of its rows (sqlite/read.go; TestScanSeqHost)
 #   TR-06    TestRead, case kind (bad input): an arc, or a cnv of another system, among the ids of ReadCnv answers an
 #            error that matches ecd.ErrKind and names it, with seq 0 and no map, before any call of Rows; so does
 #            ReadCnvOne
@@ -55,7 +51,7 @@
 #            the same seq and entities, before and after a flush of the owner. The test is built with the tag reader49
 #            until the reader of story 45 (car S) is in the tree, so the row answers CNM ("no test ran") until the
 #            integration deletes lines 1 to 5 of go/ecr/internal/llm/reader_test.go, its build line and note
-#   TR-09p   plant: readEntities keeps seq 0 (ecr/internal/llm/llm_gen.go; TestReaderRead); CNM while TR-09 is CNM
+#   TR-09p   retired in rung 26: the generated reads keep no seq; the id stays reserved
 #
 # The rows load the driver and its modules from the module inputs, as the rows of group sq40 do.
 #
@@ -102,11 +98,8 @@ tr49_plant() {
   rm -rf "$tr49_pd"
 }
 
-# The line of readEntities that takes a whole entity, and the one that keeps the seq.
+# The line of readEntities that takes a whole entity.
 tr49_whole='if n > 0 && req == required {$'
-tr49_seq0='/^func readEntities/,/^}/s/^\(\t*\)at = seq$/\1at = 0/'
-# The line of scanValues that keeps the seq.
-tr49_scan0='/^func scanValues/,/^}/s/^\(\t*\)at = seq$/\1at = 0/'
 
 go_row TR-01 tr49 "TestReadGen rc=0" /w/go test -run '^TestReadGen$' ./internal/gen/
 tr49_plant TR-01p "TestReadGen/clash fails on the plant" . ./internal/gen/ TestReadGen clash internal/gen/check.go \
@@ -119,16 +112,13 @@ tr49_plant TR-02p "TestRead/model fails on the plant" . ./internal/llm/ TestRead
 tr49_plant TR-02q "TestRead/model fails on the plant" . ./internal/llm/ TestRead model internal/llm/llm_gen.go \
   's/^\(\t*\)v\.HasParent = true$/\1v.HasParent = false/'
 tr49_plant TR-02r "TestRead/model fails on the plant" . ./internal/llm/ TestRead model internal/llm/llm_gen.go \
-  's/^\(\t*\)id, v, n, req = r\.Entity, \*new(T), 0, 0$/\1id, n, req = r.Entity, 0, 0/'
+  's/^\(\t*\)id, x, n, req = r\.Entity, \*new(T), 0, 0$/\1id, n, req = r.Entity, 0, 0/'
 go_row TR-03 tr49 "TestStoreRead rc=0" /w/go/ecr test -run '^TestStoreRead$' ./internal/llm/
-tr49_plant TR-03p "TestStoreRead fails on the plant" ecr ./internal/llm/ TestStoreRead "" ecr/internal/llm/llm_gen.go \
-  "$tr49_seq0"
-go_row TR-04 tr49 "TestScanAt rc=0" /w/go test -run '^TestScanAt$' ./internal/llm/
-tr49_plant TR-04p "TestScanAt fails on the plant" . ./internal/llm/ TestScanAt "" internal/llm/llm_gen.go \
-  "$tr49_scan0"
-go_row TR-05 tr49 "TestScanAtHost rc=0" /w/go/ecr test -run '^TestScanAtHost$' ./internal/llm/
-tr49_plant TR-05p "TestScanAtHost fails on the plant" ecr ./internal/llm/ TestScanAtHost "" ecr/internal/llm/llm_gen.go \
-  "$tr49_scan0"
+# TR-03p retired in rung 26: readEntities keeps no seq; the view's seq is measured by V26-08 (rows/groups/9b-v26.sh).
+# TR-04 and TR-04p retired in rung 26: ScanAt and TestScanAt are gone; Turn.Scan answers at v.Seq() (V26-08).
+go_row TR-05 tr49 "TestScanSeqHost rc=0" /w/go/ecr test -run '^TestScanSeqHost$' ./internal/llm/
+tr49_plant TR-05p "TestScanSeqHost fails on the plant" ecr ./internal/llm/ TestScanSeqHost "" sqlite/read.go \
+  's/return ecd\.RunView(&snapshot{tx: tx, seq: seq}, f)/return ecd.RunView(\&snapshot{tx: tx, seq: seq + 1}, f)/'
 go_row TR-06 tr49 "TestRead rc=0, case kind" /w/go test -run '^TestRead$/^kind$' ./internal/llm/
 tr49_plant TR-06p "TestRead/kind fails on the plant" . ./internal/llm/ TestRead kind internal/llm/llm_gen.go \
   '/^func ReadCnv(/,/^}/s/if id\.System() != System || id\.Kind() != CodeCnv {$/if false {/'
@@ -141,5 +131,4 @@ go_row TR-08 tr49 "TestRead rc=0, case model" /w/go test -run '^TestRead$/^model
 tr49_plant TR-08p "TestRead/model fails on the plant" . ./internal/llm/ TestRead model internal/llm/llm_gen.go \
   "s/^\\(\\t*\\)$tr49_whole/\\1if n > 0 {/"
 go_row TR-09 tr49 "TestReaderRead rc=0" /w/go/ecr test -run '^TestReaderRead$' ./internal/llm/
-tr49_plant TR-09p "TestReaderRead fails on the plant" ecr ./internal/llm/ TestReaderRead "" ecr/internal/llm/llm_gen.go \
-  "$tr49_seq0"
+# TR-09p retired in rung 26: readEntities keeps no seq (see TR-03p).

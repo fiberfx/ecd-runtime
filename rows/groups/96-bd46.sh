@@ -117,10 +117,10 @@ bd46_plant BD-02p "TestBodyRoundTrip fails on the plant" ecr ./internal/lesson/ 
 bd46_plant BD-02q "TestBodyRoundTrip fails on the plant" ecr ./internal/lesson/ TestBodyRoundTrip sqlite/read.go \
   's/^\(\t*\)if len(list) == 0 {$/\1if len(list) >= 0 {/'
 bd46_plant BD-02r "TestBodyRoundTrip fails on the plant" ecr ./internal/lesson/ TestBodyRoundTrip sqlite/read.go \
-  's/^\(\t*\)return at, append(dst, v\.\.\.), true, nil$/\1return at, append(dst, v[:len(v)\/2]...), true, nil/'
+  's/^\(\t*\)return append(dst, v\.\.\.), true, nil$/\1return append(dst, v[:len(v)\/2]...), true, nil/'
 go_row BD-02s bd46 "TestStoreBody rc=0" /w/go/sqlite test -run '^TestStoreBody$' .
 bd46_plant BD-02sp "TestStoreBody fails on the plant" sqlite . TestStoreBody sqlite/read.go \
-  's/^\(\t*\)return at, dst, false, nil$/\1return at, dst, true, nil/'
+  's/^\(\t*\)return dst, false, nil$/\1return dst, true, nil/'
 go_row BD-03 bd46 "TestBodyOnly rc=0" /w/go/ecr test -run '^TestBodyOnly$' ./internal/lesson/
 bd46_plant BD-03p "TestBodyOnly fails on the plant" ecr ./internal/lesson/ TestBodyOnly sqlite/read.go "$bd46_join"
 go_row BD-03s bd46 "TestHydrateBody rc=0" /w/go/sqlite test -run '^TestHydrateBody$' .

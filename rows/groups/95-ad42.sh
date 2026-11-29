@@ -132,7 +132,7 @@ ad42_plant AD-04q "TestBudgetHost fails on the plant" ecr . TestBudgetHost ecr/e
   's/^\(\t*\)cold\[k\.Kind\] = err$/\1return map[Kind]error{k.Kind: err}, nil/'
 go_row AD-05 ad42 "TestStaleHost rc=0" /w/go/ecr test -run '^TestStaleHost$' .
 ad42_plant AD-05p "TestStaleHost fails on the plant" ecr . TestStaleHost ecr/ecr.go \
-  's/^\(\t*\)cold, err := hydrate(s, e, o\.Catalog)$/\1cold, _ := hydrate(s, e, o.Catalog)/'
+  's/^\(\t*\)cold, err := hydrate(ctx, s, e, o\.Catalog)$/\1cold, _ := hydrate(ctx, s, e, o.Catalog)/'
 # ECDRT_GATES=1 makes the gate test of AD-06 run; it skips without it. It is set for AD-06 and AD-06p only.
 ECDRT_GATES=1
 export ECDRT_GATES

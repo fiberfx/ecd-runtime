@@ -10,12 +10,15 @@
 //	chatlog -store PATH [-sys CODE] journal        list every message, from a scan of the store
 //	chatlog -store PATH [-sys CODE] replay         recount each room from the committed deeds
 //
-// The first command on a path makes the store; every later one calls ecr.Migrate before ecr.Open. CODE is a
-// detached system code, 3cl when left out; one store keeps one code. Each command that writes commits one deed.
-// The exit code is 0 on success, 1 when the command is refused or fails and 2 on a usage error.
+// The first command on a path makes the store; every later one opens it with ecr.Open, which refuses a store of an
+// earlier schema with ecr.ErrSchema. CODE is a detached system code, 3cl when left out; one store keeps one code.
+// Each command that writes commits one deed. A command runs to its end, so its open, its views of the store and its
+// flush take context.Background(). The exit code is 0 on success, 1 when the command is refused or fails and 2 on a
+// usage error.
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -100,17 +103,12 @@ func run(args []string, stdout, stderr io.Writer, mint func(ecr.Code) (ecr.Minte
 	return 0
 }
 
-// start opens the store at path: the first run makes the file, and every later run first calls Migrate, which
-// brings a store of an earlier schema to the current one and leaves a current store as it is.
+// start opens the store at path: the first run makes the file, and every later run opens it as it is.
 func start(path string, sys ecr.Code, m ecr.Minter) (*ecr.Host, error) {
 	_, err := os.Stat(path)
 	create := errors.Is(err, fs.ErrNotExist)
-	if !create {
-		if err := ecr.Migrate(path); err != nil {
-			return nil, err
-		}
-	}
-	return ecr.Open(ecr.Options{Path: path, Create: create, Catalog: chat.Catalog(sys), Minter: m, DeedKind: deedKind})
+	o := ecr.Options{Path: path, Create: create, Catalog: chat.Catalog(sys), Minter: m, DeedKind: deedKind}
+	return ecr.Open(context.Background(), o)
 }
 
 // app is one command on an open Host.
@@ -229,38 +227,42 @@ func (a *app) pin(text string) error {
 	return nil
 }
 
-// journal prints every message of the store in eid order, from the typed scan of its line. The scan reads the store,
-// so it answers whether or not the host's engine serves the kind msg.
+// journal prints every message of the store in eid order, from the typed scan of its line in one view of the store.
+// The scan reads the store, so it answers whether or not the host's engine serves the kind msg.
 func (a *app) journal() error {
-	return chat.Line.Scan(a.h.Store, chat.KindMsg(a.sys), ecr.ID{}, func(id ecr.ID, v chat.LineValue) error {
-		_, err := fmt.Fprintln(a.out, journalLine(id, v))
-		return err
+	return a.h.Store.View(context.Background(), func(v *ecr.View) error {
+		return chat.Line.Scan(v, chat.KindMsg(a.sys), ecr.ID{}, func(id ecr.ID, val chat.LineValue) error {
+			_, err := fmt.Fprintln(a.out, journalLine(id, val))
+			return err
+		})
 	})
 }
 
 // journalLine is the line journal prints for one message.
 func journalLine(id ecr.ID, v chat.LineValue) string { return fmt.Sprintf("%v %d %s", id, v.N, v.Text) }
 
-// replay counts the spawns of messages in each room from the store's committed deeds, compares each count with the
-// room's stored total and prints both; a count that differs is an error.
+// replay counts the spawns of messages in each room from the store's committed deeds, read in one view, compares each
+// count with the room's stored total and prints both; a count that differs is an error.
 func (a *app) replay() error {
 	counts := map[ecr.ID]chat.TotalValue{}
 	var seq, deeds uint64
-	err := a.h.Store.Log(0, func(s uint64, d ecr.Deed) error {
-		seq, deeds = s, deeds+1
-		for _, op := range d.Ops {
-			if op.Code == ecr.OpSpawn && op.Entity.Kind() == chat.CodeRom {
-				counts[op.Entity] += 0 // a room with no message recounts to 0
-			}
-			if op.Code == ecr.OpSet && op.CID == chat.CIDRoom && op.Entity.Kind() == chat.CodeMsg {
-				var room chat.RoomValue
-				if err := room.Decode(op.Value); err != nil {
-					return err
+	err := a.h.Store.View(context.Background(), func(v *ecr.View) error {
+		return v.Log(0, func(s uint64, _ int64, d ecr.Deed) error {
+			seq, deeds = s, deeds+1
+			for _, op := range d.Ops {
+				if op.Code == ecr.OpSpawn && op.Entity.Kind() == chat.CodeRom {
+					counts[op.Entity] += 0 // a room with no message recounts to 0
 				}
-				counts[ecr.ID(room)]++
+				if op.Code == ecr.OpSet && op.CID == chat.CIDRoom && op.Entity.Kind() == chat.CodeMsg {
+					var room chat.RoomValue
+					if err := room.Decode(op.Value); err != nil {
+						return err
+					}
+					counts[ecr.ID(room)]++
+				}
 			}
-		}
-		return nil
+			return nil
+		})
 	})
 	if err != nil {
 		return err
@@ -287,7 +289,7 @@ func (a *app) replay() error {
 
 // flush commits the buffers and answers an error unless every deed committed.
 func (a *app) flush() (ecr.Result, error) {
-	res, err := a.h.Flush()
+	res, err := a.h.Flush(context.Background())
 	if err != nil {
 		return res, err
 	}
@@ -311,14 +313,17 @@ func (a *app) id(text string, kind ecr.Code) (ecr.ID, error) {
 	return id, nil
 }
 
-// room reads the room id whole from the engine. A room that is not resident (ErrMiss) is read from the store and
-// made resident, then read again: the read through of a Touched kind. A room the store does not hold is an error.
+// room reads the room id whole from the engine. A room that is not resident (ErrMiss) is read from the store in one
+// view and made resident at the view's seq, then read again: the read through of a Touched kind. A room the store
+// does not hold is an error.
 func (a *app) room(id ecr.ID) (chat.RomEntity, error) {
 	v, ok, err := chat.GetRom(a.h.Engine, id)
 	if errors.Is(err, ecr.ErrMiss) {
 		k := chat.KindRom(a.sys)
-		err = a.h.Store.Rows(k, []ecr.ID{id}, func(at uint64, src ecr.RowSource) error {
-			return a.h.Engine.Hydrate(k, at, src)
+		err = a.h.Store.View(context.Background(), func(sv *ecr.View) error {
+			return sv.Rows(k, []ecr.ID{id}, func(src ecr.RowSource) error {
+				return a.h.Engine.Hydrate(k, sv.Seq(), src)
+			})
 		})
 		if err != nil {
 			return v, err
@@ -336,7 +341,7 @@ func (a *app) room(id ecr.ID) (chat.RomEntity, error) {
 
 // message reads the message id and whether it is pinned from the engine, which serves the All kind msg once ecr.Open
 // has hydrated it; an absent message stays absent. When msg is Cold, as when its rows exceed its Budget at Open
-// (Host.Cold), the engine answers ErrCold and the message is read from the store and decoded here.
+// (Host.Cold), the engine answers ErrCold and the message is read from the store in one view and decoded here.
 func (a *app) message(id ecr.ID) (v chat.MsgEntity, pinned bool, err error) {
 	v, ok, err := chat.GetMsg(a.h.Engine, id)
 	switch {
@@ -349,25 +354,27 @@ func (a *app) message(id ecr.ID) (v chat.MsgEntity, pinned bool, err error) {
 		return v, false, err
 	}
 	var line, room bool
-	err = a.h.Store.Rows(chat.KindMsg(a.sys), []ecr.ID{id}, func(_ uint64, src ecr.RowSource) error {
-		var r ecr.Row
-		for {
-			more, err := src.Next(&r)
-			if err != nil || !more {
-				return err
+	err = a.h.Store.View(context.Background(), func(sv *ecr.View) error {
+		return sv.Rows(chat.KindMsg(a.sys), []ecr.ID{id}, func(src ecr.RowSource) error {
+			var r ecr.Row
+			for {
+				more, err := src.Next(&r)
+				if err != nil || !more {
+					return err
+				}
+				switch r.CID {
+				case chat.CIDLine:
+					line, err = true, v.Line.Decode(r.Value)
+				case chat.CIDRoom:
+					room, err = true, v.Room.Decode(r.Value)
+				case chat.CIDPinned:
+					pinned = true
+				}
+				if err != nil {
+					return err
+				}
 			}
-			switch r.CID {
-			case chat.CIDLine:
-				line, err = true, v.Line.Decode(r.Value)
-			case chat.CIDRoom:
-				room, err = true, v.Room.Decode(r.Value)
-			case chat.CIDPinned:
-				pinned = true
-			}
-			if err != nil {
-				return err
-			}
-		}
+		})
 	})
 	if err == nil && !(line && room) {
 		err = fmt.Errorf("no message %v: %w", id, ecr.ErrAbsent)

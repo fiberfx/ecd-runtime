@@ -89,10 +89,10 @@ go_row ST-02 sq50 "ark TestStart rc=0" /w/go/enginecmp test -run '^TestStart$' .
 sq50_plant ST-02p "ark TestStart fails on the plant" enginecmp ./ark/ TestStart '' enginecmp/ark/ark.go "$sq50_notnew"
 
 go_row SQ-20 sq50 "TestRows rc=0" /w/go/sqlite test -run '^TestRows$' .
-sq50_plant SQ-20p "TestRows fails on the plant" sqlite . TestRows '' sqlite/read.go \
+sq50_plant SQ-20p "TestRows fails on the plant" sqlite . TestRows '' ecd/view.go \
   's/\(slices\.SortFunc(ids, func(a, b eid\.ID) int { return bytes\.Compare(a\[:\], b\[:\]) })\)$/if false { \1 }/'
-sq50_plant SQ-20q "TestRows fails on the plant" sqlite . TestRows '' sqlite/read.go \
-  's/^\(\t*\)if ecd\.KindOf(id) != k {$/\1if ecd.KindOf(id) != k \&\& false {/'
+sq50_plant SQ-20q "TestRows fails on the plant" sqlite . TestRows '' ecd/view.go \
+  's/^\(\t*\)if KindOf(id) != k {$/\1if KindOf(id) != k \&\& false {/'
 
 go_row SQ-21 sq50 "TestRowsHydrateMiss rc=0" /w/go/sqlite test -run '^TestRowsHydrateMiss$' .
 

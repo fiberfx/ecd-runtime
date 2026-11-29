@@ -157,7 +157,7 @@ type Engine interface {
 	// makes an entity with no component value. An Unset of an entity's last component leaves the
 	// entity alive; only OpDestroy removes it.
 	// A body is held as a tag is: a Set of a body makes the entity hold it and keeps none of its value, which the store
-	// answers (BodyReader); the value's length is the Runtime's check against the cap, not the engine's.
+	// answers (View.Body); the value's length is the Runtime's check against the cap, not the engine's.
 	// Apply must not retain deeds, or the Value of any of their ops, after it returns: it copies each value it keeps.
 	Apply(seq uint64, deeds []Deed) error
 

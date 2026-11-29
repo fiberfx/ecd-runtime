@@ -4,7 +4,7 @@
 # HAVE_GO. The module apps reaches the runtime through a replace of ../go, ../go/ecr and ../go/sqlite.
 #
 #   AP-01    TestChatlog (apps/chatlog): open, say twice, show, pin, show, journal and replay, each in a run of its own,
-#            so that each reopens the store through Migrate and reads the room through to the store
+#            so that each reopens the store with ecr.Open and reads the room through to the store in a view
 #   AP-01p   plant: say leaves the room's total unset (apps/chatlog/main.go; TestChatlog)
 #   AP-01q   plant: the read through on ErrMiss loads nothing (apps/chatlog/main.go; TestChatlog)
 #   AP-02    TestRefusals (apps/chatlog): usage errors exit 2; an eid of the wrong kind, an unknown room and a bad eid
@@ -20,9 +20,9 @@
 #   AP-04q   plant: main.go imports go/sqlite beside ecr
 #   AP-05    the binary, built and vetted, runs open, say, say, show, pin, journal and replay on a new store, each
 #            exit 0, replay last with "total 2 replayed 2"; pin of a room exits 1
-#   AP-06    TestMigrate (apps/chatlog): a store of user_version 1 (deed without trace_id and span_id) is migrated and
-#            then read with its data intact; user_version reads 2 afterwards
-#   AP-06p   plant: the Migrate call is dropped (apps/chatlog/main.go; TestMigrate)
+#   AP-06    TestSchemaRefused (apps/chatlog), rung 26: a store of user_version 1 (deed without trace_id and span_id)
+#            makes a command exit 1 with ErrSchema's message and stays at user_version 1; Migrate is gone
+#   AP-06p   plant: the error of the open is not printed (apps/chatlog/main.go; TestSchemaRefused)
 #   AP-07    TestOtherSystem (apps/chatlog): -sys 7ab works end to end and every eid carries it; llm, 2ab and the
 #            malformed codes are refused with exit 2
 #   AP-07p   plant: run ignores -sys and uses 3cl (apps/chatlog/main.go; TestOtherSystem)
@@ -157,7 +157,7 @@ ap70_go AP-01 "TestChatlog rc=0" TestChatlog
 ap70_plant AP-01p "TestChatlog fails on the plant" TestChatlog "" chatlog/main.go \
   's/^\tchat\.Total\.Set(b, ecr\.Of(rid), total)$/\t_ = total/'
 ap70_plant AP-01q "TestChatlog fails on the plant" TestChatlog "" chatlog/main.go \
-  's/^\t\t\treturn a\.h\.Engine\.Hydrate(k, at, src)$/\t\t\treturn nil/'
+  's/^\(\t*\)return a\.h\.Engine\.Hydrate(k, sv\.Seq(), src)$/\1return nil/'
 ap70_go AP-02 "TestRefusals rc=0" TestRefusals
 ap70_plant AP-02p "TestRefusals/replay fails on the plant" TestRefusals replay chatlog/main.go \
   's/^\t\tif v\.Total != counts\[id\] {$/\t\tif false {/'
@@ -165,16 +165,16 @@ ap70_plant AP-02q "TestRefusals/system fails on the plant" TestRefusals system c
   's/^\tcase !ok || sys\.Class() != eid\.Detached:$/\tcase !ok:/'
 ap70_go AP-03 "TestIter rc=0" TestIter
 ap70_plant AP-03p "TestIter fails on the plant" TestIter "" chatlog/main.go \
-  's/chat\.Line\.Scan(a\.h\.Store, chat\.KindMsg(a\.sys),/chat.Line.Scan(a.h.Store, chat.KindRom(a.sys),/'
+  's/chat\.Line\.Scan(v, chat\.KindMsg(a\.sys),/chat.Line.Scan(v, chat.KindRom(a.sys),/'
 ap70_boundrow AP-04 "imports bounded; chat_gen.go is go generate's output" "" ""
 ap70_boundrow AP-04p "the hand edit is found" chatlog/chat/chat_gen.go \
   's/^\/\/ Total is the handle of the component total: .*/\/\/ Total is the handle of the component total, edited by hand./'
 ap70_boundrow AP-04q "the import of go/sqlite is found" chatlog/main.go \
   's#^\t"github.com/fiberfx/ecd-runtime/go/ecr"$#\t"github.com/fiberfx/ecd-runtime/go/ecr"; _ "github.com/fiberfx/ecd-runtime/go/sqlite"#'
 ap70_run
-ap70_go AP-06 "TestMigrate rc=0" TestMigrate
-ap70_plant AP-06p "TestMigrate fails on the plant" TestMigrate "" chatlog/main.go \
-  's/^\t\tif err := ecr\.Migrate(path); err != nil {$/\t\tif err := error(nil); err != nil {/'
+ap70_go AP-06 "TestSchemaRefused rc=0" TestSchemaRefused
+ap70_plant AP-06p "TestSchemaRefused fails on the plant" TestSchemaRefused "" chatlog/main.go \
+  's/^\(\t*\)fmt\.Fprintf(stderr, "chatlog: %v\\n", err)$/\1fmt.Fprintln(stderr, "chatlog: the store did not open")/'
 ap70_go AP-07 "TestOtherSystem rc=0" TestOtherSystem
 ap70_plant AP-07p "TestOtherSystem fails on the plant" TestOtherSystem "" chatlog/main.go \
   's/sys, ok := ecr\.ParseCode(\*code)/sys, ok := ecr.ParseCode("3cl")/'
