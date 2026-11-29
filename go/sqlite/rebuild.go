@@ -95,16 +95,48 @@ func Rebuild(ctx context.Context, path string, cat *ecd.Catalog, src store.DeedS
 	if err := absent("rebuild", abs); err != nil {
 		return 0, err
 	}
+	// On every return and on a panic; after the rename nothing is at "<path>.rebuild", where rebuildTo builds.
+	defer remove(abs + ".rebuild")
+	seq, err = rebuildTo(ctx, "rebuild", abs, cat, src, from, id, drops)
+	if err != nil {
+		return 0, err
+	}
+	if err := os.Rename(abs+".rebuild", abs); err != nil {
+		return 0, fmt.Errorf("sqlite: rebuild %s: %w", abs, err)
+	}
+	if err := syncDir(filepath.Dir(abs)); err != nil {
+		return 0, fmt.Errorf("sqlite: rebuild %s: the store is at the path, its folder's sync failed: %w", abs, err)
+	}
+	return seq, nil
+}
+
+// rebuildTo is the work of Rebuild and Upgrade under the lock of the absolute path abs, which the caller holds and
+// keeps: it removes what a rebuild that failed or was killed left at "<abs>.rebuild" and at its -wal and -shm files,
+// makes the temporary store there with the catalog cat and the identity id, without the history's row of a create and
+// with no lock of its own, replays src into it with store.Rebuild, skipping every Set and Unset of a CID in drops,
+// writes in one transaction the history's row of the rebuild (id's lineage, from's lineage as parent or NULL, the last
+// seq as fork, the time in Unix milliseconds), closes the store, refuses it when its -wal file is not empty after the
+// close, and syncs the file. It returns the last seq it replayed, with the whole store at "<abs>.rebuild" for the
+// caller to rename. An error of any step, and a panic of src, remove the temporary file and its -wal and -shm files
+// before rebuildTo returns; nothing at abs is touched. op names the call in the errors; ctx bounds the replay and the
+// history's row.
+func rebuildTo(ctx context.Context, op, abs string, cat *ecd.Catalog, src store.DeedSource, from, id store.Identity,
+	drops []ecd.CID) (seq uint64, err error) {
 	tmp := abs + ".rebuild"
-	// What a Rebuild that failed or was killed left is this one's to clear: the lock is held, so none is running.
+	// What a rebuild that failed or was killed left is this one's to clear: the lock is held, so none is running.
 	remove(tmp)
-	defer remove(tmp) // on every return and on a panic; after the rename nothing is at tmp
-	if err := absent("rebuild", tmp); err != nil {
+	done := false
+	defer func() {
+		if !done {
+			remove(tmp) // on an error and on a panic of src, after the store's Close below
+		}
+	}()
+	if err := absent(op, tmp); err != nil {
 		return 0, err
 	}
 	s, err := build(ctx, tmp, cat, id, false)
 	if err != nil {
-		return 0, fmt.Errorf("sqlite: rebuild %s: %w", abs, err)
+		return 0, fmt.Errorf("sqlite: %s %s: %w", op, abs, err)
 	}
 	opened := true
 	defer func() {
@@ -115,30 +147,25 @@ func Rebuild(ctx context.Context, path string, cat *ecd.Catalog, src store.DeedS
 
 	seq, err = store.Rebuild(ctx, src, s, drops)
 	if err != nil {
-		return 0, fmt.Errorf("sqlite: rebuild %s: %w", abs, err)
+		return 0, fmt.Errorf("sqlite: %s %s: %w", op, abs, err)
 	}
 	if err := rebuilt(ctx, s.w, id.Lineage, from, seq, time.Now().UnixMilli()); err != nil {
-		return 0, fmt.Errorf("sqlite: rebuild %s: the history's row: %w", abs, medium(err))
+		return 0, fmt.Errorf("sqlite: %s %s: the history's row: %w", op, abs, medium(err))
 	}
 	opened = false
 	if err := s.Close(); err != nil {
-		return 0, fmt.Errorf("sqlite: rebuild %s: %w", abs, err)
+		return 0, fmt.Errorf("sqlite: %s %s: %w", op, abs, err)
 	}
 	if fi, err := os.Lstat(tmp + "-wal"); err == nil && fi.Size() > 0 {
-		return 0, fmt.Errorf("sqlite: rebuild %s: the rebuilt store kept a write-ahead log of %d bytes after it closed",
-			abs, fi.Size())
+		return 0, fmt.Errorf("sqlite: %s %s: the rebuilt store kept a write-ahead log of %d bytes after it closed",
+			op, abs, fi.Size())
 	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return 0, fmt.Errorf("sqlite: rebuild %s: %w", abs, err)
+		return 0, fmt.Errorf("sqlite: %s %s: %w", op, abs, err)
 	}
 	if err := syncFile(tmp); err != nil {
-		return 0, fmt.Errorf("sqlite: rebuild %s: %w", abs, err)
+		return 0, fmt.Errorf("sqlite: %s %s: %w", op, abs, err)
 	}
-	if err := os.Rename(tmp, abs); err != nil {
-		return 0, fmt.Errorf("sqlite: rebuild %s: %w", abs, err)
-	}
-	if err := syncDir(filepath.Dir(abs)); err != nil {
-		return 0, fmt.Errorf("sqlite: rebuild %s: the store is at the path, its folder's sync failed: %w", abs, err)
-	}
+	done = true
 	return seq, nil
 }
 
