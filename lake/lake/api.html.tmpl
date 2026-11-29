@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}}</title>
+<style>
+body { font: 16px/1.5 system-ui, sans-serif; max-width: 62rem; margin: 0 auto; padding: 1rem; color: #1b1b1b; background: #fff; }
+code, pre { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.9em; }
+pre { background: #f3f3f3; padding: 0.5rem; overflow-x: auto; }
+section { border-top: 1px solid #c8c8c8; margin-top: 1.5rem; padding-top: 0.25rem; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border: 1px solid #c8c8c8; padding: 0.25rem 0.5rem; text-align: left; vertical-align: top; }
+.method { display: inline-block; min-width: 4.5rem; font-weight: 700; }
+a { color: #0b4fa8; }
+a:focus { outline: 2px solid #0b4fa8; }
+</style>
+</head>
+<body>
+<header>
+<h1>{{.Title}}</h1>
+<p>{{.Summary}}</p>
+<p>{{.Description}}</p>
+<p>Version {{.Version}}, OpenAPI {{.OpenAPI}}. The document: <a href="/api/v1/openapi.json">/api/v1/openapi.json</a>. The same content as Markdown: <a href="/api/v1/docs.md">/api/v1/docs.md</a>.</p>
+<nav aria-label="Operations">
+<ul>
+{{- range .Groups}}{{range .Ops}}
+<li><a href="#{{.Anchor}}"><code>{{.Method}} {{.Path}}</code></a>: {{.Summary}}</li>
+{{- end}}{{end}}
+</ul>
+</nav>
+</header>
+<main>
+{{- range .Groups}}
+<h2>{{.Name}}</h2>
+<p>{{.Description}}</p>
+{{- range .Ops}}
+<section id="{{.Anchor}}" aria-labelledby="{{.Anchor}}-title">
+<h3 id="{{.Anchor}}-title"><span class="method">{{.Method}}</span> <code>{{.Path}}</code></h3>
+<p>{{.Summary}}</p>
+{{- with .Description}}
+<p>{{.}}</p>
+{{- end}}
+<p><strong>Required scope:</strong> {{.Scope}}</p>
+{{- with .Params}}
+<h4>Parameters</h4>
+<table>
+<thead><tr><th scope="col">Name</th><th scope="col">In</th><th scope="col">Required</th><th scope="col">Schema</th><th scope="col">Description</th></tr></thead>
+<tbody>
+{{- range .}}
+<tr><td><code>{{.Name}}</code></td><td>{{.In}}</td><td>{{if .Required}}yes{{else}}no{{end}}</td><td><code>{{.Schema}}</code></td><td>{{.Description}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+{{- end}}
+{{- with .Body}}
+<h4>Request body</h4>
+<p>{{if .Required}}Required{{else}}Optional{{end}}{{if .MaxBytes}}, at most {{.MaxBytes}} bytes{{end}}. {{.Description}}</p>
+<ul>
+{{- range .Media}}
+<li>{{template "media" .}}</li>
+{{- end}}
+</ul>
+{{- end}}
+<h4>Responses</h4>
+<table>
+<thead><tr><th scope="col">Status</th><th scope="col">Description</th><th scope="col">Body</th></tr></thead>
+<tbody>
+{{- range .Responses}}
+<tr><td>{{.Status}}</td><td>{{.Description}}{{range .Headers}}<br>Header <code>{{.Name}}</code>: {{.Text}}{{end}}</td><td>{{range .Media}}{{template "media" .}}{{end}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+</section>
+{{- end}}
+{{- end}}
+<h2>Security</h2>
+<dl>
+{{- range .Security}}
+<dt><code>{{.Name}}</code></dt><dd>{{.Text}}</dd>
+{{- end}}
+</dl>
+<h2>Schemas</h2>
+{{- range .Schemas}}
+<h3 id="schema-{{.Name}}">{{.Name}}</h3>
+<pre>{{.Text}}</pre>
+{{- end}}
+</main>
+<footer>
+<p>This page is rendered on the server from /api/v1/openapi.json and carries no JavaScript, because a JavaScript dependency here must be an mx module, so Swagger UI's JavaScript application is out of scope.</p>
+</footer>
+</body>
+</html>
+{{define "media"}}<code>{{.Type}}</code> {{if .Ref}}<a href="#schema-{{.Schema}}">{{.Schema}}</a>{{else}}<code>{{.Schema}}</code>{{end}}{{with .Example}}<br>Example: <code>{{.}}</code>{{end}}{{end}}

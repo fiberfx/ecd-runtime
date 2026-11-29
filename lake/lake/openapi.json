@@ -1,0 +1,331 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "ECR lake API",
+    "version": "1",
+    "summary": "The read-only DuckDB door over an ECR store copy.",
+    "description": "ecr-lake answers JSON from DuckDB 2.0, which attaches a read-only copy of an ECR SQLite owner store as ecr, with external access off and its configuration locked. Every answer carries Cache-Control: no-store. A result names what it read in the Lake-Tokens header, as ecr:<store>=<seq>. The door's routes answer also without the /api prefix (/v1/health, /v1/views/{name}, /v1/sql, and /healthz for health). The lake serves nothing under /api outside /api/v1. An unknown path answers the router's 404 and a known path with another method its 405, both in plain text."
+  },
+  "tags": [
+    {
+      "name": "door",
+      "description": "The door: health without a token, named views and one SELECT behind bearer tokens."
+    },
+    {
+      "name": "documents",
+      "description": "This document and its pages, without a token."
+    }
+  ],
+  "paths": {
+    "/api/v1/health": {
+      "get": {
+        "tags": ["door"],
+        "operationId": "health",
+        "summary": "Read the copy once and answer DuckDB's version.",
+        "description": "Answers 200 only after a read of ecr._store succeeds, so a 200 proves the sqlite extension loaded and the copy is attached. Also served at /healthz and /v1/health.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The door reads the copy.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Health" },
+                "example": { "ok": true, "duckdb": "v2.0.0 sqlite <extension version>" }
+              }
+            }
+          },
+          "503": {
+            "description": "The read of ecr._store failed; the cause is logged, not answered.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Health" },
+                "example": { "ok": false, "door": "duckdb" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/views/{name}": {
+      "get": {
+        "tags": ["door"],
+        "operationId": "view",
+        "summary": "Answer one named view.",
+        "description": "Runs one of the door's fixed SELECTs over the copy. Also served at /v1/views/{name}.",
+        "security": [{ "bearer": ["views"] }],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "ecr_store (the store, lineage, seq, deeds, live and gone), ecr_catalog (the components in CID order) or ecr_deeds_by_hour (deeds per hour). Any other name answers 404.",
+            "schema": { "type": "string", "enum": ["ecr_store", "ecr_catalog", "ecr_deeds_by_hour"] }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The view's columns and rows.",
+            "headers": {
+              "Lake-Tokens": { "$ref": "#/components/headers/Lake-Tokens" }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Result" },
+                "example": { "columns": ["store", "lineage", "seq", "deeds", "live", "gone"], "rows": [["<store hex>", "<lineage hex>", 144, 144, 12, 0]], "truncated": false }
+              }
+            }
+          },
+          "401": {
+            "description": "No usable token: no Authorization header or more than one, not Bearer, not base64url of 32 bytes, unknown, expired or disabled. Every cause answers the same body, and the engine does not run.",
+            "headers": {
+              "WWW-Authenticate": { "$ref": "#/components/headers/WWW-Authenticate" }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "unauthorized" }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks scope views; the engine does not run.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "forbidden: the token lacks scope views" }
+              }
+            }
+          },
+          "404": {
+            "description": "The name is not one of the three views.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "unknown view" }
+              }
+            }
+          },
+          "413": {
+            "description": "The view yields more than 10000 rows.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "result over the row cap" }
+              }
+            }
+          },
+          "500": {
+            "description": "The engine failed (the cause is logged, the answer is engine failed), or the result holds a value JSON cannot encode, such as NaN (result not encodable as JSON).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "engine failed" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sql": {
+      "post": {
+        "tags": ["door"],
+        "operationId": "sql",
+        "summary": "Answer exactly one SELECT.",
+        "description": "The door checks the token, then reads the body, then prepares the statement and admits only one SELECT; nothing else runs. File reads (read_csv, sqlite_scan of another path) stop at the engine. Known limit K1: count(*) and count(1) on entity, state, deed and ecd_history answer 400, because those tables are WITHOUT ROWID; count a column instead, as SELECT count(seq) FROM ecr.deed. Also served at /v1/sql.",
+        "security": [{ "bearer": ["sql"] }],
+        "requestBody": {
+          "required": true,
+          "description": "One JSON object with the field sql and no other.",
+          "x-max-body-bytes": 65536,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SQLRequest" },
+              "example": { "sql": "SELECT count(seq) AS n FROM ecr.deed" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The statement's columns and rows.",
+            "headers": {
+              "Lake-Tokens": { "$ref": "#/components/headers/Lake-Tokens" }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Result" },
+                "example": { "columns": ["n"], "rows": [[144]], "truncated": false }
+              }
+            }
+          },
+          "400": {
+            "description": "A bad body or a refused statement. The body: body unreadable; body: followed by the JSON decoder's error; body: one JSON object only; body: \"sql\" missing. The statement: refused: not exactly one query (anything but one SELECT, or a statement the engine's permissions stop at prepare), or DuckDB's own error for a SELECT that does not bind or run, such as a file read or count(*) over a WITHOUT ROWID table.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "refused: not exactly one query" }
+              }
+            }
+          },
+          "401": {
+            "description": "No usable token: no Authorization header or more than one, not Bearer, not base64url of 32 bytes, unknown, expired or disabled. Every cause answers the same body; the body is not read and the engine does not run.",
+            "headers": {
+              "WWW-Authenticate": { "$ref": "#/components/headers/WWW-Authenticate" }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "unauthorized" }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks scope sql; the engine does not run.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "forbidden: the token lacks scope sql" }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is over 65536 bytes (body over 65536 bytes, before the engine runs), or the result has more than 10000 rows (result over the row cap).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "result over the row cap" }
+              }
+            }
+          },
+          "500": {
+            "description": "The result holds a value JSON cannot encode, such as NaN.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "result not encodable as JSON" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/openapi.json": {
+      "get": {
+        "tags": ["documents"],
+        "operationId": "openapi",
+        "summary": "This OpenAPI 3.1 document.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The document, as embedded in the door's binary.",
+            "content": {
+              "application/json": {
+                "schema": { "type": "object" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/docs": {
+      "get": {
+        "tags": ["documents"],
+        "operationId": "docs",
+        "summary": "This document as a page.",
+        "description": "Server-rendered HTML from this document, with no JavaScript and no external assets.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The page.",
+            "content": {
+              "text/html": {
+                "schema": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/docs.md": {
+      "get": {
+        "tags": ["documents"],
+        "operationId": "markdown",
+        "summary": "This document as Markdown.",
+        "description": "The same content as GET /api/v1/docs, for agents and llms.txt.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The Markdown.",
+            "content": {
+              "text/markdown": {
+                "schema": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "base64url without padding of 32 random bytes",
+        "description": "Authorization: Bearer <token>. The door's access table holds each consumer's hex sha256 of the token's 32 bytes, its scopes, an optional expiry and a disabled flag. Scope views admits GET /api/v1/views/{name}; scope sql admits POST /api/v1/sql. A token with neither answers 403 on both."
+      }
+    },
+    "headers": {
+      "Lake-Tokens": {
+        "description": "What the result read: ecr:<store>=<seq>, the store's id in hex and the copy's last sequence number.",
+        "schema": { "type": "string", "pattern": "^ecr:[0-9a-f]{32}=[0-9]+$" }
+      },
+      "WWW-Authenticate": {
+        "description": "Always Bearer.",
+        "schema": { "type": "string", "const": "Bearer" }
+      }
+    },
+    "schemas": {
+      "Health": {
+        "type": "object",
+        "required": ["ok"],
+        "properties": {
+          "ok": { "type": "boolean", "description": "true when the read of ecr._store succeeded." },
+          "duckdb": { "type": "string", "description": "On 200: DuckDB's version and the sqlite extension's, as v2.0.0 sqlite <extension version>." },
+          "door": { "type": "string", "description": "On 503: the part that failed, duckdb." }
+        },
+        "additionalProperties": false
+      },
+      "Result": {
+        "type": "object",
+        "required": ["columns", "rows", "truncated"],
+        "properties": {
+          "columns": { "type": "array", "items": { "type": "string" }, "description": "The column names, in order." },
+          "rows": {
+            "type": "array",
+            "maxItems": 10000,
+            "description": "One array per row, its values in column order. A MAP answers as its key-value pairs, a DECIMAL and a UUID as text.",
+            "items": { "type": "array", "items": {} }
+          },
+          "truncated": { "type": "boolean", "description": "Always false: a result over 10000 rows answers 413 rather than a part." }
+        },
+        "additionalProperties": false
+      },
+      "SQLRequest": {
+        "type": "object",
+        "required": ["sql"],
+        "properties": {
+          "sql": { "type": "string", "minLength": 1, "description": "Exactly one SELECT; not blank." }
+        },
+        "additionalProperties": false
+      },
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": { "type": "string", "description": "Why the door did not answer a result." }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}
