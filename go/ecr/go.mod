@@ -4,8 +4,8 @@ go 1.27.4
 
 require (
 	github.com/fiberfx/ecd-id/go v0.11.0
-	github.com/fiberfx/ecd-runtime/go v0.11.0
-	github.com/fiberfx/ecd-runtime/go/sqlite v0.11.0
+	github.com/fiberfx/ecd-runtime/go v0.11.1
+	github.com/fiberfx/ecd-runtime/go/sqlite v0.11.1
 )
 
 require (

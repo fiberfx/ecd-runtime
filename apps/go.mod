@@ -4,14 +4,14 @@ go 1.27.4
 
 require (
 	github.com/fiberfx/ecd-id/go v0.11.0
-	github.com/fiberfx/ecd-runtime/go/ecr v0.11.0
+	github.com/fiberfx/ecd-runtime/go/ecr v0.11.1
 	modernc.org/sqlite v1.37.0
 )
 
 require (
 	github.com/dustin/go-humanize v1.0.1 // indirect
-	github.com/fiberfx/ecd-runtime/go v0.11.0 // indirect
-	github.com/fiberfx/ecd-runtime/go/sqlite v0.11.0 // indirect
+	github.com/fiberfx/ecd-runtime/go v0.11.1 // indirect
+	github.com/fiberfx/ecd-runtime/go/sqlite v0.11.1 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/mattn/go-isatty v0.0.20 // indirect
 	github.com/ncruces/go-strftime v0.1.9 // indirect
