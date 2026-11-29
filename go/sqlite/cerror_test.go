@@ -134,7 +134,7 @@ func TestBusy(t *testing.T) {
 		if _, err := s.Hydrate(ctx, en, cat); !errors.Is(err, store.ErrBusy) {
 			t.Errorf("Hydrate under the lock: %v; want an error that matches store.ErrBusy", err)
 		}
-		db.SetMaxIdleConns(0) // so c closes when returned, which ends its exclusive lock
+		db.SetMaxIdleConns(0)             // so c closes when returned, which ends its exclusive lock
 		if err := c.Close(); err != nil { // drops the lock
 			t.Fatal(err)
 		}
