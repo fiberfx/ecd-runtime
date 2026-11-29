@@ -22,9 +22,9 @@ A result is `{"columns":[...],"rows":[[...]],"truncated":false}` with `Lake-Toke
 rows is 413. No token or a bad one is 401; the wrong scope is 403. File reads (`read_csv`, `sqlite_scan` of another
 path) answer 400 from the engine.
 
-ECR's `entity`, `state`, `deed` and `ecd_history` are `WITHOUT ROWID` tables. DuckDB's sqlite extension scans a
-`count(*)` or `count(1)` over them as `SELECT ROWID`, which SQLite refuses, so those queries answer 400. Count a
-column instead, e.g. `SELECT count(seq) FROM ecr.deed`.
+**Known limit (row K1):** `count(*)` and `count(1)` on `entity`, `state`, `deed` and `ecd_history` answer 400. DuckDB
+2.0's sqlite extension scans them as `SELECT ROWID`, and ECR's `WITHOUT ROWID` tables have no ROWID. Use
+`count(<column>)`, e.g. `SELECT count(seq) FROM ecr.deed`. Story 2 keeps the gap.
 
 ## Run
 

@@ -159,7 +159,7 @@ func TestHealth(t *testing.T) {
 	}
 }
 
-func TestViews(t *testing.T) {
+func TestHTTPViews(t *testing.T) {
 	s := newStand(t)
 	for _, tok := range []string{s.views, s.both} {
 		w := s.do("GET", "/v1/views/ecr_store", tok, "")

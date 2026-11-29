@@ -18,16 +18,17 @@ import (
 const MaxRows = 10000
 
 // views are the named queries over the attached copy: ids as lower hex, deed.at (Unix milliseconds, quoted, since
-// AT is a keyword of DuckDB 2.0) by epoch_ms, the store's seq as the highest deed.seq, 0 with no deed.
+// AT is a keyword of DuckDB 2.0) by epoch_ms, the store's seq as the highest deed.seq, 0 with no deed. Counts name a
+// NOT NULL column: over ECR's WITHOUT ROWID tables a count(*) makes the sqlite extension scan ROWID, which they lack.
 var views = map[string]string{
 	"ecr_store": `SELECT lower(hex(s.store_id)) AS store, lower(hex(s.lineage)) AS lineage,
   (SELECT coalesce(max(seq), 0) FROM ecr.deed) AS seq,
-  (SELECT count(*) FROM ecr.deed) AS deeds,
-  (SELECT count(*) FROM ecr.entity WHERE gone IS NULL) AS live,
-  (SELECT count(*) FROM ecr.entity WHERE gone IS NOT NULL) AS gone
+  (SELECT count(seq) FROM ecr.deed) AS deeds,
+  (SELECT count(id) FROM ecr.entity WHERE gone IS NULL) AS live,
+  (SELECT count(id) FROM ecr.entity WHERE gone IS NOT NULL) AS gone
 FROM ecr._store AS s`,
 	"ecr_catalog": `SELECT cid, name, form, size, pointers FROM ecr.ecd_component ORDER BY cid`,
-	"ecr_deeds_by_hour": `SELECT date_trunc('hour', epoch_ms("at")) AS hour, count(*) AS deeds
+	"ecr_deeds_by_hour": `SELECT date_trunc('hour', epoch_ms("at")) AS hour, count(seq) AS deeds
 FROM ecr.deed GROUP BY 1 ORDER BY 1`,
 }
 

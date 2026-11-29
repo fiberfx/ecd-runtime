@@ -5,6 +5,9 @@
 # answers with /srv/lake/store.manifest.json and prints one `ROW <id> | expect | observed | PASS|FAIL|CNM` line per
 # row and an END line with the counts; it exits 0 only if every row passes. The body is one function, called on the
 # last line with stdin from /dev/null, so `sh -s` has read the whole script before any command runs.
+# K1 is a known limit kept visible (the Director's ruling, 2026-11-29 about 20:45Z): ECR's entity, state, deed and
+# ecd_history are WITHOUT ROWID, and DuckDB 2.0's sqlite extension scans count(*) as SELECT ROWID, so
+# `SELECT count(*) FROM ecr.deed` answers 400 with the engine's error, not a 500; G4 counts a column instead.
 set -u
 
 BASE=http://127.0.0.1:8080
@@ -88,10 +91,10 @@ main() {
 		finish
 	fi
 
-	# G1: health, no token; a 200 reads ecr._store first, so it proves sqlite loaded and the copy attached.
+	# G1: health, no token; a 200 reads exactly one ecr._store row, so it proves sqlite loaded and the copy attached.
 	c=$(get /healthz "")
-	case "$c $(short)" in *'200 '*'"ok":true'*'"duckdb":"v2.0.0"'*) ok=1 ;; *) ok=0 ;; esac
-	row G1 '200 {"ok":true,"duckdb":"v2.0.0"}' "$c $(short)" "$(verdict $ok)"
+	case "$c $(short)" in '200 '*'"ok":true'*'"duckdb":"v2.0.0 sqlite '*) ok=1 ;; *) ok=0 ;; esac
+	row G1 '200 {"ok":true,"duckdb":"v2.0.0 sqlite <extension version>"}' "$c $(short)" "$(verdict $ok)"
 
 	# G2: ecr_store equals the manifest; Lake-Tokens names its store and seq.
 	want="\"rows\":[[\"$m_store\",\"$m_lineage\",$m_seq,$m_deeds,$m_live,$m_gone]]"
@@ -111,10 +114,16 @@ main() {
 	row G3 "200 200, names $m_names, 6 hours summing to $m_deeds" "$c1 $c2, names $names, hours and sum $hours" "$(verdict $ok)"
 
 	# G4: one SELECT through POST /v1/sql.
-	c=$(sql "$T_SQL" 'SELECT count(*) AS n FROM ecr.deed')
+	c=$(sql "$T_SQL" 'SELECT count(seq) AS n FROM ecr.deed')
 	ok=0
 	[ "$c" = 200 ] && grep -qF "\"rows\":[[$m_deeds]]" "$W/body" && ok=1
 	row G4 "200 rows [[$m_deeds]]" "$c $(short)" "$(verdict $ok)"
+
+	# K1, the known limit: count(*) over a WITHOUT ROWID table answers 400 with the engine's ROWID error, no rows.
+	c=$(sql "$T_SQL" 'SELECT count(*) FROM ecr.deed')
+	ok=0
+	[ "$c" = 400 ] && grep -q 'ROWID' "$W/body" && ! grep -q '"rows"' "$W/body" && ok=1
+	row K1 '400 naming ROWID, no rows (known limit)' "$c $(short)" "$(verdict $ok)"
 
 	# V1: no Authorization.
 	c=$(get /v1/views/ecr_store "")
@@ -132,7 +141,7 @@ main() {
 	row V2 '401 401 401 401 (unknown, 31 bytes, expired, disabled)' "$obs" "$(verdict $ok)"
 
 	# V3: the sql route with the views token.
-	c=$(sql "$T_VIEWS" 'SELECT count(*) AS n FROM ecr.deed')
+	c=$(sql "$T_VIEWS" 'SELECT count(seq) AS n FROM ecr.deed')
 	ok=0
 	[ "$c" = 403 ] && ok=1
 	row V3 '403' "$c $(short)" "$(verdict $ok)"
@@ -145,7 +154,7 @@ main() {
 		obs="$obs $c"
 		[ "$c" = 400 ] && grep -qF "$REFUSED" "$W/body" || { ok=0; obs="$obs($(short 60))"; }
 	done
-	c=$(sql "$T_SQL" 'SELECT count(*) AS n FROM ecr.deed')
+	c=$(sql "$T_SQL" 'SELECT count(seq) AS n FROM ecr.deed')
 	grep -qF "\"rows\":[[$m_deeds]]" "$W/body" || ok=0
 	sha=$(sha256sum "$STORE" | cut -d' ' -f1)
 	[ "$sha" = "$m_sha" ] || ok=0
