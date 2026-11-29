@@ -23,7 +23,9 @@ func (s *bodySnapshot) Seq() uint64 { return s.seq }
 
 func (s *bodySnapshot) Rows(ecd.Kind, []eid.ID, func(src ecd.RowSource) error) error { return nil }
 
-func (s *bodySnapshot) Scan(ecd.Kind, ecd.CID, eid.ID, func(src ecd.RowSource) error) error { return nil }
+func (s *bodySnapshot) Scan(ecd.Kind, ecd.CID, eid.ID, func(src ecd.RowSource) error) error {
+	return nil
+}
 
 func (s *bodySnapshot) Log(uint64, func(seq uint64, ms int64, d ecd.Deed) error) error { return nil }
 

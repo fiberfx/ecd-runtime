@@ -75,7 +75,9 @@ func (s *viewSnapshot) Scan(k ecd.Kind, c ecd.CID, after eid.ID, f func(src ecd.
 }
 
 // Log answers no deed: the generated reads do not read the log.
-func (s *viewSnapshot) Log(after uint64, f func(seq uint64, ms int64, d ecd.Deed) error) error { return nil }
+func (s *viewSnapshot) Log(after uint64, f func(seq uint64, ms int64, d ecd.Deed) error) error {
+	return nil
+}
 
 func (s *viewSnapshot) Body(id eid.ID, c ecd.CID, dst []byte) ([]byte, bool, error) {
 	b, ok := s.state[id][c]
