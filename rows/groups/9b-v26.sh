@@ -67,9 +67,11 @@
 #   V26-14   TestReadGen/no_seq (go/internal/gen): the generated reads return no seq
 #   V26-14p  plant: the generated Scan returns a seq again (internal/gen/emit_scan.go)
 #   V26-11   TestOpenContext/V26-11 (go/ecr): ecr.Open with a cancelled ctx fails with context.Canceled, before the
-#            engine is built, and a cancel while it hydrates closes the engine and the store, so the next Open succeeds
+#            engine is built, and a cancel while it hydrates closes the engine and leaves the store open, the caller's,
+#            so the next Open succeeds (rung 29: Open takes an opened store)
 #   V26-11p  plant: Open drops its ctx check (ecr/ecr.go; V26-11/cancelled_before_Open)
-#   V26-11q  plant: a failed Open leaves its store open (ecr/ecr.go; V26-11/cancelled_while_Open_hydrates)
+#   V26-11q  plant: a failed Open leaves its engine open (ecr/ecr.go; V26-11/cancelled_while_Open_hydrates; since
+#            rung 29 a failed Open leaves the store open, the caller's, and 9e-r29.sh plants that)
 #
 # v26_plant id expect mod pkg test case file sedexpr: as wa25_plant in 9a-wa25.sh: copies /w/go, applies the one-line
 # sed to go/<file> in the copy and runs only the named test of package pkg in module directory go/<mod>. KILLED: the
@@ -204,4 +206,4 @@ go_row V26-11 v26 "TestOpenContext/V26-11 rc=0" /w/go/ecr test -run '^TestOpenCo
 v26_plant V26-11p "TestOpenContext/V26-11/cancelled_before_Open fails on the plant" ecr . TestOpenContext \
   V26-11/cancelled_before_Open ecr/ecr.go 's/^\(\t*\)if err := ctx\.Err(); err != nil {$/\1if err := ctx.Err(); false \&\& err != nil {/'
 v26_plant V26-11q "TestOpenContext/V26-11/cancelled_while_Open_hydrates fails on the plant" ecr . TestOpenContext \
-  V26-11/cancelled_while_Open_hydrates ecr/ecr.go 's/^\(\t*\)h := &Host{Store: s, Engine: e}$/\1h := \&Host{Engine: e}/'
+  V26-11/cancelled_while_Open_hydrates ecr/ecr.go 's/^\(\t*\)h := &Host{engine: e}$/\1h := \&Host{}/'
