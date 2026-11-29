@@ -190,7 +190,7 @@ func TestIter(t *testing.T) {
 	world(c)
 	_, journal, _ := c.run("journal")
 	want := strings.Split(strings.TrimSuffix(journal, "\n"), "\n")
-	iterLines := func(where string, e ecr.Engine) {
+	iterLines := func(where string, e ecr.EngineReader) {
 		t.Helper()
 		lines, err := chat.Line.Iter(e)
 		if err != nil {

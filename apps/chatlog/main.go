@@ -328,19 +328,13 @@ func (a *app) id(text string, kind ecr.Code) (ecr.ID, error) {
 	return id, nil
 }
 
-// room reads the room id whole from the engine. A room that is not resident (ErrMiss) is read from the store in one
-// view and made resident at the view's seq, then read again: the read through of a Touched kind. A room the store
-// does not hold is an error.
+// room reads the room id whole from the engine. A room that is not resident (ErrMiss) is loaded with Host.Load, which
+// reads it from the store in one view at the engine's seq and makes it resident, then read again: the read through of
+// a Touched kind. A room the store does not hold is an error.
 func (a *app) room(id ecr.ID) (chat.RomEntity, error) {
 	v, ok, err := chat.GetRom(a.h.Engine(), id)
 	if errors.Is(err, ecr.ErrMiss) {
-		k := chat.KindRom(a.sys)
-		err = a.h.Store().View(context.Background(), func(sv *ecr.View) error {
-			return sv.Rows(k, []ecr.ID{id}, func(src ecr.RowSource) error {
-				return a.h.Engine().Hydrate(k, sv.Seq(), src)
-			})
-		})
-		if err != nil {
+		if err := a.h.Load(context.Background(), id); err != nil {
 			return v, err
 		}
 		v, ok, err = chat.GetRom(a.h.Engine(), id)
