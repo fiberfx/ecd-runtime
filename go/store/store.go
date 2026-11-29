@@ -2,8 +2,10 @@ package store
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"strconv"
+	"strings"
 
 	"github.com/fiberfx/ecd-runtime/go/ecd"
 )
@@ -25,6 +27,9 @@ var (
 	// ErrBusy is matched by a call that the store's medium refused because another holder of it is busy, as SQLite's
 	// busy result under another connection's lock. It names an error of the store, never one of a callback.
 	ErrBusy = errors.New("store: busy")
+	// ErrCatalog is matched by the error of Compare when a declared catalog differs from the record of the catalog
+	// that a store was created with: a *CatalogError, which names each difference.
+	ErrCatalog = errors.New("store: the catalog differs from the store's record")
 )
 
 // Viewer is what reads a store: one read transaction at one seq, handed to f as an ecd.View.
@@ -62,6 +67,68 @@ type Store interface {
 	Hydrate(ctx context.Context, e ecd.Engine, cat *ecd.Catalog) (seq uint64, err error)
 	// Class returns the durability class of a deed that Commit answered ecd.Committed.
 	Class() Class
+	// Catalog returns the record of the catalog the store was created with, as ecd.Record made it at create: the
+	// components sorted by CID, the same for the store's life. A store that keeps its data across Close reads and
+	// validates the record at open. The record is the caller's: a change of it changes nothing the store answers.
+	Catalog() ecd.CatalogRecord
+}
+
+// CatalogError is the error of Compare when a declared catalog differs from a store's record: Diffs holds every
+// difference, as ecd.Diff answers them, in CID order. It matches ErrCatalog.
+type CatalogError struct {
+	Diffs []ecd.Difference
+}
+
+// Error returns the text of ErrCatalog, a colon and each difference as ecd.Difference names it, separated by "; ", as
+// in `store: the catalog differs from the store's record: component 3 "score" resized 8 to 16; component 7 "note"
+// dropped`.
+func (e *CatalogError) Error() string {
+	var b strings.Builder
+	b.WriteString(ErrCatalog.Error())
+	for i, d := range e.Diffs {
+		if i == 0 {
+			b.WriteString(": ")
+		} else {
+			b.WriteString("; ")
+		}
+		b.WriteString(d.String())
+	}
+	return b.String()
+}
+
+// Is reports whether target is ErrCatalog, so errors.Is matches a CatalogError with it.
+func (e *CatalogError) Is(target error) bool { return target == ErrCatalog }
+
+// Compare is the one comparison of a declared catalog with a store's record: it returns nil when ecd.Diff of
+// s.Catalog() and ecd.Record(cat) answers no difference, and otherwise a *CatalogError of every difference, which
+// matches ErrCatalog. Only the components count: a change of the kinds, their residency or budgets, or the queries
+// is no difference. A host compares after the store opens and before it hydrates.
+func Compare(s Store, cat *ecd.Catalog) error {
+	if d := ecd.Diff(s.Catalog(), ecd.Record(cat)); len(d) > 0 {
+		return &CatalogError{Diffs: d}
+	}
+	return nil
+}
+
+// Identity is a store's identity. StoreID is drawn at create and kept for good, a rebuild included; Lineage names
+// the line of history the store's seqs belong to, drawn at create and drawn again when a rebuild, a restore or a
+// takeover starts a new line. Both are 16 bytes from crypto/rand, opaque.
+type Identity struct {
+	StoreID [16]byte
+	Lineage [16]byte
+}
+
+// String returns the store id and the lineage, each as 32 lower-case hex characters, separated by a slash.
+func (id Identity) String() string {
+	return hex.EncodeToString(id.StoreID[:]) + "/" + hex.EncodeToString(id.Lineage[:])
+}
+
+// Identified is a store that knows its identity: a capability that a caller finds by a type assertion on a Store.
+// The token of an identity with a seq waits for a later rung.
+type Identified interface {
+	// Identity returns the store's identity: the same on every call and, for a store that keeps its data across
+	// Close, after a reopen.
+	Identity() Identity
 }
 
 // Importer is a store that commits at a seq the caller names: how a replay of a log into a new store keeps each

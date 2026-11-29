@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"slices"
@@ -16,11 +17,13 @@ import (
 	"github.com/fiberfx/ecd-runtime/go/store"
 )
 
-// The Store is a store of package store that commits at a named seq; its durability class is D0.
+// The Store is a store of package store that commits at a named seq and knows its identity; its durability class is
+// D0.
 var (
-	_ store.Store    = (*Store)(nil)
-	_ store.Importer = (*Store)(nil)
-	_ store.Reader   = (*reader)(nil)
+	_ store.Store      = (*Store)(nil)
+	_ store.Importer   = (*Store)(nil)
+	_ store.Identified = (*Store)(nil)
+	_ store.Reader     = (*reader)(nil)
 )
 
 // state is one state of the store, never changed once published: its seq, its entities, the eids of its committed
@@ -71,20 +74,42 @@ type handle struct {
 }
 
 // Store is an owner store held in the process's memory. The *Store that New returns is the store's one owner; it is
-// used on the owner goroutine, and its readers from any goroutine.
+// used on the owner goroutine, and its readers from any goroutine. rec and id are set by New and never changed.
 type Store struct {
 	handle
-	mu sync.Mutex // held by Commit and CommitAt: one writer builds the next state
+	mu  sync.Mutex // held by Commit and CommitAt: one writer builds the next state
+	rec ecd.CatalogRecord
+	id  store.Identity
 }
 
-// New returns a new empty store at seq 0, owned by its caller until Close.
-func New() *Store {
+// New returns a new empty store at seq 0, owned by its caller until Close. It records ecd.Record(cat), the
+// components of cat sorted by CID, which Catalog answers, and draws its identity, a store id and a lineage of 16
+// bytes each, from crypto/rand. A nil cat records no component.
+func New(cat *ecd.Catalog) *Store {
 	c := &core{}
 	c.state.Store(&state{})
-	s := &Store{}
+	s := &Store{rec: ecd.Record(cat), id: newIdentity()}
 	s.c = c
 	return s
 }
+
+// newIdentity draws a store id and a lineage of 16 bytes each from crypto/rand, whose Read never fails.
+func newIdentity() store.Identity {
+	var id store.Identity
+	rand.Read(id.StoreID[:])
+	rand.Read(id.Lineage[:])
+	return id
+}
+
+// Catalog returns a copy of the record that New made of its catalog: the components sorted by CID. It answers the
+// same record after Close. Catalog implements the method of store.Store.
+func (s *Store) Catalog() ecd.CatalogRecord {
+	return ecd.CatalogRecord{Components: slices.Clone(s.rec.Components)}
+}
+
+// Identity returns the identity that New drew, the same on every call and after Close. Identity implements
+// store.Identified; the store keeps nothing across Close, so no reopen keeps it.
+func (s *Store) Identity() store.Identity { return s.id }
 
 // Reader returns a handle that reads the store's data and never writes: a store.Reader with no Commit and no Hydrate,
 // usable from another goroutine than the owner's. Its views read the states the owner publishes. Its Close closes it

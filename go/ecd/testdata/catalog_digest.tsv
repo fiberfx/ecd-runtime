@@ -1,0 +1,9 @@
+# The vectors of the catalog digest, version 1 (ecd_runtime rung 28, decision 4): name, the canonical encoding of the
+# record in hex, and its sha256 in hex. The digests were computed with sha256sum over the bytes of the encoding
+# column, outside Go. The catalogs: empty has no component; one has component 3 "score", a component of 8 bytes;
+# four has 1 "mark" (tag), 3 "score" (component, 8), 7 "note" (body, cap 65536) and 513 "ref" (edge, 16 bytes,
+# pointers); bytes has 2 "n\u00e4me" (tag), whose name is 5 bytes of UTF-8.
+empty	6563642e636174616c6f672f310a	d69bc57363f16ca07ab27431ab3cca461063c098ef6256f1e833fb4a0bdb7200
+one	6563642e636174616c6f672f310a000301000000000000000008000573636f7265	0c3020e0e4aae6eea70ad2cd358e6cb55d2ea08de293bea1eeac4b28cd277cba
+four	6563642e636174616c6f672f310a00010200000000000000000000046d61726b000301000000000000000008000573636f726500070400000000000001000000046e6f74650201030100000000000000100003726566	cb77854e38f3c51b8c8b5fc799dcdbcf96a39223b4aece4441e053ef46ae8dfc
+bytes	6563642e636174616c6f672f310a00020200000000000000000000056ec3a46d65	5fdf0656625cce2c62a10889c98ba7eb1f88263ea05325d61bbc30a96c61eac9

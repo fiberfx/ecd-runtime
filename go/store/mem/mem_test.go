@@ -181,7 +181,7 @@ func sameReads(t testing.TB, what string, got, want reads) {
 // Log; a view begun after answers the new values.
 func TestViewKeepsSeq(t *testing.T) {
 	t.Run("M27-01", func(t *testing.T) {
-		s := mem.New()
+		s := mem.New(catalog())
 		defer s.Close()
 		m := &minter{}
 		p := m.id(t, kindAll.Kind)
@@ -271,7 +271,7 @@ func TestCommitOutcomes(t *testing.T) {
 	}
 	for _, r := range rows {
 		t.Run(r.name, func(t *testing.T) {
-			s := mem.New()
+			s := mem.New(catalog())
 			defer s.Close()
 			m := &minter{}
 			p := m.id(t, kindAll.Kind)
@@ -304,7 +304,7 @@ func TestCommitOutcomes(t *testing.T) {
 		})
 	}
 	t.Run("M27-02 an ord twice in one call is an error and commits nothing", func(t *testing.T) {
-		s := mem.New()
+		s := mem.New(catalog())
 		defer s.Close()
 		m := &minter{}
 		p, q := m.id(t, kindAll.Kind), m.id(t, kindAll.Kind)
@@ -324,7 +324,7 @@ func TestCommitOutcomes(t *testing.T) {
 // set, and so are a set, an unset and a destroy of it; it holds no value, so Body, Rows and Scan answer nothing of it,
 // and the seq stays where the destroy left it.
 func TestTombstone(t *testing.T) {
-	s := mem.New()
+	s := mem.New(catalog())
 	defer s.Close()
 	m := &minter{}
 	x := m.id(t, kindAll.Kind)
@@ -361,7 +361,7 @@ func TestTombstone(t *testing.T) {
 // answers an error that matches store.ErrSeq and names both seqs, answers every deed Unknown and commits nothing;
 // with no deed it returns 0 and nil at any want.
 func TestCommitAtSeq(t *testing.T) {
-	s := mem.New()
+	s := mem.New(catalog())
 	defer s.Close()
 	m := &minter{}
 	for _, r := range []struct {
@@ -409,7 +409,7 @@ func TestCommitAtSeq(t *testing.T) {
 // nest, a reader's View inside the store's view is another handle's and succeeds, and the callback's error comes back
 // unchanged.
 func TestNested(t *testing.T) {
-	s := mem.New()
+	s := mem.New(catalog())
 	defer s.Close()
 	m := &minter{}
 	p := m.id(t, kindAll.Kind)
@@ -478,7 +478,7 @@ func TestNested(t *testing.T) {
 // Commit with every deed Unknown, and a second Close returns nil. A reader taken before goes on reading the last
 // state; a reader taken after answers ErrClosed; a reader's Close closes the reader alone.
 func TestClose(t *testing.T) {
-	s := mem.New()
+	s := mem.New(catalog())
 	m := &minter{}
 	p := m.id(t, kindAll.Kind)
 	commitWant(t, s, "spawn P", []ecd.Deed{deed(t, m, 0, spawn(p), set(p, cidOne, val(1)))},
@@ -544,7 +544,7 @@ func TestClose(t *testing.T) {
 func TestReaderConcurrent(t *testing.T) {
 	t.Run("M27-07", func(t *testing.T) {
 		const n = 300
-		s := mem.New()
+		s := mem.New(catalog())
 		defer s.Close()
 		m := &minter{}
 		p := m.id(t, kindAll.Kind)
@@ -612,7 +612,7 @@ func TestReaderConcurrent(t *testing.T) {
 // a catalog with no All kind starts the engine at the seq.
 func TestHydrateModel(t *testing.T) {
 	t.Run("M27-08 an All kind loads at the store's seq", func(t *testing.T) {
-		s := mem.New()
+		s := mem.New(catalog())
 		defer s.Close()
 		m := &minter{}
 		p, q, z, w := m.id(t, kindAll.Kind), m.id(t, kindAll.Kind), m.id(t, kindAll.Kind), m.id(t, kindTouch.Kind)
@@ -659,7 +659,7 @@ func TestHydrateModel(t *testing.T) {
 		}
 	})
 	t.Run("M27-08 a live entity with no component value refuses the kind", func(t *testing.T) {
-		s := mem.New()
+		s := mem.New(catalog())
 		defer s.Close()
 		m := &minter{}
 		p, x := m.id(t, kindAll.Kind), m.id(t, kindAll.Kind)
@@ -680,7 +680,7 @@ func TestHydrateModel(t *testing.T) {
 		}
 	})
 	t.Run("M27-08 a catalog with no All kind starts the engine at the seq", func(t *testing.T) {
-		s := mem.New()
+		s := mem.New(catalog())
 		defer s.Close()
 		m := &minter{}
 		w := m.id(t, kindTouch.Kind)
@@ -694,6 +694,55 @@ func TestHydrateModel(t *testing.T) {
 		}
 		if seq, err := s.Hydrate(bg, en, cat); err != nil || seq != 1 || en.At() != 1 {
 			t.Fatalf("Hydrate: seq %d, %v, At() %d; want 1, nil, 1", seq, err, en.At())
+		}
+	})
+}
+
+// TestCatalogIdentity holds row R28-05: New records its catalog's components sorted by CID, whatever their declared
+// order, and Catalog answers a copy of the record, before and after Close; New(nil) records no component. Each store
+// draws its own identity, which Identity answers on every call and after Close; two stores differ in both halves.
+func TestCatalogIdentity(t *testing.T) {
+	t.Run("R28-05 the record", func(t *testing.T) {
+		cat := catalog()
+		slices.Reverse(cat.Components)
+		s := mem.New(cat)
+		want := catalog().Components
+		got := s.Catalog()
+		if !slices.Equal(got.Components, want) {
+			t.Fatalf("Catalog: %+v; want %+v, in CID order", got.Components, want)
+		}
+		got.Components[0].Size = 99
+		if again := s.Catalog(); !slices.Equal(again.Components, want) {
+			t.Fatalf("Catalog after a change of an earlier answer: %+v; want %+v", again.Components, want)
+		}
+		if err := store.Compare(s, catalog()); err != nil {
+			t.Fatalf("Compare with the catalog of New: %v", err)
+		}
+		s.Close()
+		if after := s.Catalog(); !slices.Equal(after.Components, want) {
+			t.Fatalf("Catalog after Close: %+v; want %+v", after.Components, want)
+		}
+		if n := len(mem.New(nil).Catalog().Components); n != 0 {
+			t.Fatalf("New(nil) records %d components; want none", n)
+		}
+	})
+	t.Run("R28-05 the identity", func(t *testing.T) {
+		a, b := mem.New(catalog()), mem.New(catalog())
+		defer b.Close()
+		id := a.Identity()
+		var zero [16]byte
+		if id.StoreID == zero || id.Lineage == zero {
+			t.Fatalf("Identity: %v; want a store id and a lineage drawn at random", id)
+		}
+		if again := a.Identity(); again != id {
+			t.Fatalf("a second Identity: %v; want %v", again, id)
+		}
+		if o := b.Identity(); o.StoreID == id.StoreID || o.Lineage == id.Lineage {
+			t.Fatalf("two stores: %v and %v; want both halves to differ", id, o)
+		}
+		a.Close()
+		if after := a.Identity(); after != id {
+			t.Fatalf("Identity after Close: %v; want %v", after, id)
 		}
 	})
 }

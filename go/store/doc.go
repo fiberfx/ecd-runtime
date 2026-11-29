@@ -1,7 +1,8 @@
 // Package store is the seam between Entity Component Runtime and the stores that keep its deeds: what a store owes,
 // whatever keeps it. A store implements Store, and may implement the capabilities a caller finds by a type assertion
-// (Importer for CommitAt); package sqlite is the first. The package imports only the standard library, ecd and the
-// Ecd ID, so a store depends on no runtime and the runtime on no store.
+// (Importer for CommitAt, Identified for the store's identity); package sqlite is the first and package mem the
+// second. The package imports only the standard library, ecd and the Ecd ID, so a store depends on no runtime and the
+// runtime on no store.
 //
 // A store owes the following.
 //
@@ -22,13 +23,21 @@
 //     owner holds the store until Close. Ownership is the store's duty, never an optional capability.
 //   - Hydrate all or nothing per kind, from one read transaction: every All kind of the catalog loads at one seq,
 //     the startup cut, and a kind that fails leaves the engine's state of that kind as it was.
+//   - A record of its catalog: a store is created with the catalog of its host and records ecd.Record of it, the
+//     catalog's components sorted by CID, which Catalog answers for the store's life; a store that keeps its data
+//     reads and validates the record at open. Compare is the one comparison of a declared catalog with the record:
+//     nil, or a *CatalogError that matches ErrCatalog and names each component that was added, dropped, resized,
+//     reformed, renamed or repointered. A host compares after the store opens and before it hydrates.
 //   - A context per unit of work: Commit, Hydrate and View take one, checked where the work starts (and between
 //     kinds for Hydrate); the reads inside a view take none.
 //
 // Its errors match the sentinels of the package where they apply: ErrHeld, ErrNested, ErrSeq (CommitAt at a seq
-// other than the expected one), ErrExist (a create where a store already is), ErrClosed (a call after Close) and
-// ErrBusy (the store's medium busy under another holder). A sentinel names an error of the store, never one of a
-// caller's callback.
+// other than the expected one), ErrExist (a create where a store already is), ErrClosed (a call after Close), ErrBusy
+// (the store's medium busy under another holder) and ErrCatalog (a declared catalog that differs from the record). A
+// sentinel names an error of the store, never one of a caller's callback.
+//
+// A store that implements Identified answers its Identity: a store id drawn at create and kept for good, and a lineage
+// drawn at create and drawn again when a new line of history starts, 16 bytes each from crypto/rand.
 //
 // Class names what "Committed" means: at D0, held in the process's memory and lost with the process; at D1, written
 // to the operating system, surviving the process and lost with the host's power; at D2, synced to the host's storage

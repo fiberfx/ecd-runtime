@@ -1,6 +1,6 @@
 // Package storetest is the conformance suite of the store seam: the duties that package store names in its doc,
 // turned into rows that any store runs, as the engines of Entity Component Runtime run one admission suite against
-// the reference model. Run runs the rows ST-01 to ST-17 over the stores that a Factory makes, each row a subtest named
+// the reference model. Run runs the rows ST-01 to ST-19 over the stores that a Factory makes, each row a subtest named
 // by its id; Differential runs seeded histories of commits through two stores and reports the first answer in which
 // they differ. A store's module runs both from a test of its own, as package sqlite and package mem do.
 //
@@ -16,12 +16,15 @@ package storetest
 import (
 	"testing"
 
+	"github.com/fiberfx/ecd-runtime/go/ecd"
 	"github.com/fiberfx/ecd-runtime/go/store"
 )
 
-// Factory makes a new empty store owned by the test t, which closes it with t.Cleanup. Run calls it once in each row,
-// and a row that needs a second store, as the target of a replay, calls it again.
-type Factory func(t *testing.T) store.Store
+// Factory makes a new empty store of the catalog cat, owned by the test t, which closes it with t.Cleanup: the store
+// records cat at its create, as package store's doc says, so no store is made without its catalog. Run calls it once
+// in each row, with the suite's catalog or the one the row names, and a row that needs a second store, as the target
+// of a replay, calls it again.
+type Factory func(t *testing.T, cat *ecd.Catalog) store.Store
 
 // Options are what a store tells the suite about itself.
 type Options struct {
@@ -55,10 +58,12 @@ var rows = []row{
 	{"ST-15", reopenState},
 	{"ST-16", reopenHydrate},
 	{"ST-17", class},
+	{"ST-18", catalogRecord},
+	{"ST-19", identity},
 }
 
 // Run runs every row of the suite over the stores that open makes, each as a subtest of t named by its id. o.Reopen
-// nil skips the rows of a reopen, ST-15 and ST-16.
+// nil skips the rows of a reopen, ST-15 and ST-16, and the reopen half of ST-18 and ST-19.
 func Run(t *testing.T, open Factory, o Options) {
 	if open == nil {
 		t.Fatal("storetest: Run with a nil Factory")
@@ -84,4 +89,14 @@ func importer(t *testing.T, s store.Store) store.Importer {
 		t.Skip("not applicable: the store is not a store.Importer")
 	}
 	return im
+}
+
+// identified returns s as a store.Identified, and skips the row when s is not one.
+func identified(t *testing.T, s store.Store) store.Identified {
+	t.Helper()
+	id, ok := s.(store.Identified)
+	if !ok {
+		t.Skip("not applicable: the store is not a store.Identified")
+	}
+	return id
 }
