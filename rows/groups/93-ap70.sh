@@ -157,7 +157,7 @@ ap70_go AP-01 "TestChatlog rc=0" TestChatlog
 ap70_plant AP-01p "TestChatlog fails on the plant" TestChatlog "" chatlog/main.go \
   's/^\tchat\.Total\.Set(b, ecr\.Of(rid), total)$/\t_ = total/'
 ap70_plant AP-01q "TestChatlog fails on the plant" TestChatlog "" chatlog/main.go \
-  's/^\(\t*\)return a\.h\.Engine()\.Hydrate(k, sv\.Seq(), src)$/\1return nil/'
+  's/^\(\t*\)if err := a\.h\.Load(context\.Background(), id); err != nil {$/\1if err := error(nil); err != nil {/'
 ap70_go AP-02 "TestRefusals rc=0" TestRefusals
 ap70_plant AP-02p "TestRefusals/replay fails on the plant" TestRefusals replay chatlog/main.go \
   's/^\t\tif v\.Total != counts\[id\] {$/\t\tif false {/'
