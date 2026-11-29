@@ -44,34 +44,80 @@ import (
 
 // The ids of package eid.
 type (
-	ID   = eid.ID   // an Ecd ID: 16 bytes, big-endian
-	Code = eid.Code // a 15-bit system code or kind
+	// ID is eid.ID: an Ecd ID, 16 bytes, big-endian.
+	ID = eid.ID
+
+	// Code is eid.Code: a 15-bit system code or kind, three characters of the eid alphabet.
+	Code = eid.Code
 )
 
 // The types of the seam package ecd.
 type (
-	TraceID      = ecd.TraceID // a W3C trace id
-	SpanID       = ecd.SpanID  // a W3C span id
-	Deed         = ecd.Deed
-	Op           = ecd.Op
-	OpCode       = ecd.OpCode
-	Kind         = ecd.Kind  // the (system, kind) pair of an eid
-	Range        = ecd.Range // a half-open byte range of eids, from KindRange and Window
-	CID          = ecd.CID
-	QID          = ecd.QID
-	Catalog      = ecd.Catalog
-	KindDef      = ecd.KindDef
+	// TraceID is ecd.TraceID: a W3C trace id, 16 bytes that are not all zero.
+	TraceID = ecd.TraceID
+
+	// SpanID is ecd.SpanID: a W3C span id, 8 bytes that are not all zero.
+	SpanID = ecd.SpanID
+
+	// Deed is ecd.Deed: one committed deed as an engine applies it, its ops with its trace id and span id.
+	Deed = ecd.Deed
+
+	// Op is ecd.Op: one op of a deed: its OpCode, its entity, and the CID and value of a Set or an Unset.
+	Op = ecd.Op
+
+	// OpCode is ecd.OpCode: the code of an op, OpSpawn, OpSet, OpUnset or OpDestroy.
+	OpCode = ecd.OpCode
+
+	// Kind is ecd.Kind: the (system, kind) pair of an eid.
+	Kind = ecd.Kind
+
+	// Range is ecd.Range: a half-open byte range of eids, from KindRange and Window.
+	Range = ecd.Range
+
+	// CID is ecd.CID: the id of a component of the catalog, from 1.
+	CID = ecd.CID
+
+	// QID is ecd.QID: the index of a declared query of the catalog, from 0.
+	QID = ecd.QID
+
+	// Catalog is ecd.Catalog: the components, kinds and declared queries that the generator emits and Open takes.
+	Catalog = ecd.Catalog
+
+	// KindDef is ecd.KindDef: one kind of a Catalog with its Residency and its Budget.
+	KindDef = ecd.KindDef
+
+	// ComponentDef is ecd.ComponentDef: one component of a Catalog: its CID, name, Form, Size and Pointers flag.
 	ComponentDef = ecd.ComponentDef
-	Form         = ecd.Form
-	QueryDef     = ecd.QueryDef
-	Residency    = ecd.Residency
-	State        = ecd.State
-	Minter       = ecd.Minter
-	Answer       = ecd.Answer
-	Row          = ecd.Row
-	RowSource    = ecd.RowSource
-	Stats        = ecd.Stats
-	KindStats    = ecd.KindStats
+
+	// Form is ecd.Form: the form of a component, Component, Tag, Edge or Body.
+	Form = ecd.Form
+
+	// QueryDef is ecd.QueryDef: one declared query of a Catalog, its kinds and its All, Any and None CIDs.
+	QueryDef = ecd.QueryDef
+
+	// Residency is ecd.Residency: how an engine holds a kind, Touched or All.
+	Residency = ecd.Residency
+
+	// State is ecd.State: the state of a kind in an engine, Cold, Warm or Stale.
+	State = ecd.State
+
+	// Minter is ecd.Minter: the minter of the eids of new entities and deeds, one for the host's lease.
+	Minter = ecd.Minter
+
+	// Answer is ecd.Answer: the result of a query, in slices the caller owns.
+	Answer = ecd.Answer
+
+	// Row is ecd.Row: one stored component value of an entity, as a hydration or a View's Rows reads it.
+	Row = ecd.Row
+
+	// RowSource is ecd.RowSource: the rows of a hydration or a read, one Row at each call of Next.
+	RowSource = ecd.RowSource
+
+	// Stats is ecd.Stats: the numbers of an engine, a KindStats for each kind.
+	Stats = ecd.Stats
+
+	// KindStats is ecd.KindStats: the numbers of one kind in an engine: its state, entities and bytes.
+	KindStats = ecd.KindStats
 )
 
 // View is ecd.View: one read transaction of a store at one seq, as the callback of Store.View or Reader.View receives
@@ -94,12 +140,23 @@ type EngineReader = ecd.EngineReader
 
 // The types of package rt.
 type (
-	Runtime   = rt.Runtime
-	Buffer    = rt.Buffer
-	Ref       = rt.Ref
-	Result    = rt.Result
+	// Runtime is rt.Runtime: the buffers of the registered systems, which Flush commits and applies to the engine.
+	Runtime = rt.Runtime
+
+	// Buffer is rt.Buffer: the command buffer of one system, its records since the last flush.
+	Buffer = rt.Buffer
+
+	// Ref is rt.Ref: the entity of a record, an eid or a placeholder of a Spawn of the same buffer.
+	Ref = rt.Ref
+
+	// Result is rt.Result: the answer of a flush that reached the store: its seq, deeds, outcomes and spawned eids.
+	Result = rt.Result
+
+	// Committer is rt.Committer: the owner store as the flush sees it, the Commit of one flush's deeds.
 	Committer = rt.Committer
-	Config    = rt.Config
+
+	// Config is rt.Config: what New needs: the catalog, the engine, the Minter, the Committer and the DeedKind.
+	Config = rt.Config
 )
 
 // Held is rt.Held: one buffer that holds records that no flush has taken, as Pending lists it, with the name of its
@@ -112,51 +169,51 @@ type Store = sqlite.Store
 
 // The constants of package ecd.
 const (
-	Touched = ecd.Touched // Residency
-	All     = ecd.All     // Residency
+	Touched = ecd.Touched // Residency: an entity is resident after a read or a write, evicted under a budget
+	All     = ecd.All     // Residency: every entity of the kind is resident, hydrated whole by Open
 
-	Cold  = ecd.Cold  // State
-	Warm  = ecd.Warm  // State
-	Stale = ecd.Stale // State
+	Cold  = ecd.Cold  // State: not loaded; a read answers ErrCold
+	Warm  = ecd.Warm  // State: loaded; reads answer from the engine
+	Stale = ecd.Stale // State: a panic or a failed check; every read answers ErrStale
 
-	Component = ecd.Component // Form
-	Tag       = ecd.Tag       // Form
-	Edge      = ecd.Edge      // Form
+	Component = ecd.Component // Form: a value of exactly Size bytes
+	Tag       = ecd.Tag       // Form: a presence with no value
+	Edge      = ecd.Edge      // Form: an edge, never resident in v1; routed to the store
 
-	OpSpawn   = ecd.OpSpawn   // OpCode
-	OpSet     = ecd.OpSet     // OpCode
-	OpUnset   = ecd.OpUnset   // OpCode
-	OpDestroy = ecd.OpDestroy // OpCode
+	OpSpawn   = ecd.OpSpawn   // OpCode: the spawn of an entity
+	OpSet     = ecd.OpSet     // OpCode: the set of a component
+	OpUnset   = ecd.OpUnset   // OpCode: the unset of a component
+	OpDestroy = ecd.OpDestroy // OpCode: the destroy of an entity
 )
 
 // The outcomes of package ecd.
 const (
-	Committed = ecd.Committed
-	Conflict  = ecd.Conflict
-	Refused   = ecd.Refused
-	Unknown   = ecd.Unknown
+	Committed = ecd.Committed // the store committed the deed; only such a deed reaches the engine
+	Conflict  = ecd.Conflict  // the store answers a conflict; the deed is not committed
+	Refused   = ecd.Refused   // the store refuses the deed; it is not committed
+	Unknown   = ecd.Unknown   // the store's answer is unknown, as when ctx ends the commit
 )
 
 // The sentinels of the packages ecd, rt and sqlite. Each holds the error of its package. The sentinels of package
 // store are beside OpenReader.
 var (
-	ErrTraceID = ecd.ErrTraceID
-	ErrSpanID  = ecd.ErrSpanID
-	ErrGap     = ecd.ErrGap
-	ErrStale   = ecd.ErrStale
-	ErrCold    = ecd.ErrCold
-	ErrMiss    = ecd.ErrMiss
-	ErrAbsent  = ecd.ErrAbsent
-	ErrKind    = ecd.ErrKind
-	ErrOp      = ecd.ErrOp
-	ErrBudget  = ecd.ErrBudget
-	ErrQuery   = ecd.ErrQuery
-	ErrOwner   = ecd.ErrOwner
-	ErrValue   = ecd.ErrValue
-	ErrView    = ecd.ErrView // a read of a View after the callback that received it returned
+	ErrTraceID = ecd.ErrTraceID // a trace id that is not 32 lowercase hex characters, or is all zero
+	ErrSpanID  = ecd.ErrSpanID  // a span id that is not 16 lowercase hex characters, or is all zero
+	ErrGap     = ecd.ErrGap     // an apply or a hydration out of seq order, or a Load whose view is at another seq
+	ErrStale   = ecd.ErrStale   // a read or an apply of a Stale engine
+	ErrCold    = ecd.ErrCold    // a read of a Cold kind
+	ErrMiss    = ecd.ErrMiss    // a read of a Touched entity that is not resident; Load reads it through
+	ErrAbsent  = ecd.ErrAbsent  // a read of a component that a resident entity does not hold
+	ErrKind    = ecd.ErrKind    // an eid of a kind that the catalog does not declare
+	ErrOp      = ecd.ErrOp      // an op or a row that the catalog refuses
+	ErrBudget  = ecd.ErrBudget  // an All kind whose rows exceed its Budget at hydration
+	ErrQuery   = ecd.ErrQuery   // a query that is not declared, or names a Touched kind
+	ErrOwner   = ecd.ErrOwner   // a call from a goroutine other than the owner, in a build with the tag ecrdebug
+	ErrValue   = ecd.ErrValue   // a component value that the codec refuses
+	ErrView    = ecd.ErrView    // a read of a View after the callback that received it returned
 
-	ErrConfig  = rt.ErrConfig // also every refusal of Options by Open
-	ErrRef     = rt.ErrRef
+	ErrConfig  = rt.ErrConfig  // also every refusal of Options by Open
+	ErrRef     = rt.ErrRef     // a flush refused for a record's Ref
 	ErrPending = rt.ErrPending // Close while a buffer holds a record, each of which Pending lists
 
 	ErrSchema = sqlite.ErrSchema // OpenStore of a file not an owner store of user version 3; OpenReader reads 2 too
