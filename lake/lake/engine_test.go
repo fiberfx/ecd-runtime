@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -155,10 +156,22 @@ func TestViews(t *testing.T) {
 		t.Fatalf("count = %#v %q %v", r.Rows, r.Token, err)
 	}
 	v, err := d.Ping(ctx)
-	if err != nil || len(v) < 2 || v[0] != 'v' {
-		t.Fatalf("Ping = %q %v", v, err)
+	if err != nil || !strings.HasPrefix(v, "v2.0.0 sqlite ") || len(v) == len("v2.0.0 sqlite ") {
+		t.Fatalf("Ping = %q %v, want v2.0.0 sqlite <version>", v, err)
 	}
-	t.Logf("duckdb %s", v)
+	t.Logf("Ping %s", v)
+}
+
+func TestPingNeedsTheCopy(t *testing.T) {
+	d, _ := openStore(t)
+	ctx := context.Background()
+	// The gate refuses DETACH; the engine itself runs it, so Ping must notice the copy is gone.
+	if _, err := d.conn.ExecContext(ctx, "DETACH ecr"); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := d.Ping(ctx); err == nil {
+		t.Fatalf("Ping after DETACH ecr = %q, want an error", v)
+	}
 }
 
 func TestGateRefuses(t *testing.T) {
