@@ -21,7 +21,7 @@ import (
 // committing Commit returns 4, not 5. Violating case: the view is at seq 4 and Log(0) yields the seqs 1, 2, 2, 3 and
 // 4, so no seq is missing or claimed by the refused Commit.
 func outcomesAndSeq(t *testing.T, open Factory, _ Options) {
-	s := open(t)
+	s := open(t, catalog())
 	m := &minter{}
 	if seq := seqOf(t, s); seq != 0 {
 		t.Fatalf("the view of a new store: seq %d; want 0", seq)
@@ -58,7 +58,7 @@ func outcomesAndSeq(t *testing.T, open Factory, _ Options) {
 // Violating case: the refused and the Conflict deed left nothing, not even the refused deed's eid: a deed with that
 // eid that spawns Q, and a deed that spawns S, both commit at seq 4.
 func mixedOutcomes(t *testing.T, open Factory, _ Options) {
-	s := open(t)
+	s := open(t, catalog())
 	m := &minter{}
 	x, p, q, r, sp := m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind),
 		m.mint(t, kindAll.Kind)
@@ -95,7 +95,7 @@ func mixedOutcomes(t *testing.T, open Factory, _ Options) {
 // answer Committed and Conflict at seq 2: a set on F is then Refused, since F was never spawned. Violating case:
 // Log(0) yields A and B at seq 1 and C at seq 2, once each.
 func duplicates(t *testing.T, open Factory, _ Options) {
-	s := open(t)
+	s := open(t, catalog())
 	m := &minter{}
 	a, b, y, e, f := m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind),
 		m.mint(t, kindAll.Kind)
@@ -122,7 +122,7 @@ func duplicates(t *testing.T, open Factory, _ Options) {
 // spawns it again. X yields no row through Rows or a Scan of 1 or 3, and Body answers no value of 1 or 3 of X.
 // Violating case: Y, which the refused deed destroyed, is alive and holds its value, and a set on it commits at seq 3.
 func tombstones(t *testing.T, open Factory, _ Options) {
-	s := open(t)
+	s := open(t, catalog())
 	m := &minter{}
 	x, y, never := m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind)
 	refused := outcomes(ecd.Refused)
@@ -172,7 +172,7 @@ func tombstones(t *testing.T, open Factory, _ Options) {
 // same seq, log, Rows, Scans and Bodies. Violating case: a replay that misses seq 2 is refused at seq 3 with ErrSeq,
 // and its log holds the deed of seq 1 alone. Skipped for a store that is not a store.Importer.
 func commitAt(t *testing.T, open Factory, _ Options) {
-	s := open(t)
+	s := open(t, catalog())
 	im := importer(t, s)
 	m := &minter{}
 	a, b, c, d, e := m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind), m.mint(t, kindOther.Kind),
@@ -233,7 +233,7 @@ func commitAt(t *testing.T, open Factory, _ Options) {
 		}
 		return ds
 	}
-	replay := open(t)
+	replay := open(t, catalog())
 	rim := importer(t, replay)
 	for _, g := range groups {
 		res := make([]ecd.Outcome, len(g))
@@ -247,7 +247,7 @@ func commitAt(t *testing.T, open Factory, _ Options) {
 		t.Fatalf("the replayed store against the source: %s", why)
 	}
 
-	gap := open(t)
+	gap := open(t, catalog())
 	gim := importer(t, gap)
 	res := make([]ecd.Outcome, len(groups[0]))
 	if seq, err := gim.CommitAt(bg, 1, deedsOf(groups[0]), res); err != nil || seq != 1 {
@@ -269,7 +269,7 @@ func commitAt(t *testing.T, open Factory, _ Options) {
 // View with the cancelled ctx answers an error that matches context.Canceled without calling its callback, and a
 // Hydrate one that leaves the model engine as it was: at seq 0 with aaa Cold.
 func cancelled(t *testing.T, open Factory, _ Options) {
-	s := open(t)
+	s := open(t, catalog())
 	m := &minter{}
 	e, f := m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind)
 	deeds := m.deeds(t, ops(spawnOp(e), setOp(e, cidOne, val(11, 1))), ops(spawnOp(f)))
@@ -319,7 +319,7 @@ func cancelled(t *testing.T, open Factory, _ Options) {
 // deed's eid and Ord in its own slices. Rows, Body and Log(0) still answer what was committed. Violating case: the
 // overwritten values differ from the committed ones, so a store that kept the caller's slices answers the overwrite.
 func keepsNothing(t *testing.T, open Factory, _ Options) {
-	s := open(t)
+	s := open(t, catalog())
 	m := &minter{}
 	e, other := m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind)
 	v1, vt := val(14, 1), text('t', 500)

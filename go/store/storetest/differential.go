@@ -15,8 +15,8 @@ import (
 const diffSteps = 60
 
 // Differential runs, for each seed, one deterministic random history of Commits through a fresh store of a and a
-// fresh store of b, and fails at the first difference between them, naming the seed and the step. Each seed is a
-// subtest named "seed-N". A history is 60 Commits of 0 to 5 deeds, drawn from a PCG source seeded by the seed: spawns
+// fresh store of b, each made with the suite's catalog, and fails at the first difference between them, naming the
+// seed and the step. Each seed is a subtest named "seed-N". A history is 60 Commits of 0 to 5 deeds, drawn from a PCG source seeded by the seed: spawns
 // with sets, sets of the 8-byte components 1 and 2, of the tag 3 and of the body 9 of 0 to 4,096 bytes, unsets,
 // destroys, a deed with the eid of a committed deed or of an earlier deed of the same Commit, deeds with a trace id
 // and a span id, deeds with no op, and ops that the state refuses: a set on a never-spawned eid, any op on a destroyed
@@ -35,7 +35,9 @@ func Differential(t *testing.T, a, b Factory, seeds []int64) {
 		t.Fatal("storetest: Differential with no seed")
 	}
 	for _, seed := range seeds {
-		t.Run(fmt.Sprintf("seed-%d", seed), func(t *testing.T) { differential(t, a(t), b(t), seed) })
+		t.Run(fmt.Sprintf("seed-%d", seed), func(t *testing.T) {
+			differential(t, a(t, catalog()), b(t, catalog()), seed)
+		})
 	}
 }
 

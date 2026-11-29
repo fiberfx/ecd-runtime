@@ -1,18 +1,19 @@
-// Package mem is an owner store of Entity Component Runtime held in the process's memory: a store.Store, and a
-// store.Importer, of durability class D0. A deed that Commit answers ecd.Committed is held in the memory of the
-// process and is lost with the process; the store writes no file and claims nothing more. It answers every call as
-// package sqlite, the first store, answers it for the same history: the same outcomes, seqs, logs, rows and bodies.
+// Package mem is an owner store of Entity Component Runtime held in the process's memory: a store.Store, a
+// store.Importer and a store.Identified, of durability class D0. A deed that Commit answers ecd.Committed is held in
+// the memory of the process and is lost with the process; the store writes no file and claims nothing more. It
+// answers every call as package sqlite, the first store, answers it for the same history: the same outcomes, seqs,
+// logs, rows, bodies and catalog record.
 //
 // It is for tests and fixtures, for short-lived hosts whose deeds need not outlive them, and for the conformance
 // suite, which runs it beside SQLite as the seam's second implementation.
 //
 // # Ownership
 //
-// There is no file and no second process, so ownership is by handle: New returns a new empty store, and the *Store
-// is its one owner, from New to Close. Commit, CommitAt and Hydrate are called on the owner goroutine. Reader returns
-// a handle that reads the same data and never writes; it has no Commit and no Hydrate, it may be used from another
-// goroutine, and its Close closes it alone. A reader goes on reading the last state after the owner's Close, as a
-// SQLite Reader goes on reading the file.
+// There is no file and no second process, so ownership is by handle: New returns a new empty store, which records
+// the catalog it is given and draws a new identity, and the *Store is its one owner, from New to Close. Commit,
+// CommitAt and Hydrate are called on the owner goroutine. Reader returns a handle that reads the same data and never
+// writes; it has no Commit and no Hydrate, it may be used from another goroutine, and its Close closes it alone. A
+// reader goes on reading the last state after the owner's Close, as a SQLite Reader goes on reading the file.
 //
 // # States and views
 //

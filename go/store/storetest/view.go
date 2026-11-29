@@ -19,7 +19,7 @@ import (
 // yields the deed of seq 1 alone. Violating case: a view begun after the Commit answers seq 2 with the new values,
 // F's among them, and no row of G.
 func viewOneSeq(t *testing.T, open Factory, _ Options) {
-	s := open(t)
+	s := open(t, catalog())
 	m := &minter{}
 	e, g, f := m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind)
 	oldE, oldG, oldT := val(5, 1), val(5, 2), text('o', 200)
@@ -104,7 +104,7 @@ func viewOneSeq(t *testing.T, open Factory, _ Options) {
 // of 0 or more that every deed of one seq shares. Violating case: Log(1) yields only the three deeds above seq 1,
 // Log(3) and Log(9) none.
 func logOrder(t *testing.T, open Factory, _ Options) {
-	s := open(t)
+	s := open(t, catalog())
 	m := &minter{}
 	a, b, c, d, e := m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind), m.mint(t, kindOther.Kind),
 		m.mint(t, kindAll.Kind)
@@ -155,7 +155,7 @@ func logOrder(t *testing.T, open Factory, _ Options) {
 // absent A and the destroyed D by its state: a set on C commits, a set on A or D is Refused; and G, once both its
 // values are unset, is alive with no row, so a set on it commits.
 func readFidelity(t *testing.T, open Factory, _ Options) {
-	s := open(t)
+	s := open(t, catalog())
 	m := &minter{}
 	a, b, c, d, e, g := m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind),
 		m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind)
@@ -228,7 +228,7 @@ func readFidelity(t *testing.T, open Factory, _ Options) {
 // with aaa Cold; inside the callback of a Scan of that view, a View answers it too. Violating case: once the view
 // returned, a View and a Hydrate succeed, so the guard is released.
 func nested(t *testing.T, open Factory, _ Options) {
-	s := open(t)
+	s := open(t, catalog())
 	m := &minter{}
 	e := m.mint(t, kindAll.Kind)
 	commitWant(t, s, "spawn E", m.deeds(t, ops(spawnOp(e), setOp(e, cidOne, val(8, 1)))), outcomes(ecd.Committed), 1)
@@ -280,7 +280,7 @@ func nested(t *testing.T, open Factory, _ Options) {
 // the very error that View returns. Violating case: a Log whose callback fails stops after its first call, of the
 // three deeds it would yield.
 func callbackError(t *testing.T, open Factory, _ Options) {
-	s := open(t)
+	s := open(t, catalog())
 	m := &minter{}
 	e, f := m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind)
 	commitWant(t, s, "spawn E and F", m.deeds(t, ops(spawnOp(e), setOp(e, cidOne, val(9, 1))), ops(spawnOp(f),

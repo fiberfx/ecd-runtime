@@ -16,7 +16,7 @@ import (
 // Importer; a View answers such an error without calling its callback; a Hydrate answers one and leaves the model
 // engine at seq 0 with aaa Cold. Violating case: before Close the same View succeeds at seq 1.
 func closed(t *testing.T, open Factory, _ Options) {
-	s := open(t)
+	s := open(t, catalog())
 	m := &minter{}
 	e, f := m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind)
 	commitWant(t, s, "spawn E", m.deeds(t, ops(spawnOp(e), setOp(e, cidOne, val(12, 1)))), outcomes(ecd.Committed), 1)
@@ -65,7 +65,7 @@ func closed(t *testing.T, open Factory, _ Options) {
 // catalog that leaves component 2 undeclared makes the kind ccc fail: Hydrate answers an error that matches
 // ecd.ErrOp, and ccc stays Cold, as it was.
 func hydrate(t *testing.T, open Factory, _ Options) {
-	s := open(t)
+	s := open(t, catalog())
 	m := &minter{}
 	p, tg, b, d := m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind)
 	q, u := m.mint(t, kindOther.Kind), m.mint(t, kindTouch.Kind)
@@ -141,7 +141,7 @@ func entities(en ecd.Engine, k ecd.Kind) int64 {
 // Skipped when Options.Reopen is nil.
 func reopenState(t *testing.T, open Factory, o Options) {
 	needReopen(t, o)
-	s := open(t)
+	s := open(t, catalog())
 	m := &minter{}
 	a, b, c, d, e := m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind), m.mint(t, kindOther.Kind),
 		m.mint(t, kindAll.Kind)
@@ -173,7 +173,7 @@ func reopenState(t *testing.T, open Factory, o Options) {
 // Options.Reopen is nil.
 func reopenHydrate(t *testing.T, open Factory, o Options) {
 	needReopen(t, o)
-	s := open(t)
+	s := open(t, catalog())
 	m := &minter{}
 	x, p, q := m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind), m.mint(t, kindAll.Kind)
 	commitWant(t, s, "spawn X", m.deeds(t, ops(spawnOp(x), setOp(x, cidOne, val(16, 1)))), outcomes(ecd.Committed), 1)
@@ -200,7 +200,7 @@ func reopenHydrate(t *testing.T, open Factory, o Options) {
 // class is row ST-17: Class names one of the classes D0 to D3, and the same one on every call, before and after a
 // Commit. Violating case: a value above D3 prints as "class(N)", which the row refuses.
 func class(t *testing.T, open Factory, _ Options) {
-	s := open(t)
+	s := open(t, catalog())
 	m := &minter{}
 	c := s.Class()
 	if c > store.D3 {
