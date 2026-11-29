@@ -380,7 +380,7 @@ func TestCommitAtSeq(t *testing.T) {
 		t.Run(r.name, func(t *testing.T) {
 			deeds := []ecd.Deed{deed(t, m, 0, spawn(m.id(t, kindAll.Kind)))}
 			out := make([]ecd.Outcome, 1)
-			seq, err := s.CommitAt(bg, r.want, deeds, out)
+			seq, err := s.CommitAt(bg, r.want, 0, deeds, out)
 			switch {
 			case r.err && (!errors.Is(err, store.ErrSeq) || seq != 0 || out[0] != ecd.Unknown ||
 				!strings.Contains(err.Error(), fmt.Sprintf("expected seq is %d and the transaction's seq %d", r.want,
@@ -397,7 +397,7 @@ func TestCommitAtSeq(t *testing.T) {
 	}
 	t.Run("M27-04 no deed at any want answers 0 and nil", func(t *testing.T) {
 		for _, want := range []uint64{0, 3, 99} {
-			if seq, err := s.CommitAt(bg, want, nil, nil); seq != 0 || err != nil {
+			if seq, err := s.CommitAt(bg, want, 0, nil, nil); seq != 0 || err != nil {
 				t.Fatalf("CommitAt(%d) of no deed: %d, %v; want 0 and nil", want, seq, err)
 			}
 		}
@@ -517,7 +517,7 @@ func TestClose(t *testing.T) {
 			t.Fatalf("Commit: %d, %v, outcome %v; want 0, ErrClosed, unknown", seq, err, out[0])
 		}
 		out[0] = 0
-		seq, err = s.CommitAt(bg, 2, deeds, out)
+		seq, err = s.CommitAt(bg, 2, 0, deeds, out)
 		if seq != 0 || !errors.Is(err, store.ErrClosed) || out[0] != ecd.Unknown {
 			t.Fatalf("CommitAt: %d, %v, outcome %v; want 0, ErrClosed, unknown", seq, err, out[0])
 		}

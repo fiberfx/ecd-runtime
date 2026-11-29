@@ -135,13 +135,13 @@ func TestCommitAt(t *testing.T) {
 	a, b := m.must(t, kindAll.Kind), m.must(t, kindAll.Kind)
 	first := deedsOf(t, m, ops(spawnOp(a), setOp(a, cidOne, val(1, 0, 1))))
 	out := make([]ecd.Outcome, 1)
-	if seq, err := s.CommitAt(bg, 1, first, out); err != nil || seq != 1 || out[0] != ecd.Committed {
+	if seq, err := s.CommitAt(bg, 1, 0, first, out); err != nil || seq != 1 || out[0] != ecd.Committed {
 		t.Fatalf("CommitAt(1) on a new store: seq %d, %v, %v; want 1, Committed", seq, out, err)
 	}
 	second := deedsOf(t, m, ops(spawnOp(b), setOp(b, cidOne, val(2, 0, 1))))
 	for _, want := range []uint64{0, 1, 3, 9} {
 		out[0] = ecd.Committed
-		seq, err := s.CommitAt(bg, want, second, out)
+		seq, err := s.CommitAt(bg, want, 0, second, out)
 		if !errors.Is(err, store.ErrSeq) || seq != 0 || out[0] != ecd.Unknown ||
 			!strings.Contains(fmt.Sprint(err), fmt.Sprintf("expected seq is %d and the transaction's seq 2", want)) {
 			t.Errorf("CommitAt(%d) on a store at seq 1: seq %d, %v, %v; want 0, Unknown and an error that names "+
@@ -154,10 +154,10 @@ func TestCommitAt(t *testing.T) {
 			t.Errorf("after CommitAt(%d) was refused, Body(B, 1): %v, %v, %v; want no value", want, b, ok, err)
 		}
 	}
-	if seq, err := s.CommitAt(bg, 7, nil, nil); seq != 0 || err != nil {
+	if seq, err := s.CommitAt(bg, 7, 0, nil, nil); seq != 0 || err != nil {
 		t.Errorf("CommitAt(7) of no deed: %d, %v; want 0, nil", seq, err)
 	}
-	if seq, err := s.CommitAt(bg, 2, second, out); err != nil || seq != 2 || out[0] != ecd.Committed {
+	if seq, err := s.CommitAt(bg, 2, 0, second, out); err != nil || seq != 2 || out[0] != ecd.Committed {
 		t.Fatalf("CommitAt(2) on a store at seq 1: seq %d, %v, %v; want 2, Committed", seq, out, err)
 	}
 	c := m.must(t, kindAll.Kind)
@@ -171,7 +171,7 @@ func TestCommitAt(t *testing.T) {
 	_, replay := newStore(t)
 	for _, g := range log {
 		res := make([]ecd.Outcome, len(g.deeds))
-		if seq, err := replay.CommitAt(bg, g.seq, g.deeds, res); err != nil || seq != g.seq {
+		if seq, err := replay.CommitAt(bg, g.seq, 0, g.deeds, res); err != nil || seq != g.seq {
 			t.Fatalf("replay CommitAt(%d): seq %d, %v", g.seq, seq, err)
 		}
 	}
@@ -180,10 +180,10 @@ func TestCommitAt(t *testing.T) {
 	// A replay that misses seq 2 stops at seq 3.
 	_, gap := newStore(t)
 	res := make([]ecd.Outcome, 1)
-	if seq, err := gap.CommitAt(bg, 1, log[0].deeds, res); err != nil || seq != 1 {
+	if seq, err := gap.CommitAt(bg, 1, 0, log[0].deeds, res); err != nil || seq != 1 {
 		t.Fatalf("gap replay CommitAt(1): seq %d, %v", seq, err)
 	}
-	if seq, err := gap.CommitAt(bg, 3, log[2].deeds, res); !errors.Is(err, store.ErrSeq) || seq != 0 {
+	if seq, err := gap.CommitAt(bg, 3, 0, log[2].deeds, res); !errors.Is(err, store.ErrSeq) || seq != 0 {
 		t.Errorf("gap replay CommitAt(3) on a store at seq 1: seq %d, %v; want 0 and ErrSeq", seq, err)
 	}
 	if l := readLog(t, gap, 0); len(l) != 1 {

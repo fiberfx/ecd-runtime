@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	eid "github.com/fiberfx/ecd-id/go"
 	"github.com/fiberfx/ecd-runtime/go/ecd"
@@ -163,14 +164,16 @@ func tombstones(t *testing.T, open Factory, _ Options) {
 	commitWant(t, s, "a set on Y", m.deeds(t, ops(setOp(y, cidTwo, val(4, 5)))), outcomes(ecd.Committed), 3)
 }
 
-// commitAt is row ST-10: CommitAt commits at the seq it expects and refuses any other, and a replay through it keeps
-// eids, seqs and the log, as TestCommitAt holds it for SQLite. CommitAt(1) on a new store commits; on the store at
-// seq 1, CommitAt of 0, 1, 3 and 9 each answers an error that matches store.ErrSeq and names both seqs, returns 0,
-// answers the deed Unknown and commits nothing; CommitAt(7) of no deed returns 0 and nil; CommitAt(2) commits. After
-// a Commit of mixed outcomes at seq 3, and the destroy of an entity at seq 4, a replay of Log(0) into a new store, one
-// CommitAt per seq with the deeds of that seq, answers every deed Committed at its seq, and the new store answers the
-// same seq, log, Rows, Scans and Bodies. Violating case: a replay that misses seq 2 is refused at seq 3 with ErrSeq,
-// and its log holds the deed of seq 1 alone. Skipped for a store that is not a store.Importer.
+// commitAt is row ST-10: CommitAt commits at the seq it expects and with the commit time it is given, and refuses any
+// other seq, and a replay through it keeps eids, seqs, times and the log, as TestCommitAt holds it for SQLite.
+// CommitAt(1) on a new store with the time knownMs commits, and Log yields knownMs; on the store at seq 1, CommitAt of
+// 0, 1, 3 and 9 each answers an error that matches store.ErrSeq and names both seqs, returns 0, answers the deed
+// Unknown and commits nothing; CommitAt(7) of no deed returns 0 and nil; CommitAt(2) with the time 0 commits, and Log
+// yields a time stamped within the call. After a Commit of mixed outcomes at seq 3, and the destroy of an entity at
+// seq 4, a replay of Log(0) into a new store, one CommitAt per seq with the deeds and the time of that seq, answers
+// every deed Committed at its seq, and the new store answers the same seq, log, times, Rows, Scans and Bodies.
+// Violating case: a replay that misses seq 2 is refused at seq 3 with ErrSeq, and its log holds the deed of seq 1
+// alone. Skipped for a store that is not a store.Importer.
 func commitAt(t *testing.T, open Factory, _ Options) {
 	s := open(t, catalog())
 	im := importer(t, s)
@@ -180,13 +183,17 @@ func commitAt(t *testing.T, open Factory, _ Options) {
 	ids := []eid.ID{a, b, c, d, e}
 	out := make([]ecd.Outcome, 1)
 	first := m.deeds(t, ops(spawnOp(a), setOp(a, cidOne, val(10, 1))))
-	if seq, err := im.CommitAt(bg, 1, first, out); err != nil || seq != 1 || out[0] != ecd.Committed {
+	if seq, err := im.CommitAt(bg, 1, knownMs, first, out); err != nil || seq != 1 || out[0] != ecd.Committed {
 		t.Fatalf("CommitAt(1) on a new store: seq %d, %v, %v; want 1, Committed", seq, out, err)
+	}
+	if l := readLog(t, s, 0); len(l) != 1 || l[0].ms != knownMs {
+		t.Fatalf("Log(0) after CommitAt(1) with the time %d: %d deeds, the first at %d; want one at %d", knownMs,
+			len(l), firstMs(l), knownMs)
 	}
 	second := m.deeds(t, ops(spawnOp(b), setOp(b, cidText, text('b', 300))))
 	for _, want := range []uint64{0, 1, 3, 9} {
 		out[0] = ecd.Committed
-		seq, err := im.CommitAt(bg, want, second, out)
+		seq, err := im.CommitAt(bg, want, knownMs, second, out)
 		if !errors.Is(err, store.ErrSeq) || seq != 0 || out[0] != ecd.Unknown {
 			t.Fatalf("CommitAt(%d) on a store at seq 1: seq %d, %v, %v; want 0, Unknown and an error that matches "+
 				"ErrSeq", want, seq, out, err)
@@ -201,11 +208,17 @@ func commitAt(t *testing.T, open Factory, _ Options) {
 			t.Fatalf("after CommitAt(%d) was refused, Body(B, 9): %d bytes; want no value", want, len(v))
 		}
 	}
-	if seq, err := im.CommitAt(bg, 7, nil, nil); seq != 0 || err != nil {
+	if seq, err := im.CommitAt(bg, 7, knownMs, nil, nil); seq != 0 || err != nil {
 		t.Fatalf("CommitAt(7) of no deed: seq %d, %v; want 0, nil", seq, err)
 	}
-	if seq, err := im.CommitAt(bg, 2, second, out); err != nil || seq != 2 || out[0] != ecd.Committed {
+	before := time.Now().UnixMilli()
+	if seq, err := im.CommitAt(bg, 2, 0, second, out); err != nil || seq != 2 || out[0] != ecd.Committed {
 		t.Fatalf("CommitAt(2) on a store at seq 1: seq %d, %v, %v; want 2, Committed", seq, out, err)
+	}
+	after := time.Now().UnixMilli()
+	if l := readLog(t, s, 1); len(l) != 1 || l[0].ms < before || l[0].ms > after {
+		t.Fatalf("Log(1) after CommitAt(2) with the time 0: %d deeds, the first at %d; want one stamped from %d to %d",
+			len(l), firstMs(l), before, after)
 	}
 	commitWant(t, s, "a mixed group", m.deeds(t,
 		ops(spawnOp(c)),
@@ -237,24 +250,28 @@ func commitAt(t *testing.T, open Factory, _ Options) {
 	rim := importer(t, replay)
 	for _, g := range groups {
 		res := make([]ecd.Outcome, len(g))
-		seq, err := rim.CommitAt(bg, g[0].seq, deedsOf(g), res)
+		seq, err := rim.CommitAt(bg, g[0].seq, g[0].ms, deedsOf(g), res)
 		if err != nil || seq != g[0].seq || slices.ContainsFunc(res, func(o ecd.Outcome) bool { return o != ecd.Committed }) {
 			t.Fatalf("the replay's CommitAt(%d): seq %d, %v, %v; want %d, every deed Committed", g[0].seq, seq, res, err,
 				g[0].seq)
 		}
 	}
-	if why := diff(capture(t, replay, ids), source); why != "" {
+	replayed := capture(t, replay, ids)
+	if why := diff(replayed, source); why != "" {
 		t.Fatalf("the replayed store against the source: %s", why)
+	}
+	if why := sameTimes(replayed.log, source.log); why != "" {
+		t.Fatalf("the replayed store's times against the source's: %s", why)
 	}
 
 	gap := open(t, catalog())
 	gim := importer(t, gap)
 	res := make([]ecd.Outcome, len(groups[0]))
-	if seq, err := gim.CommitAt(bg, 1, deedsOf(groups[0]), res); err != nil || seq != 1 {
+	if seq, err := gim.CommitAt(bg, 1, 0, deedsOf(groups[0]), res); err != nil || seq != 1 {
 		t.Fatalf("the gap replay's CommitAt(1): seq %d, %v; want 1, nil", seq, err)
 	}
 	res = make([]ecd.Outcome, len(groups[2]))
-	if seq, err := gim.CommitAt(bg, 3, deedsOf(groups[2]), res); !errors.Is(err, store.ErrSeq) || seq != 0 {
+	if seq, err := gim.CommitAt(bg, 3, 0, deedsOf(groups[2]), res); !errors.Is(err, store.ErrSeq) || seq != 0 {
 		t.Fatalf("the gap replay's CommitAt(3) on a store at seq 1: seq %d, %v; want 0 and an error that matches ErrSeq",
 			seq, err)
 	}
@@ -284,7 +301,7 @@ func cancelled(t *testing.T, open Factory, _ Options) {
 	}
 	if im, ok := s.(store.Importer); ok {
 		out = outcomes(ecd.Committed, ecd.Committed)
-		if seq, err := im.CommitAt(ctx, 1, deeds, out); !errors.Is(err, context.Canceled) || seq != 0 ||
+		if seq, err := im.CommitAt(ctx, 1, 0, deeds, out); !errors.Is(err, context.Canceled) || seq != 0 ||
 			!slices.Equal(out, unknown) {
 			t.Fatalf("CommitAt with a cancelled ctx: seq %d, outcomes %v, %v; want 0, every deed Unknown and an error "+
 				"that matches context.Canceled", seq, out, err)
