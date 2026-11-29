@@ -209,6 +209,7 @@ func (p *jcPlan) want() string {
 //	resident  the Touched entities that the Engine holds
 //	live      the entities that the store holds and that a transaction may touch, in creation order
 //	dead      the entities that a transaction destroyed
+//	held      the entities that the store holds alive: spawned and not destroyed, the only ones a presence row names
 //	loaded    a hydration has answered nil since the last reset
 type jcSim struct {
 	t        *testing.T
@@ -225,6 +226,7 @@ type jcSim struct {
 	resident map[eid.ID]bool
 	live     []eid.ID
 	dead     []eid.ID
+	held     map[eid.ID]bool
 	next     uint64
 	loaded   bool
 	counts   map[string]int
@@ -247,6 +249,7 @@ func jcStart(t *testing.T, seed uint64, seam bool) *jcSim {
 // reset replaces the Engine, the model and the store with new ones at seq 0 and empties the ledger.
 func (s *jcSim) reset() {
 	s.live, s.dead = nil, nil
+	s.held = map[eid.ID]bool{}
 	s.loaded = false
 	s.resident = map[eid.ID]bool{}
 	s.touched = map[ecd.Kind]bool{}
@@ -634,8 +637,9 @@ func jcScribble(deeds []ecd.Deed) {
 }
 
 // rowsOf returns the rows of the entities ids that the store holds: for each entity, in eid order, one row for each
-// declared component that it holds, and for an entity that holds no component its presence row, CID 0 and no value
-// (S4). A tag's row has a nil value.
+// declared component that it holds, and for an entity that the store holds alive with no component its presence row,
+// CID 0 and no value (S4); an entity it does not hold, never spawned or destroyed, has no row. A tag's row has a nil
+// value.
 func (s *jcSim) rowsOf(ids []eid.ID) []ecd.Row {
 	s.t.Helper()
 	sorted := slices.Clone(ids)
@@ -654,7 +658,7 @@ func (s *jcSim) rowsOf(ids []eid.ID) []ecd.Row {
 			}
 			rows = append(rows, ecd.Row{Entity: id, CID: c, Value: v})
 		}
-		if len(rows) == n {
+		if len(rows) == n && s.held[id] {
 			rows = append(rows, ecd.Row{Entity: id})
 		}
 	}
@@ -959,6 +963,16 @@ func (s *jcSim) applyStore(step int, seq uint64, deeds []ecd.Deed) {
 	s.t.Helper()
 	if err := s.store.Apply(seq, deeds); err != nil {
 		s.t.Fatalf("seed %d step %d: the store refuses Apply(%d): %v", s.seed, step, seq, err)
+	}
+	for _, d := range deeds {
+		for _, op := range d.Ops {
+			switch op.Code {
+			case ecd.OpSpawn:
+				s.held[op.Entity] = true
+			case ecd.OpDestroy:
+				delete(s.held, op.Entity)
+			}
+		}
 	}
 }
 

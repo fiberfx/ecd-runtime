@@ -256,7 +256,8 @@ func seqError(want, next uint64) error {
 		return fmt.Errorf("CommitAt at seq %d: seq %d is already committed, the store's next seq is %d: %w", want,
 			want, next, store.ErrSeq)
 	}
-	return fmt.Errorf("CommitAt at seq %d: seq %d is missing, the store's next seq: %w", want, next, store.ErrSeq)
+	return fmt.Errorf("CommitAt at seq %d: seq %d is missing, since the store is at seq %d: %w", want, next, next-1,
+		store.ErrSeq)
 }
 
 // commit runs the transaction of Commit, and refuses a transaction whose seq is not want when expect is true. Its
