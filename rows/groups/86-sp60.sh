@@ -148,9 +148,9 @@ sp60_plant SP-03t "TestDeedSpan/malformed_span fails on the plant" sqlite . Test
 
 go_row SP-04 sp60 "TestCreate rc=0" /w/go/sqlite test -run '^TestCreate$' .
 sp60_plant SP-04p "TestCreate fails on the plant" sqlite . TestCreate '' sqlite/store.go \
-  's/^\tif v != 2 || mode != "wal" {$/\tif v > 2 || v < 1 || mode != "wal" {/'
+  's/"PRAGMA page_size = 4096"/"PRAGMA page_size = 8192"/'
 sp60_plant SP-04q "TestCreate fails on the plant" sqlite . TestCreate '' sqlite/store.go \
-  's/"PRAGMA user_version = 2"/"PRAGMA user_version = 1"/'
+  's/fmt\.Sprintf("PRAGMA user_version = %d", version)/fmt.Sprintf("PRAGMA user_version = %d", version-1)/'
 
 # SP-05 and its plants SP-05p to SP-05s retired in rung 26: Migrate and sqlite/migrate.go are gone, and TestOpen/V26-06
 # (rows/groups/9b-v26.sh) holds that go/sqlite has no Migrate and that Open refuses user version 1.

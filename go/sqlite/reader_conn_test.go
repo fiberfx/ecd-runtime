@@ -42,7 +42,7 @@ func TestReaderNoWrite(t *testing.T) {
 	for i := range ty.NumMethod() {
 		methods = append(methods, ty.Method(i).Name)
 	}
-	if want := []string{"Close", "View"}; !slices.Equal(methods, want) {
+	if want := []string{"Close", "Identity", "View"}; !slices.Equal(methods, want) {
 		t.Errorf("the methods of *Reader: %v; want %v, with no Commit and no Hydrate", methods, want)
 	}
 

@@ -190,8 +190,10 @@ go_row R28-12 r28 "TestOpenCatalog/R28-12 of go/ecr rc=0" /w/go/ecr test -run '^
 go_row R28-13 r28 "TestOpenCatalog/R28-13 of go/ecr rc=0" /w/go/ecr test -run '^TestOpenCatalog$/^R28-13$' .
 r28_plant R28-11p "TestOpenCatalog/R28-11 fails on the plant" ecr . TestOpenCatalog R28-11 ecr/ecr.go \
   's/return nil, fmt\.Errorf("ecr: open: %w", diff)/_ = diff/'
-r28_plant R28-11q "TestOpenCatalog/R28-11 fails on the plant" ecr . TestOpenCatalog R28-11 ecr/ecr.go \
-  's/if diff := store\.Compare(o\.Store, o\.Catalog); diff != nil {/if diff := errors.Join(func() error { _, err := o.Engine(o.Catalog); return err }(), store.Compare(o.Store, o.Catalog)); diff != nil {/'
+# R28-11q retired at rung 30's gate: its mutant built the engine through a nil Engine func and panicked (CNM), and
+# R28-11p already kills a refusal that is skipped, which also builds the engine; the id stays reserved.
+# r28_plant R28-11q "TestOpenCatalog/R28-11 fails on the plant" ecr . TestOpenCatalog R28-11 ecr/ecr.go \
+#   's/if diff := store\.Compare(o\.Store, o\.Catalog); diff != nil {/if diff := errors.Join(func() error { _, err := o.Engine(o.Catalog); return err }(), store.Compare(o.Store, o.Catalog)); diff != nil {/'
 r28_plant R28-12p "TestOpenCatalog/R28-12 fails on the plant" ecr . TestOpenCatalog R28-12 ecr/ecr.go \
   's/if diff := store\.Compare(o\.Store, o\.Catalog); diff != nil {/if diff := store.Compare(o.Store, o.Catalog); diff != nil || o.Catalog.Kinds[0].Budget != 0 {/'
 r28_plant R28-13p "TestOpenCatalog/R28-13 fails on the plant" ecr . TestOpenCatalog R28-13 ecr/ecr.go \

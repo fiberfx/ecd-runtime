@@ -180,7 +180,7 @@ in43_plant IN-09p "TestNotFound fails on the plant" ecr "$in43_i" TestNotFound e
   's/", ErrNotFound, id, seq)$/", ErrStore, id, seq)/'
 in43_test IN-10 TestMissingStore "$in43_i"
 in43_plant IN-10p "TestMissingStore fails on the plant" ecr "$in43_i" TestMissingStore ecr/inspect/inspect.go \
-  's/^\(\t*\)r, err := sqlite\.OpenReader(ctx, path)$/\1_, _ = sqlite.Create(ctx, path); r, err := sqlite.OpenReader(ctx, path)/'
+  's/^\(\t*\)r, err := sqlite\.OpenReader(ctx, path)$/\1_, _ = sqlite.Create(ctx, path, \&ecd.Catalog{}); r, err := sqlite.OpenReader(ctx, path)/'
 in43_test IN-11 TestBesideOwner "$in43_i"
 in43_plant IN-11p "TestBesideOwner fails on the plant" ecr "$in43_i" TestBesideOwner ecr/inspect/inspect.go \
   's/^\(\t*\)r, err := sqlite\.OpenReader(ctx, path)$/\1if s, err := sqlite.Open(ctx, path); err != nil { return nil, fmt.Errorf("%w: %w", ErrStore, err) } else { s.Close() }; r, err := sqlite.OpenReader(ctx, path)/'

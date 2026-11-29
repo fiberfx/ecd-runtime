@@ -139,7 +139,7 @@ st44_plant RD-03p "TestReaderNoWrite fails on the plant" sqlite . TestReaderNoWr
   's/pool(dsn(abs, "ro", readerPragmas()))/pool(dsn(abs, "rw", nil))/'
 go_row RD-04 st44 "TestReaderBad rc=0" /w/go/sqlite test -run '^TestReaderBad$' .
 st44_plant RD-04p "TestReaderBad fails on the plant" sqlite . TestReaderBad sqlite/reader.go \
-  's/^\(\t*\)if err := check(ctx, r, "open reader"); err != nil {$/\1if err := check(ctx, r, "open reader"); false \&\& err != nil {/'
+  's/^\tcase v == 2 \&\& reader:$/\tcase reader:/'
 st44_plant RD-04q "TestReaderBad fails on the plant" sqlite . TestReaderBad sqlite/reader.go \
   's/^\(\t*\)if _, err := os\.Stat(abs); err != nil {$/\1if _, err := os.Create(abs); err != nil {/'
 go_row RD-05 st44 "TestOpenReader rc=0" /w/go/ecr test -run '^TestOpenReader$' .

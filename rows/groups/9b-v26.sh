@@ -173,7 +173,7 @@ v26_plant V26-05p "TestLog/V26-05 fails on the plant" sqlite . TestLog V26-05 sq
   's/f(uint64(seq), at.Int64, d)/f(uint64(seq), 0, d)/'
 go_row V26-06 v26 "TestOpen/V26-06 rc=0" /w/go/sqlite test -run '^TestOpen$/^V26-06$' .
 v26_plant V26-06p "TestOpen/V26-06 fails on the plant" sqlite . TestOpen V26-06 sqlite/store.go \
-  's/if v != 2 || mode != "wal" {/if v < 1 || v > 2 || mode != "wal" {/'
+  's/^\tcase v == version:$/\tcase v == version || v == 1:/'
 go_row V26-07 v26 "TestBusy/V26-07 rc=0" /w/go/sqlite test -run '^TestBusy$/^V26-07$' .
 v26_plant V26-07p "TestBusy/V26-07 fails on the plant" sqlite . TestBusy V26-07 sqlite/errors.go \
   's/rc&0xff == sqlite3.SQLITE_BUSY/rc\&0xff == sqlite3.SQLITE_LOCKED/'
