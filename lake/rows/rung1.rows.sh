@@ -206,7 +206,7 @@ main() {
 
 	# V8: bad starts exit 2 naming the variable, the line or the path; PORT 8091 so a wrong start cannot collide.
 	printf 'name\ttoken_sha256\tscopes\tnot_after\tdisabled\nx\tnot-hex\tviews\t-\t0\n' > /tmp/bad.tsv
-	out1=$(env -u LAKE_ACCESS -u LAKE_ACCESS_FILE PORT=8091 timeout 10 ecr-lake serve 2>&1)
+	out1=$(env -u LAKE_ACCESS_FILE LAKE_ACCESS= PORT=8091 timeout 10 ecr-lake serve 2>&1)
 	rc1=$?
 	out2=$(env -u LAKE_ACCESS PORT=8091 LAKE_ACCESS_FILE=/tmp/bad.tsv timeout 10 ecr-lake serve 2>&1)
 	rc2=$?
