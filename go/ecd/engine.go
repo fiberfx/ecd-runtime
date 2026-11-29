@@ -136,10 +136,30 @@ type KindStats struct {
 	Nodes        int64 // archetype graph nodes, active or not; 0 for engines without archetypes
 }
 
-type Engine interface {
-	Name() string // "rows", "ark" or "jacquard"; "model" for the reference engine of tests
-	At() uint64   // the seq of the last transaction applied in full
+// EngineReader is the read side of an Engine: the calls that rule E2 lets run in parallel with one another, and never
+// with Apply, Hydrate, Start, Evict or Close.
+type EngineReader interface {
+	At() uint64 // the seq of the last transaction applied in full
 	State(k Kind) State
+
+	// Get appends a copy of the component's value to dst and returns it; a tag, and a body, append nothing.
+	// ErrMiss: not resident (Touched). ErrAbsent: resident, and the entity or component is absent.
+	Get(id eid.ID, c CID, dst []byte) ([]byte, error)
+
+	// Query runs a declared query. arg holds its parameters in the Entity Component Runtime codec (empty for none).
+	// An entity matches a QueryDef when it holds every CID of All, none of None and, when Any is not empty, one
+	// of Any; with Exact, its components equal All.
+	// An unknown QID, a non-empty arg for a query that takes none, and a query that names a Touched or an
+	// undeclared kind answer ErrQuery.
+	Query(q QID, arg []byte, out *Answer) error
+
+	// Stats reports the numbers of every kind. On a Stale engine a Touched kind's Bytes may exceed its Budget.
+	Stats() Stats
+}
+
+type Engine interface {
+	EngineReader
+	Name() string // "rows", "ark" or "jacquard"; "model" for the reference engine of tests
 
 	// Apply applies one committed transaction, all or nothing, in two passes.
 	// Check pass, before any change: seq == At()+1 (else ErrGap); every op's entity of a declared
@@ -181,19 +201,6 @@ type Engine interface {
 	// Evict drops resident entities of a Touched kind; it has no store meaning.
 	Evict(k Kind, ids []eid.ID) error
 
-	// Get appends a copy of the component's value to dst and returns it; a tag, and a body, append nothing.
-	// ErrMiss: not resident (Touched). ErrAbsent: resident, and the entity or component is absent.
-	Get(id eid.ID, c CID, dst []byte) ([]byte, error)
-
-	// Query runs a declared query. arg holds its parameters in the Entity Component Runtime codec (empty for none).
-	// An entity matches a QueryDef when it holds every CID of All, none of None and, when Any is not empty, one
-	// of Any; with Exact, its components equal All.
-	// An unknown QID, a non-empty arg for a query that takes none, and a query that names a Touched or an
-	// undeclared kind answer ErrQuery.
-	Query(q QID, arg []byte, out *Answer) error
-
-	// Stats reports the numbers of every kind. On a Stale engine a Touched kind's Bytes may exceed its Budget.
-	Stats() Stats
 	Close() error
 }
 

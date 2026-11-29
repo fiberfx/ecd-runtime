@@ -90,6 +90,10 @@ type Outcome = ecd.Outcome
 // Hydrate of a Touched kind adds the entities of its rows, after an ErrMiss.
 type Engine = ecd.Engine
 
+// EngineReader is ecd.EngineReader: the read side of an Engine (At, State, Get, Query, Stats), the calls that may run in
+// parallel with one another and never with Apply, Hydrate, Start, Evict or Close.
+type EngineReader = ecd.EngineReader
+
 // The types of package rt.
 type (
 	Runtime   = rt.Runtime
