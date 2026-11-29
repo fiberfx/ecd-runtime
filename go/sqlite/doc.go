@@ -32,8 +32,9 @@
 // the start of its transaction (the wait for the reader, the BEGIN and the read of the seq), not for the reads inside;
 // Commit and CommitAt for the transaction up to its COMMIT, so a ctx done before it rolls back, answers every deed
 // ecd.Unknown and an error that matches ctx.Err(), while a Commit whose COMMIT succeeded returns its seq whatever ctx
-// says, and a COMMIT that fails poisons the store whatever ctx says (# Commit); Hydrate before its transaction begins
-// and between kinds, never inside a kind's rows.
+// says, and a COMMIT sent that fails poisons the store whatever ctx says (# Commit), while a ctx done before
+// database/sql sends the COMMIT rolls back as before it; Hydrate before its transaction begins and between kinds,
+// never inside a kind's rows.
 //
 // # Tables
 //
@@ -88,10 +89,10 @@
 //   - Conflict: the deed's eid is committed already, as on a retry.
 //   - Refused: an op that the store's state contradicts: a spawn of an eid that exists, alive or destroyed; a set,
 //     an unset or a destroy of an entity that is not alive; a code that is not an op.
-//   - Unknown: an error. Before the COMMIT, a SQL error or a ctx done: the transaction is rolled back, every deed
-//     is answered Unknown, and Commit returns 0 and the error. An error of the COMMIT itself (contract row L08):
-//     every deed is answered Unknown and the error matches store.ErrUnconfirmed as well, since the deeds may have
-//     committed.
+//   - Unknown: an error. Before the COMMIT, a SQL error or a ctx done, which includes a ctx done before
+//     database/sql sends the COMMIT: the transaction is rolled back, every deed is answered Unknown, and Commit
+//     returns 0 and the error. An error of a COMMIT sent (contract row L08): every deed is answered Unknown and the
+//     error matches store.ErrUnconfirmed as well, since the deeds may have committed.
 //
 // A deed answered Conflict or Refused is rolled back to its savepoint, and nothing of it stays.
 //

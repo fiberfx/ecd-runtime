@@ -19,9 +19,13 @@
 #   R35-L3   TestUnconfirmedCommit/R35-L3 (go/sqlite): passes: after Close, a new Open is not poisoned and commits; its
 #            view settles the deed by its eid: absent when the COMMIT rolled back, at seq 2 when it committed before
 #            the error, and the deed before it at seq 1
-#   R35-L4   TestUnconfirmedCommit/R35-L4 (go/sqlite): passes: a ctx done before BEGIN, a CommitAt at the wrong seq and
-#            a statement's error (a TEMP trigger's RAISE) each match no ErrUnconfirmed, and the next Commit commits
+#   R35-L4   TestUnconfirmedCommit/R35-L4 (go/sqlite): passes: a ctx done before BEGIN, a CommitAt at the wrong seq, a
+#            ctx done inside commitTx before tx.Commit (database/sql answers ctx's error or sql.ErrTxDone and sends no
+#            COMMIT) and a statement's error (a TEMP trigger's RAISE) each match no ErrUnconfirmed, and the next Commit
+#            commits
 #   R35-L4p  plant: every error of the transaction poisons, not only the COMMIT's (sqlite/commit.go; R35-L4)
+#   R35-L4q  plant: every error of commitTx counts as sent, a COMMIT that database/sql did not send included
+#            (sqlite/commit.go; R35-L4)
 #   R35-L5   not built: go/ecr's tests cannot reach commitTx, an unexported variable of go/sqlite, so no ecr test sees
 #            ErrUnconfirmed from SQLite; the alias itself is R34-03
 #
@@ -126,3 +130,5 @@ r35l_sub R35-L3 "TestUnconfirmedCommit/R35-L3 of go/sqlite passes" R35-L3
 r35l_sub R35-L4 "TestUnconfirmedCommit/R35-L4 of go/sqlite passes" R35-L4
 r35l_plant R35-L4p "TestUnconfirmedCommit/R35-L4 fails on the plant" sqlite . TestUnconfirmedCommit R35-L4 \
   sqlite/commit.go 's/if sent {/if sent || err != nil {/'
+r35l_plant R35-L4q "TestUnconfirmedCommit/R35-L4 fails on the plant" sqlite . TestUnconfirmedCommit R35-L4 \
+  sqlite/commit.go 's/return 0, !unsent(ctx, err), err/return 0, true, err/'

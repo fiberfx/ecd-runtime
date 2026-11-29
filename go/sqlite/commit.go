@@ -42,9 +42,11 @@ const sqlClear = `DELETE FROM state WHERE id = ?1`
 // transaction rolled back when no deed committed. A SQL error before the COMMIT rolls the transaction back, answers
 // every deed ecd.Unknown and returns 0 and the error; a busy store's matches store.ErrBusy. A ctx done before the
 // COMMIT rolls the transaction back, answers every deed ecd.Unknown and returns 0 and an error that matches ctx.Err();
-// once the COMMIT succeeded, Commit returns the seq and nil whatever ctx says. An error of the COMMIT itself, as an
-// I/O error, answers every deed ecd.Unknown and returns 0 and an error that matches store.ErrUnconfirmed beside what
-// it matches otherwise (store.ErrBusy, ctx.Err()): the deeds may have committed, and the store is poisoned. A
+// once the COMMIT succeeded, Commit returns the seq and nil whatever ctx says. A ctx done after the last check but
+// before database/sql sends the COMMIT, which Tx.Commit answers with ctx's error or sql.ErrTxDone, is a ctx done
+// before the COMMIT. An error of a COMMIT sent, as an I/O error, answers every deed ecd.Unknown and returns 0 and an
+// error that matches store.ErrUnconfirmed beside what it matches otherwise (store.ErrBusy, ctx.Err()): the deeds may
+// have committed, and the store is poisoned. A
 // poisoned store refuses every later Commit and CommitAt before any SQL, answering every deed ecd.Unknown and an error
 // that matches store.ErrUnconfirmed, until it is closed and opened again; a view of the store opened again settles
 // each deed by its eid, in Log at its seq or absent. On ErrUnconfirmed the host closes the store and opens it again,
@@ -77,7 +79,8 @@ func (s *Store) CommitAt(ctx context.Context, want uint64, ms int64, deeds []ecd
 // transaction passes through medium, the one wrapper of the store's errors: Commit takes no callback, so each is the
 // store's. An error seen while ctx is done matches ctx.Err() as well. The error of the COMMIT itself matches
 // store.ErrUnconfirmed too and poisons the store (contract row L08), whose every later call is refused before any SQL
-// until a new Open; an error before the COMMIT committed nothing and poisons nothing.
+// until a new Open; an error before the COMMIT, or a COMMIT that database/sql did not send, committed nothing and
+// poisons nothing.
 func (s *Store) commitIf(ctx context.Context, expect bool, want uint64, ms int64, deeds []ecd.Deed,
 	out []ecd.Outcome) (uint64, error) {
 	if len(out) != len(deeds) {
@@ -139,9 +142,10 @@ var commitTx = func(tx *sql.Tx) error { return tx.Commit() }
 
 // commit runs the transaction of Commit, and refuses a transaction whose seq is not want when expect is true. Its
 // deeds get the commit time ms, or the time now when ms is 0. Every error it returns but that refusal and ctx's is a
-// SQL error. sent is true only with the error of the COMMIT itself, after which the deeds may have committed; with
-// every other error the transaction is rolled back. ctx is checked before BEGIN and before the COMMIT, and the
-// transaction is begun with it, so database/sql rolls it back when ctx is done before the COMMIT.
+// SQL error. sent is true only with the error of a COMMIT sent, after which the deeds may have committed; with every
+// other error, a COMMIT that database/sql did not send included, the transaction is rolled back. ctx is checked
+// before BEGIN and before the COMMIT, and the transaction is begun with it, so database/sql rolls it back when ctx is
+// done before the COMMIT.
 func (s *Store) commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome, expect bool, want uint64,
 	ms int64) (seq uint64, sent bool, err error) {
 	if err := ctx.Err(); err != nil {
@@ -195,9 +199,17 @@ func (s *Store) commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome,
 		return 0, false, tx.Rollback()
 	}
 	if err := commitTx(tx); err != nil {
-		return 0, true, err // the COMMIT's own error: the deeds may have committed
+		return 0, !unsent(ctx, err), err // the COMMIT's own error, unless database/sql never sent it
 	}
 	return next, false, nil
+}
+
+// unsent reports whether err, the error of commitTx, is database/sql's refusal to send the COMMIT: Tx.Commit answers
+// sql.ErrTxDone, or the error of tx's ctx, which is ctx's, when that ctx is done before it sends the COMMIT, and the
+// transaction is rolled back. The driver's own COMMIT takes no ctx (modernc.org/sqlite runs it under
+// context.Background()), so an error of a COMMIT sent never matches ctx's.
+func unsent(ctx context.Context, err error) bool {
+	return errors.Is(err, sql.ErrTxDone) || (ctx.Err() != nil && errors.Is(err, ctx.Err()))
 }
 
 // write writes one deed at seq and answers its outcome. Conflict and Refused each come from a statement that
