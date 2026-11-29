@@ -14,3 +14,17 @@ func HoldLock(path string) (*os.File, error) {
 	}
 	return lockFile(lockPath(abs))
 }
+
+// FailRename makes every rename of Upgrade's move from the k-th on, counted from 1, fail with err, as a crash before
+// that rename leaves the files, until the function it returns restores os.Rename.
+func FailRename(k int, err error) (restore func()) {
+	n := 0
+	upgradeRename = func(from, to string) error {
+		n++
+		if n >= k {
+			return err
+		}
+		return os.Rename(from, to)
+	}
+	return func() { upgradeRename = os.Rename }
+}

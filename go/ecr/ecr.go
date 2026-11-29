@@ -310,15 +310,17 @@ func OpenStore(ctx context.Context, path string) (*Store, error) { return sqlite
 type Upgraded = sqlite.Upgraded
 
 // UpgradeStore is sqlite.Upgrade: a host calls it in place of OpenStore when the store at path may be of user version
-// 2, as go/v0.10.x wrote it. It opens the store owned, for Options.Store, and moves a store of user version 2 to
-// user version 3 first, under one hold of the store's lock from the read of the old file to the return of the owned
-// store, so a second owner, in this process or another, answers ErrHeld at every step. A store of user version 3 opens
-// as it is. A store of user version 2 is rebuilt with the catalog cat, as Rebuild does from one view's Log of
-// OpenReader, keeping each deed's eid, seq, ord, trace and span ids and commit time and skipping the values of the
-// components in drops; the old file is kept whole at "<path>.v2.bak" and the new store takes the path. The store id
-// changes once, at that move: a store of version 2 keeps none, so the new store draws a new store id and lineage. It
-// refuses a backup already there (ErrExist) and a file that is neither version (ErrSchema), and renames nothing; a move
-// that a crash stopped after the backup's rename is finished by the next UpgradeStore. ctx bounds the rebuild and the
+// 2, as go/v0.10.x wrote it. It opens the store owned, for Options.Store, and moves a store of user version 2 to user
+// version 3 first, under one hold of the store's lock from the read of the old file to the return of the owned store,
+// so a second owner, in this process or another, answers ErrHeld at every step. A store of user version 3 opens as it
+// is. A store of user version 2 is rebuilt with the catalog cat, as Rebuild does from one view's Log of OpenReader, the
+// deeds of its -wal file included, keeping each deed's eid, seq, ord, trace and span ids and commit time and skipping
+// the values of the components in drops; the old file and its -wal and -shm files are kept whole at "<path>.v2.bak",
+// "<path>.v2.bak-wal" and "<path>.v2.bak-shm", which OpenReader reads together, and the new store takes the path. The
+// store id changes once, at that move: a store of version 2 keeps none, so the new store draws a new store id and
+// lineage. It refuses any of the backup's three files already there (ErrExist) and a file that is neither version
+// (ErrSchema), and renames nothing; a move that a crash stopped after the old file's rename is finished by the next
+// UpgradeStore, and any other mix of files is refused with an error that names them. ctx bounds the rebuild and the
 // open. The caller closes the store until an Open returns a Host over it.
 func UpgradeStore(ctx context.Context, path string, cat *Catalog, drops []CID) (*Store, Upgraded, error) {
 	return sqlite.Upgrade(ctx, path, cat, drops)

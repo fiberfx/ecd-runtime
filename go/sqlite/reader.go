@@ -25,19 +25,19 @@ type Reader struct {
 
 var _ store.Reader = (*Reader)(nil)
 
-// OpenReader opens the store at path to read only: one connection in mode ro, with busy_timeout 2000 ms and
-// query_only, which the database refuses any write through. It takes no lock, so it opens while an owner holds the
-// store, and it never creates, repairs or migrates a file: a missing path is an error that makes no file, and a file
-// whose journal mode is not wal, or whose user version is neither the store's, 3, nor 2, is refused with an error
-// that matches ErrSchema and left as it is. A store of user version 2, which Open refuses, is read as one of version
-// 3: its entity, state, deed and deed_body tables are those of version 3, so a view answers Log, Rows, Scan and Body
-// on both, and a rebuild reads a store of version 2 through it. On a store of version 3, OpenReader reads the store's
-// identity from _store, once, which Identity answers, and refuses a missing table of the three that describe the
-// store, a _store that does not hold exactly one row and an identity that is not 16 bytes a half, with an error that
-// matches ErrSchema; a store of version 2 has no identity. The Reader answers no record. The connection is open when
-// OpenReader returns. ctx bounds the open's work. On a store that no owner holds, SQLite makes the -wal and -shm
-// files that a WAL reader needs when they are absent, and leaves them after Close; in a folder it cannot write, with
-// no -shm file, OpenReader fails.
+// OpenReader opens the store at path to read only: one connection in mode ro, with busy_timeout 2000 ms and query_only,
+// which the database refuses any write through. It takes no lock, so it opens while an owner holds the store, and it
+// never creates, repairs or migrates a file: a missing path is an error that makes no file, and a file whose journal
+// mode is not wal, or whose user version is neither the store's, 3, nor 2, and a file that is not a SQLite database
+// (SQLite's SQLITE_NOTADB), are refused with an error that matches ErrSchema and left as they are. A store of user
+// version 2, which Open refuses, is read as one of version 3: its entity, state, deed and deed_body tables are those of
+// version 3, so a view answers Log, Rows, Scan and Body on both, and a rebuild reads a store of version 2 through it.
+// On a store of version 3, OpenReader reads the store's identity from _store, once, which Identity answers, and refuses
+// a missing table of the three that describe the store, a _store that does not hold exactly one row and an identity
+// that is not 16 bytes a half, with an error that matches ErrSchema; a store of version 2 has no identity. The Reader
+// answers no record. The connection is open when OpenReader returns. ctx bounds the open's work. On a store that no
+// owner holds, SQLite makes the -wal and -shm files that a WAL reader needs when they are absent, and leaves them after
+// Close; in a folder it cannot write, with no -shm file, OpenReader fails.
 func OpenReader(ctx context.Context, path string) (*Reader, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("sqlite: open reader: %w", err)
@@ -56,7 +56,7 @@ func OpenReader(ctx context.Context, path string) (*Reader, error) {
 	v, err := check(ctx, r, "open reader", true)
 	if err != nil {
 		r.Close()
-		return nil, err
+		return nil, notSQLite(err)
 	}
 	rd := &Reader{s: &Store{r: r, path: abs}}
 	if v == version {
