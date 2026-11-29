@@ -187,9 +187,9 @@ fc60_plant FC-01q "TestClose/both fails on the plant" . TestClose both ecr.go \
 fc60_plant FC-01r "TestAliases/types fails on the plant" . TestAliases types ecr.go \
   's/^\(\tQID *\)= ecd\.QID$/\1= ecd.CID/'
 fc60_plant FC-01s "TestAliases/sentinels fails on the plant" . TestAliases sentinels ecr.go \
-  's/^\(\tErrRef *\)= rt\.ErrRef$/\1= errors.New("rt: ref refused")/'
+  's/^\(\tErrRef *\)= rt\.ErrRef\( *\/\/.*\)$/\1= errors.New("rt: ref refused")\2/'
 fc60_plant FC-01t "TestAliases/constants fails on the plant" . TestAliases constants ecr.go \
-  's/^\(\tUnknown *\)= ecd\.Unknown$/\1= ecd.Refused/'
+  's/^\(\tUnknown *\)= ecd\.Unknown\( *\/\/.*\)$/\1= ecd.Refused\2/'
 fc60_plant FC-01u "TestOpen/engine fails on the plant" . TestOpen engine ecr.go \
   's/^\(\t*\)if build == nil {$/\1if true {/'
 # FC-01v retired in rung 29: Open opens no store (V26-11q plants a failed Open that leaves its engine open).

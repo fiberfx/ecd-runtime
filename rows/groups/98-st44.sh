@@ -144,7 +144,7 @@ st44_plant RD-04q "TestReaderBad fails on the plant" sqlite . TestReaderBad sqli
   's/^\(\t*\)if _, err := os\.Stat(abs); err != nil {$/\1if _, err := os.Create(abs); err != nil {/'
 go_row RD-05 st44 "TestOpenReader rc=0" /w/go/ecr test -run '^TestOpenReader$' .
 st44_plant RD-05p "TestOpenReader fails on the plant" ecr . TestOpenReader ecr/reader.go \
-  's/^func OpenReader(ctx context\.Context, path string) (\*Reader, error) { return sqlite\.OpenReader(ctx, path) }$/func OpenReader(ctx context.Context, path string) (*Reader, error) { return nil, ErrHeld }/'
+  's/^\(\t\)return sqlite\.OpenReader(ctx, path)$/\1return nil, ErrHeld/'
 
 go_row NG-01 st44 "TestNested rc=0" /w/go/sqlite test -run '^TestNested$' .
 st44_plant NG-01p "TestView (V26-10) fails on the plant" sqlite . TestView sqlite/store.go \
