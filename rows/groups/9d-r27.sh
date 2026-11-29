@@ -100,3 +100,31 @@ r27_plant ST-DFp "TestDifferential fails on the plant" sqlite . TestDifferential
   's/if seqA != seqB || !slices\.Equal(outA, outB) {/if seqA != seqB || slices.Equal(outA, outB) {/'
 
 # car M's plants follow
+#
+#   M27-00   the unit tests of go/store/mem (car M): a view keeps its seq while commits land (M27-01), Commit's outcomes
+#            and seq (M27-02), tombstones (M27-03), CommitAt's ErrSeq (M27-04), ErrNested (M27-05), Close (M27-06), a
+#            reader on another goroutine during commits (M27-07, no plant: its mutant is caught by chance, not by
+#            rule, and the rows run no -race), Hydrate into the model (M27-08)
+#   M27-01p  plant: an insert changes a published node in place (store/mem/tree.go; TestViewKeepsSeq)
+#   M27-02p  plant: a deed eid committed before is not answered Conflict (store/mem/mem.go; TestCommitOutcomes)
+#   M27-03p  plant: a tombstone no longer refuses a spawn (store/mem/mem.go; TestTombstone)
+#   M27-04p  plant: CommitAt accepts any seq (store/mem/mem.go; TestCommitAtSeq)
+#   M27-05p  plant: the nesting guard admits every View (store/mem/mem.go; TestNested)
+#   M27-06p  plant: Close leaves the store open (store/mem/mem.go; TestClose)
+#   M27-08p  plant: a live entity with no value hydrates (store/mem/read.go; TestHydrateModel)
+go_row M27-00 r27 "the unit tests of go/store/mem rc=0" /w/go test \
+  -run '^(TestViewKeepsSeq|TestCommitOutcomes|TestTombstone|TestCommitAtSeq|TestNested|TestClose|TestReaderConcurrent|TestHydrateModel)$' ./store/mem/
+r27_plant M27-01p "TestViewKeepsSeq fails on the plant" . ./store/mem/ TestViewKeepsSeq "" store/mem/tree.go \
+  's/cp := clone(n)/cp := n/'
+r27_plant M27-02p "TestCommitOutcomes fails on the plant" . ./store/mem/ TestCommitOutcomes "" store/mem/mem.go \
+  's/if _, ok := done\.get(d\.ID); ok {/if _, ok := done.get(d.ID); false \&\& ok {/'
+r27_plant M27-03p "TestTombstone fails on the plant" . ./store/mem/ TestTombstone "" store/mem/mem.go \
+  's/if ok { \/\/ alive or a tombstone/if alive { \/\/ alive or a tombstone/'
+r27_plant M27-04p "TestCommitAtSeq fails on the plant" . ./store/mem/ TestCommitAtSeq "" store/mem/mem.go \
+  's/if expect \&\& next != want {/if false \&\& expect \&\& next != want {/'
+r27_plant M27-05p "TestNested fails on the plant" . ./store/mem/ TestNested "" store/mem/mem.go \
+  's/if !h\.busy\.CompareAndSwap(false, true) {/if false \&\& !h.busy.CompareAndSwap(false, true) {/'
+r27_plant M27-06p "TestClose fails on the plant" . ./store/mem/ TestClose "" store/mem/mem.go \
+  's/s\.closed\.Store(true)/s.closed.Store(false)/'
+r27_plant M27-08p "TestHydrateModel fails on the plant" . ./store/mem/ TestHydrateModel "" store/mem/read.go \
+  's/case len(n\.val\.comps) == 0:/case false:/'
