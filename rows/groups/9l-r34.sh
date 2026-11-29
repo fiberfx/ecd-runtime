@@ -11,8 +11,7 @@
 #            ErrHeld, the holder then commits, and Reopen opens it again at its seq and holds it
 #   R34-01p  plant: the lock is taken shared, so a second open of a held store succeeds (sqlite/lock_unix.go; ST-22)
 #   R34-01m  TestConformance/ST-22 (go/store/mem): skipped, its message "not applicable: no second open"
-#   R34-02   not built: go/sqlite at 853ab01 has no L08 path (no poisoned handle after an unconfirmed COMMIT), so no
-#            error of it can match store.ErrUnconfirmed yet; the Director's to rule
+#   R34-02   not built here: go/sqlite at 853ab01 had no L08 path; built in rung 35 as R35-L1 and R35-L2 (group r35l)
 #   R34-03   TestOpenHeld (go/ecr): the alias table holds ErrUnconfirmed beside the other sentinels of package store
 #   R34-03p  plant: ecr's alias holds store.ErrClosed, not store.ErrUnconfirmed (ecr/reader.go; TestOpenHeld)
 #

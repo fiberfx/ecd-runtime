@@ -161,8 +161,9 @@ host passes to `Open` as `Options.Store`; `Open` opens and makes no file. The st
 catalog it was created with, and `Open` compares the catalog of `Options` with that record: a component added,
 dropped, resized, renamed, of another form or another pointers flag is refused with `ErrCatalog`, whose error names
 each; a change of the kinds alone, their residency or budgets, or of the queries is admitted. `OpenStore` never
-migrates: a store of user version 2, written before rung 28, is refused with `ErrSchema`; rebuild it into a new file
-(rung 30's Rebuild), and `OpenReader` still reads it. A store written by `go/sqlite` v0.4.0 to v0.5.1 has user
+migrates: a store of user version 2, written before rung 28, is refused with `ErrSchema`; `ecr.UpgradeStore` opens it in
+place of `OpenStore`, holding the store's lock while it rebuilds the file (a new store id; every eid, seq and commit
+time kept) and keeps the old file as `<path>.v2.bak` (rung 35), and `OpenReader` still reads it. A store written by `go/sqlite` v0.4.0 to v0.5.1 has user
 version 1, which `OpenStore` refuses too; bring it to user version 2 with `Migrate` of `go/ecr` v0.10.1 first, once;
 `Migrate` is one-way, so copy the file first if you may need to go back.
 
@@ -332,7 +333,7 @@ Every sentinel of ecr holds the error of the package that defines it, so `errors
 | `ErrExist` | `CreateStore` at a path where anything exists, or where no file is but a `-wal` or `-shm` file, which `CreateStore` never removes. |
 | `ErrHeld` | `OpenStore` or `CreateStore` of a store that another owner holds, through an `OpenStore` or a `CreateStore` in this process or another; the error names the store, and nothing is opened. The kernel drops the lock on `Close`, on exit and on a kill, so a standby retries `OpenStore`. A lock file that cannot be opened for writing is another error, which names it and its cause. |
 | `ErrCatalog` | `Open` with a catalog whose components differ from those the store was created with: one added, dropped, resized, renamed, of another form or another pointers flag. The error is a `*CatalogError`, whose `Diffs` holds each difference and whose text names each component, as `component 3 "score" resized 8 to 16`. No engine is built, and the store stays open, the caller's to close. A change of the kinds alone, their residency or budgets, or of the queries is admitted. |
-| `ErrSchema` | `OpenStore` of a file that is not an owner store of the current schema, user version 3: a store of user version 2 is rebuilt into a new file, and `OpenReader` still reads it (a v0.5.x store needs `Migrate` of `go/ecr` v0.10.1 first). `OpenReader` of a file of neither user version 3 nor 2. |
+| `ErrSchema` | `OpenStore` of a file that is not an owner store of the current schema, user version 3: a store of user version 2 is opened by `UpgradeStore`, which rebuilds it under the store's lock, and `OpenReader` still reads it (a v0.5.x store needs `Migrate` of `go/ecr` v0.10.1 first). `OpenReader` of a file of neither user version 3 nor 2. |
 | `ErrRef` | `Flush` of a record that names no entity of its buffer, or of a `SetRef` whose target is not an entity of its buffer (the zero `Ref`, a placeholder of another buffer or an earlier flush, an entity that the buffer destroys) or whose component is not eid-typed; the error names the record and the component. Every collected buffer's records are dropped. Also `Result.Spawned` of a `Ref` that is not the placeholder of a spawn that the flush committed. |
 | `ErrKind` | `Flush` of an op on an entity whose kind the catalog does not declare, or a spawn eid of another kind than the spawn's. Nothing is committed, and every collected buffer's records are dropped. |
 | `ErrOp` | `Flush` of an op the catalog does not allow: an unknown op code, an undeclared CID, a value of the wrong length (a component's value is exactly its `Size`, a tag's is empty), or ops out of order (an op before the spawn, after the destroy, or a spawn and destroy of one eid in one flush). Nothing is committed, and every collected buffer's records are dropped. The engine's `Hydrate` answers it for such a stored row. |
