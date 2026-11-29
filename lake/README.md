@@ -35,8 +35,19 @@ entry. `query` and `json_execute_serialized_sql` run SQL text they receive, so `
 check on the name alone. The check reads the text, not the parse, so it also refuses such a call inside a string
 literal or a comment, and a column named `query` followed by `-` or `/`. DuckDB's `temp_directory` is a folder of
 mode 0700 that the engine creates under `os.TempDir()` (`/tmp/ecr-lake-spill-*` in the image) and removes at Close. A
-query over `memory_limit=128MB` spills there, never into the working directory's `.tmp`. `lake/guard_test.go` and
-`rows/guard.rows.sh` (rows G-S1, G-S2) check both.
+query over `memory_limit=128MB` spills there, never into the working directory's `.tmp`, and at most
+`max_temp_directory_size=256MiB` of it: past that DuckDB answers an out-of-memory error (400) instead of filling the
+disk. DuckDB 2.0 reads that setting back from the connector's values but enforces it only when it is SET, so Open
+SETs it before the lock. A statement has 10 s (`QueryTimeout`) once it holds the engine; past that it is interrupted
+and answers 400 `the statement ran over 10s`. `/healthz` never waits for a running statement: while one holds the
+engine it answers the version read at Open. An answer over 8 MiB of row data (`MaxBytes`, counted before JSON) is 413,
+like one over 10,000 rows. `lake/guard_test.go` and `rows/guard.rows.sh` (rows G-S1 to G-S4) check each of these.
+
+**Known limit:** duckdb-go executes a pending, not a streaming, result, so DuckDB holds a whole result before the
+door reads its first row, and `memory_limit` does not bound it. The byte budget bounds the Go heap and the JSON
+(`SELECT repeat('x', 100000) FROM range(3000)` allocates about 9 MB of Go heap, not 305 MB), but not DuckDB's copy:
+that statement still raised the 256 MB container to its limit (memory.peak 268439552), and in one run it killed the
+door.
 
 ## API surface
 

@@ -12,12 +12,20 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/duckdb/duckdb-go/v2"
 )
 
 // MaxRows is the most rows one answer holds; a statement that yields more answers ErrTooLarge.
 const MaxRows = 10000
+
+// MaxBytes is the most row data one answer holds before JSON, counted by size: a string's or blob's bytes, 8 for any
+// other value, a list's or map's members. A statement whose rows pass it answers ErrTooLarge.
+const MaxBytes = 8 << 20
+
+// QueryTimeout bounds one statement, from the moment it holds the engine; past it DuckDB is interrupted.
+const QueryTimeout = 10 * time.Second
 
 // views are the named queries over the attached copy: ids as lower hex, deed.at (Unix milliseconds, quoted, since
 // AT is a keyword of DuckDB 2.0) by epoch_ms, the store's seq as the highest deed.seq, 0 with no deed. Counts name a
@@ -37,12 +45,14 @@ FROM ecr.deed GROUP BY 1 ORDER BY 1`,
 // Duck is the Engine over one ECR store copy: an in-memory DuckDB with the copy attached READ_ONLY as ecr, its
 // external access off and its configuration locked. One connection answers, one statement at a time.
 type Duck struct {
-	mu    sync.Mutex
-	db    *sql.DB
-	conn  *sql.Conn
-	token string
-	ext   string // the sqlite extension's version, read at Open
-	spill string // DuckDB's temp_directory, made at Open and removed at Close
+	mu      sync.Mutex
+	db      *sql.DB
+	conn    *sql.Conn
+	token   string
+	ext     string        // the sqlite extension's version, read at Open
+	version string        // Ping's answer as read at Open, given while a query holds the engine
+	spill   string        // DuckDB's temp_directory, made at Open and removed at Close
+	timeout time.Duration // QueryTimeout; a test shortens it
 }
 
 var _ Engine = (*Duck)(nil)
@@ -50,10 +60,12 @@ var _ Engine = (*Duck)(nil)
 // Open opens the engine of decision 5: an in-memory DuckDB with threads=1, memory_limit=128MB, autoinstall and
 // autoload off, extDir as its extension directory and a fresh folder of mode 0700 under os.TempDir() as its
 // temp_directory, so a query over the memory limit spills there, not under the working directory; then, once and in
-// this order, LOAD sqlite, ATTACH the store READ_ONLY as ecr, SET enable_external_access=false and SET
-// lock_configuration=true, which keeps the temp_directory too. Between LOAD and ATTACH it reads
-// the sqlite extension's version from duckdb_extensions(), which scans the extension directory and so cannot run
-// once external access is off; after them it reads the Lake-Tokens value ecr:<store>=<seq> once.
+// this order, LOAD sqlite, ATTACH the store READ_ONLY as ecr, SET enable_external_access=false, SET
+// max_temp_directory_size='256MiB', so a query that would spill more answers DuckDB's error rather than fill the disk,
+// and SET lock_configuration=true, which keeps all of them. DuckDB 2.0 reads max_temp_directory_size back from the
+// connector's values but enforces it only when SET (measured), so it is a statement here. Between LOAD and ATTACH it
+// reads the sqlite extension's version and DuckDB's from duckdb_extensions(), which scans the extension directory and
+// so cannot run once external access is off; after them it reads the Lake-Tokens value ecr:<store>=<seq> once.
 func Open(storePath, extDir string) (*Duck, error) {
 	v := url.Values{}
 	v.Set("threads", "1")
@@ -79,20 +91,23 @@ func Open(storePath, extDir string) (*Duck, error) {
 		os.RemoveAll(spill)
 		return nil, fmt.Errorf("lake: open: %w", err)
 	}
-	d := &Duck{db: db, conn: conn, spill: spill}
+	d := &Duck{db: db, conn: conn, spill: spill, timeout: QueryTimeout}
 	if _, err := conn.ExecContext(ctx, "LOAD sqlite"); err != nil {
 		d.Close()
 		return nil, fmt.Errorf("lake: open: LOAD sqlite: %w", err)
 	}
-	err = conn.QueryRowContext(ctx, `SELECT extension_version FROM duckdb_extensions()
-WHERE (extension_name = 'sqlite' OR list_contains(aliases, 'sqlite')) AND loaded`).Scan(&d.ext)
+	var version string
+	err = conn.QueryRowContext(ctx, `SELECT version(), extension_version FROM duckdb_extensions()
+WHERE (extension_name = 'sqlite' OR list_contains(aliases, 'sqlite')) AND loaded`).Scan(&version, &d.ext)
 	if err != nil {
 		d.Close()
 		return nil, fmt.Errorf("lake: open: the sqlite extension is not loaded: %w", err)
 	}
+	d.version = version + " sqlite " + d.ext
 	for _, q := range []string{
 		"ATTACH " + quote(storePath) + " AS ecr (TYPE sqlite, READ_ONLY)",
 		"SET enable_external_access = false",
+		"SET max_temp_directory_size = '256MiB'",
 		"SET lock_configuration = true",
 	} {
 		if _, err := conn.ExecContext(ctx, q); err != nil {
@@ -118,9 +133,13 @@ func (d *Duck) Close() error {
 }
 
 // Ping answers "<DuckDB's version> sqlite <the extension's version>", as "v2.0.0 sqlite <ext>", only when a read of
-// ecr._store finds its one row: the attached copy answers, and only the loaded sqlite extension reads it.
+// ecr._store finds its one row: the attached copy answers, and only the loaded sqlite extension reads it. While a
+// statement holds the engine Ping does not wait for it, so health never hangs behind a query: it answers the version
+// read at Open, and the running statement, bounded by QueryTimeout, is the engine answering.
 func (d *Duck) Ping(ctx context.Context) (string, error) {
-	d.mu.Lock()
+	if !d.mu.TryLock() {
+		return d.version, nil
+	}
 	defer d.mu.Unlock()
 	var version string
 	var stores int64
@@ -149,13 +168,16 @@ func (d *Duck) View(ctx context.Context, name string) (Result, error) {
 // statement that the engine's permissions stop at prepare, as COPY ... TO a file whose bind already fails, is
 // refused too, its DuckDB error kept behind Unwrap; any other prepare error is DuckDB's, so a consumer reads why its
 // SELECT did not bind. Before all that, a text that calls a function of noCall is ErrRefused. More than MaxRows
-// rows answer ErrTooLarge.
+// rows or MaxBytes of row data answer ErrTooLarge. Once it holds the engine the statement has d.timeout, QueryTimeout,
+// to answer; past it DuckDB is interrupted and the error wraps context.DeadlineExceeded.
 func (d *Duck) Query(ctx context.Context, query string) (Result, error) {
 	if noCall.MatchString(query) {
 		return Result{}, ErrRefused
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, d.timeout)
+	defer cancel()
 	var res Result
 	err := d.conn.Raw(func(dc any) error {
 		c, ok := dc.(*duckdb.Conn)
@@ -187,6 +209,9 @@ func (d *Duck) Query(ctx context.Context, query string) (Result, error) {
 		return err
 	})
 	if err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) && !errors.Is(err, ErrTooLarge) {
+			return Result{}, fmt.Errorf("lake: the statement ran over %s: %w", d.timeout, context.DeadlineExceeded)
+		}
 		return Result{}, err
 	}
 	res.Token = d.token
@@ -212,6 +237,7 @@ func (r refusal) Unwrap() error        { return r.cause }
 func collect(rows driver.Rows) (Result, error) {
 	cols := rows.Columns()
 	res := Result{Columns: cols, Rows: [][]any{}}
+	n := 0
 	for {
 		dest := make([]driver.Value, len(cols))
 		if err := rows.Next(dest); err == io.EOF {
@@ -224,10 +250,44 @@ func collect(rows driver.Rows) (Result, error) {
 		}
 		row := make([]any, len(dest))
 		for i, v := range dest {
+			if n += size(v); n > MaxBytes {
+				return Result{}, ErrTooLarge
+			}
 			row[i] = jsonValue(v)
 		}
 		res.Rows = append(res.Rows, row)
 	}
+}
+
+// size is a value's share of MaxBytes.
+func size(v any) int {
+	switch x := v.(type) {
+	case nil:
+		return 0
+	case string:
+		return len(x)
+	case []byte:
+		return len(x)
+	case []any:
+		n := 0
+		for _, e := range x {
+			n += size(e)
+		}
+		return n
+	case map[string]any:
+		n := 0
+		for k, e := range x {
+			n += len(k) + size(e)
+		}
+		return n
+	case duckdb.Map:
+		n := 0
+		for k, e := range x {
+			n += size(k) + size(e)
+		}
+		return n
+	}
+	return 8
 }
 
 // jsonValue turns the values encoding/json cannot write as DuckDB means them into ones it can: a MAP into its
