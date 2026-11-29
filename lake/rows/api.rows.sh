@@ -102,7 +102,7 @@ main() {
 	ct=$(header Content-Type)
 	ok=0
 	[ "$c" = 200 ] && grep -qx '### POST /api/v1/sql' "$W/body" && ok=1
-	row A3 '200 text/markdown, the line "### POST /api/v1/sql"' "$c $ct, $(grep -c '^### ' "$W/body") operation headings, sql $(grep -cx '### POST /api/v1/sql' "$W/body")" "$(verdict $ok)"
+	row A3 '200 text/markdown, the line "### POST /api/v1/sql"' "$c $ct, $(grep -c '^### [A-Z][A-Z]* /' "$W/body") operation headings, sql $(grep -cx '### POST /api/v1/sql' "$W/body")" "$(verdict $ok)"
 
 	# A4: POST /api/v1/sql without a token is 401 with WWW-Authenticate: Bearer and no rows.
 	c=$(post /api/v1/sql '{"sql":"SELECT count(seq) AS n FROM ecr.deed"}')
