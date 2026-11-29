@@ -274,8 +274,10 @@ func TestBodyRoundTrip(t *testing.T) {
 // TestBodyOnly holds criterion A3 of story 46 (row BD-03): the All kind ech holds x, of the archetype with the title
 // that the engine holds, and y, which holds only its two bodies. After a reopen, ecr.Open leaves no kind Cold: ech is
 // Warm, both entities are alive in the engine, x reads its title, y holds both bodies and no title, the declared
-// queries answer x and y apart, and y's bodies read from the store. The violating half: once ech also holds z, alive
-// with no component value and no body, a reopen leaves ech Cold, naming z, as row AD-07 holds.
+// queries answer x and y apart, and y's bodies read from the store. Once ech also holds z, alive with no component
+// value and no body, a reopen still leaves ech Warm and no kind Cold (S4 of rung 31: a presence row makes z resident
+// in the empty archetype): GetEch of z answers false and nil, a Get of its title ErrAbsent, every Has false and nil,
+// and the query untitled answers y and z.
 func TestBodyOnly(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "lesson.db")
 	h, _ := open(t, path, true)
@@ -352,9 +354,30 @@ func TestBodyOnly(t *testing.T) {
 	z := spawned(t, res, []ecr.Ref{rz})[0]
 	h.Close()
 	h, _ = open(t, path, false)
-	err = h.Cold()[KindEch]
-	if !errors.Is(err, ecr.ErrCold) || !strings.Contains(err.Error(), z.String()) {
-		t.Fatalf("reopen with z: Cold[ech] %v; want an error that matches ErrCold and names z %v", err, z)
+	if h.Cold() != nil {
+		t.Fatalf("reopen with z: Cold %v; want nil, z present with no value", h.Cold())
+	}
+	if st := h.Engine().State(KindEch); st != ecr.Warm {
+		t.Fatalf("reopen with z: State(ech) %v; want Warm", st)
+	}
+	if e, ok, err := GetEch(h.Engine(), z); err != nil || ok {
+		t.Fatalf("GetEch(z): %q, %v, %v; want false and nil", e.Title.String(), ok, err)
+	}
+	if _, err := h.Engine().Get(z, CIDTitle, nil); !errors.Is(err, ecr.ErrAbsent) {
+		t.Fatalf("Get(z, title): %v; want an error that matches ErrAbsent", err)
+	}
+	for _, c := range []struct {
+		name string
+		has  func(ecr.EngineReader, ecr.ID) (bool, error)
+	}{{"LessonText", LessonText.Has}, {"Figures", Figures.Has}, {"Title", Title.Has}, {"Done", Done.Has}} {
+		if got, err := c.has(h.Engine(), z); err != nil || got {
+			t.Fatalf("%s.Has(z) from the engine: %v, %v; want false and nil", c.name, got, err)
+		}
+	}
+	var ans ecr.Answer
+	if err := h.Engine().Query(QIDUntitled, nil, &ans); err != nil || len(ans.IDs) != 2 ||
+		!slices.Contains(ans.IDs, y) || !slices.Contains(ans.IDs, z) {
+		t.Fatalf("Query untitled with z: %v, %v; want y %v and z %v", ans.IDs, err, y, z)
 	}
 }
 
