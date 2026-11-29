@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -279,6 +280,67 @@ func TestNoRetiredName(t *testing.T) {
 		}
 		if strings.Contains(strings.ToLower(string(src)), retired) {
 			t.Errorf("%s contains the retired name", p)
+		}
+	}
+}
+
+// R31-03: EngineReader is the read side of the seam, exactly At, Get, Query, State and Stats, the calls that rule E2
+// lets run in parallel; Engine holds every one of them, and Apply, Hydrate, Start, Evict, Close and Name stay out of
+// EngineReader.
+func TestEngineReader(t *testing.T) {
+	methods := func(it reflect.Type) []string {
+		var s []string
+		for i := range it.NumMethod() {
+			s = append(s, it.Method(i).Name)
+		}
+		return s
+	}
+	r := reflect.TypeFor[ecd.EngineReader]()
+	e := reflect.TypeFor[ecd.Engine]()
+	if got, want := methods(r), []string{"At", "Get", "Query", "State", "Stats"}; !slices.Equal(got, want) {
+		t.Errorf("EngineReader's methods %v; want %v", got, want)
+	}
+	if !e.Implements(r) {
+		t.Errorf("Engine does not hold EngineReader's methods %v", methods(r))
+	}
+	if got, want := methods(e), []string{"Apply", "At", "Close", "Evict", "Get", "Hydrate", "Name", "Query", "Start",
+		"State", "Stats"}; !slices.Equal(got, want) {
+		t.Errorf("Engine's methods %v; want %v", got, want)
+	}
+	for _, m := range []string{"Apply", "Hydrate", "Start", "Evict", "Close", "Name"} {
+		if _, ok := r.MethodByName(m); ok {
+			t.Errorf("EngineReader holds %s, a call that is not a read", m)
+		}
+	}
+}
+
+// R31-04: Residency, State and OpCode print their lower-case names, and "name(N)" for a value N that names none.
+func TestEnumString(t *testing.T) {
+	for _, c := range []struct {
+		v    fmt.Stringer
+		n    uint8
+		want string
+	}{
+		{ecd.Touched, 1, "touched"},
+		{ecd.All, 2, "all"},
+		{ecd.Residency(0), 0, "residency(0)"},
+		{ecd.Residency(3), 3, "residency(3)"},
+		{ecd.Cold, 0, "cold"},
+		{ecd.Warm, 1, "warm"},
+		{ecd.Stale, 2, "stale"},
+		{ecd.State(9), 9, "state(9)"},
+		{ecd.OpSpawn, 1, "spawn"},
+		{ecd.OpSet, 2, "set"},
+		{ecd.OpUnset, 3, "unset"},
+		{ecd.OpDestroy, 4, "destroy"},
+		{ecd.OpCode(0), 0, "opcode(0)"},
+		{ecd.OpCode(5), 5, "opcode(5)"},
+	} {
+		if got := reflect.ValueOf(c.v).Uint(); got != uint64(c.n) {
+			t.Errorf("%s = %d; want %d", c.want, got, c.n)
+		}
+		if got := c.v.String(); got != c.want {
+			t.Errorf("%T(%d).String() = %q; want %q", c.v, c.n, got, c.want)
 		}
 	}
 }

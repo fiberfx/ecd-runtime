@@ -24,7 +24,7 @@ type Snapshot interface {
 	Seq() uint64
 	// Rows calls f once with a RowSource of the stored values of the entities ids of kind k, in eid order, then CID
 	// order. The View hands it ids sorted in byte order, with no repeat, all of kind k, in a slice of its own. An
-	// entity that is not alive, or alive with no component value, yields no row.
+	// entity that is not alive yields no row, and one alive with no component value its presence row (see Row).
 	Rows(k Kind, ids []eid.ID, f func(src RowSource) error) error
 	// Scan calls f once with a RowSource of the stored values of component c of the entities of kind k whose eid is
 	// above after, in eid order: one row for each entity that holds c. The View hands it the zero after, which starts
@@ -65,8 +65,8 @@ func (v *View) Seq() uint64 { return v.seq }
 
 // Rows calls f once with a RowSource of the stored values of the entities ids of kind k, in eid order, then CID
 // order. ids may be in any order and may repeat, and Rows does not change them. An eid of another kind than k is an
-// error before f is called. An entity that is not alive in the store, or alive with no component value, yields no
-// row. The source is valid only until f returns. An error of f is returned unchanged.
+// error before f is called. An entity that is not alive in the store yields no row, and one alive with no component
+// value its presence row (see Row). The source is valid only until f returns. An error of f is returned unchanged.
 func (v *View) Rows(k Kind, ids []eid.ID, f func(src RowSource) error) error {
 	if v.done.Load() {
 		return ErrView

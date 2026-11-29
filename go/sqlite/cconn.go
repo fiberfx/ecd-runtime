@@ -186,16 +186,14 @@ func load(p uintptr) uintptr { return *(*uintptr)(unsafe.Pointer(&libc.GoBytes(p
 
 // cRows yields the rows of one statement of sqlRows, which reads the stored values of a kind. A value is copied into
 // one buffer that every row reuses, so a row allocates nothing; the Value of a row is valid until the next call of
-// Next, and an engine copies it (E4). A live entity with no component value, a row with a NULL cid, ends the rows with
-// a refusal that names the entity and matches ecd.ErrCold, since no Row can name the entity (decision 21), and the
-// kind stays Cold. After the last row or an error, every call answers the same.
+// Next, and an engine copies it (E4). A live entity with no component value, a row with a NULL cid, yields its
+// presence row, CID 0 and a nil Value (S4). After the last row or an error, every call answers the same.
 type cRows struct {
-	c     *cconn
-	stmt  uintptr
-	val   []byte
-	done  bool
-	err   error
-	empty error // the refusal of a live entity with no component value, also in err
+	c    *cconn
+	stmt uintptr
+	val  []byte
+	done bool
+	err  error
 }
 
 func (s *cRows) Next(r *ecd.Row) (bool, error) {
@@ -219,9 +217,8 @@ func (s *cRows) next(r *ecd.Row) (bool, error) {
 		return false, err
 	}
 	if s.c.null(s.stmt, 1) {
-		s.empty = fmt.Errorf("sqlite: entity %v is alive with no component value, which no hydrated row can name: %w",
-			e, ecd.ErrCold)
-		return false, s.empty
+		*r = ecd.Row{Entity: e} // the presence row of a live entity with no component value
+		return true, nil
 	}
 	cid := s.c.int64(s.stmt, 1)
 	if cid < 0 || cid > math.MaxUint16 {

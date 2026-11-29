@@ -634,7 +634,8 @@ func jcScribble(deeds []ecd.Deed) {
 }
 
 // rowsOf returns the rows of the entities ids that the store holds: for each entity, in eid order, one row for each
-// declared component that it holds. An entity that holds no component has no row. A tag's row has a nil value.
+// declared component that it holds, and for an entity that holds no component its presence row, CID 0 and no value
+// (S4). A tag's row has a nil value.
 func (s *jcSim) rowsOf(ids []eid.ID) []ecd.Row {
 	s.t.Helper()
 	sorted := slices.Clone(ids)
@@ -642,6 +643,7 @@ func (s *jcSim) rowsOf(ids []eid.ID) []ecd.Row {
 	sorted = slices.Compact(sorted)
 	var rows []ecd.Row
 	for _, id := range sorted {
+		n := len(rows)
 		for _, c := range jcCIDs[:5] {
 			v, err := s.store.Get(id, c, nil)
 			if errors.Is(err, ecd.ErrAbsent) {
@@ -652,12 +654,12 @@ func (s *jcSim) rowsOf(ids []eid.ID) []ecd.Row {
 			}
 			rows = append(rows, ecd.Row{Entity: id, CID: c, Value: v})
 		}
+		if len(rows) == n {
+			rows = append(rows, ecd.Row{Entity: id})
+		}
 	}
 	return rows
 }
-
-// bare reports whether the store holds the entity id with no component. A hydration cannot carry such an entity.
-func (s *jcSim) bare(id eid.ID) bool { return len(s.rowsOf([]eid.ID{id})) == 0 }
 
 // hydrateRows calls Hydrate of the kind k at seq at with the rows on the Engine and on the model, and requires the
 // same class, the same sentinels of package ecd and the same At, and sets loaded when the class is nil. It returns
@@ -686,7 +688,7 @@ func (s *jcSim) hydrateRows(step int, k ecd.Kind, at uint64, rows []ecd.Row) str
 
 // hydrateAll hydrates an All kind from the store at the seq of the Engine: a Cold kind when one exists, and
 // otherwise, one time in three, a kind that is Warm, whose entities the rows replace. An entity that holds no
-// component is not in the rows, so it leaves the ledger.
+// component is named by its presence row and stays in the ledger.
 func (s *jcSim) hydrateAll(step int) {
 	s.t.Helper()
 	var pool []ecd.Kind
@@ -710,7 +712,6 @@ func (s *jcSim) hydrateAll(step int) {
 		s.t.Fatalf("seed %d step %d: Hydrate of %v from the store answers %q, want nil", s.seed, step, k, got)
 	}
 	s.warm[k] = true
-	s.live = slices.DeleteFunc(s.live, func(id eid.ID) bool { return ecd.KindOf(id) == k && s.bare(id) })
 	s.counts["hydrate all"]++
 }
 
@@ -721,9 +722,6 @@ func (s *jcSim) hydrateTouched(step int) {
 	k := s.touchedKind()
 	var away, all []eid.ID
 	for _, id := range s.liveOf(k) {
-		if s.bare(id) {
-			continue
-		}
 		all = append(all, id)
 		if !s.resident[id] {
 			away = append(away, id)
@@ -1294,4 +1292,104 @@ func TestCompareSeam(t *testing.T) {
 			t.Fatalf("second Close: engine %v, model %v", errE, errM)
 		}
 	})
+}
+
+// jpCatalog is the catalog of the presence row's tests: job, an All kind, and log, a Touched kind, of j1Kinds; the
+// component u64 and the tag taga; and query 0, the entities of job with no All term and None [taga].
+func jpCatalog() *ecd.Catalog {
+	k := j1Kinds()
+	return &ecd.Catalog{
+		Components: []ecd.ComponentDef{
+			{CID: j3U64, Name: "u64", Form: ecd.Component, Size: 8},
+			{CID: j3TagA, Name: "taga", Form: ecd.Tag},
+		},
+		Kinds: []ecd.KindDef{{Kind: k[0], Residency: ecd.All}, {Kind: k[2], Residency: ecd.Touched, Budget: 1 << 20}},
+		Queries: []ecd.QueryDef{{QID: 0, Name: "job not taga", Kinds: []ecd.Kind{k[0]},
+			None: []ecd.CID{j3TagA}}},
+	}
+}
+
+// jpEngines returns the engines of the presence row's tests over jpCatalog: Jacquard and the reference model.
+func jpEngines(t *testing.T) map[string]ecd.Engine {
+	t.Helper()
+	en, err := New(jpCatalog())
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	m, err := refmodel.New(jpCatalog())
+	if err != nil {
+		t.Fatalf("model.New: %v", err)
+	}
+	return map[string]ecd.Engine{"jacquard": en, "model": m}
+}
+
+// TestHydratePresence holds the presence row of an All kind (S4, row R31-07): Hydrate of job from P's row of u64 and
+// the presence row of X, CID 0 and no value, makes job Warm with P and X, on Jacquard and on the model; a Get of
+// either component of X answers ErrAbsent, and query 0, with no All term and None [taga], lists P and X. Violating
+// case: a row of CID 0 with a value is refused with ErrOp, and job stays as it was.
+func TestHydratePresence(t *testing.T) {
+	job := j1Kinds()[0]
+	p, x := j1ID(t, job, 1), j1ID(t, job, 2)
+	for name, en := range jpEngines(t) {
+		bad := &jcRowList{rows: []ecd.Row{{Entity: x, CID: 0, Value: j3Num(1)}}}
+		if err := en.Hydrate(job, 0, bad); !errors.Is(err, ecd.ErrOp) || en.State(job) != ecd.Cold {
+			t.Fatalf("%s: Hydrate of a row of CID 0 with a value: %v, State %v; want ErrOp and Cold", name, err,
+				en.State(job))
+		}
+		rows := &jcRowList{rows: []ecd.Row{{Entity: p, CID: j3U64, Value: j3Num(7)}, {Entity: x}}}
+		if err := en.Hydrate(job, 0, rows); err != nil || en.State(job) != ecd.Warm {
+			t.Fatalf("%s: Hydrate of P and the presence row of X: %v, State %v; want nil and Warm", name, err,
+				en.State(job))
+		}
+		var n int64
+		for _, ks := range en.Stats().Kinds {
+			if ks.Kind == job {
+				n = ks.Entities
+			}
+		}
+		if n != 2 {
+			t.Fatalf("%s: %d entities of job; want P and X", name, n)
+		}
+		if v, err := en.Get(p, j3U64, nil); err != nil || !bytes.Equal(v, j3Num(7)) {
+			t.Fatalf("%s: Get(P, u64): %x, %v; want %x", name, v, err, j3Num(7))
+		}
+		for _, c := range []ecd.CID{j3U64, j3TagA} {
+			if v, err := en.Get(x, c, nil); !errors.Is(err, ecd.ErrAbsent) {
+				t.Fatalf("%s: Get(X, %d): %x, %v; want an error that matches ErrAbsent", name, c, v, err)
+			}
+		}
+		var a ecd.Answer
+		err := en.Query(0, nil, &a)
+		slices.SortFunc(a.IDs, eid.ID.Compare)
+		if err != nil || !slices.Equal(a.IDs, []eid.ID{p, x}) || a.Count != 2 {
+			t.Fatalf("%s: query 0: %v (%d), %v; want P %v and X %v", name, a.IDs, a.Count, err, p, x)
+		}
+	}
+}
+
+// TestHydrateTouchedPresence holds the presence row of a Touched kind (S4, row R31-08): after Start at seq 1, Hydrate
+// of log from the presence row of W makes W resident with no component, so a Get of u64 of W answers ErrAbsent, not
+// ErrMiss, on Jacquard and on the model. Violating case: U, which no row names, stays not resident and answers
+// ErrMiss.
+func TestHydrateTouchedPresence(t *testing.T) {
+	log := j1Kinds()[2]
+	w, u := j1ID(t, log, 1), j1ID(t, log, 2)
+	for name, en := range jpEngines(t) {
+		if err := en.Start(1); err != nil {
+			t.Fatalf("%s: Start(1): %v", name, err)
+		}
+		if v, err := en.Get(w, j3U64, nil); !errors.Is(err, ecd.ErrMiss) {
+			t.Fatalf("%s: Get(W, u64) before the hydration: %x, %v; want an error that matches ErrMiss", name, v, err)
+		}
+		if err := en.Hydrate(log, 1, &jcRowList{rows: []ecd.Row{{Entity: w}}}); err != nil {
+			t.Fatalf("%s: Hydrate of the presence row of W: %v", name, err)
+		}
+		if v, err := en.Get(w, j3U64, nil); !errors.Is(err, ecd.ErrAbsent) {
+			t.Fatalf("%s: Get(W, u64) after its presence row: %x, %v; want an error that matches ErrAbsent", name, v,
+				err)
+		}
+		if v, err := en.Get(u, j3U64, nil); !errors.Is(err, ecd.ErrMiss) {
+			t.Fatalf("%s: Get(U, u64), which no row names: %x, %v; want an error that matches ErrMiss", name, v, err)
+		}
+	}
 }

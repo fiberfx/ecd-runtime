@@ -792,8 +792,8 @@ func makeFile(t *testing.T, path string, wal bool, stmts ...string) {
 // committing flush and gives every query answer and every Get of every All eid the history minted that the live
 // engine gives, on the reference model and on Jacquard: a destroy clears the entity's values and an unset its
 // component. A new Runtime over the hydrated engine and the reopened store then commits at that seq + 1. The history
-// leaves entities of the All kinds alive with no component value, which Hydrate refuses (TestHydrateEmpty); settle
-// gives each of them a component in a last flush of the history before the close.
+// leaves entities of the All kinds alive with no component value, which Hydrate names by their presence rows
+// (TestHydrateEmpty); settle gives each of them a component in a last flush of the history before the close.
 func TestFlushReopen(t *testing.T) {
 	for _, ec := range engineCases {
 		t.Run(ec.name, func(t *testing.T) {
@@ -838,20 +838,12 @@ func TestFlushReopen(t *testing.T) {
 
 // settle gives component 1 to each entity of an All kind that the history h, committed into s at path, left alive
 // with no component value, in one flush through a Runtime over the live engine and the tap, and advances h.at to its
-// seq. Before the flush, Hydrate of a new engine refuses the kind of the first such entity with an error that matches
-// ecd.ErrCold and names it, and that kind stays Cold. It fails the test unless the history left such an entity.
+// seq. It fails the test unless the history left such an entity.
 func settle(t *testing.T, ec engineCase, path string, s *sqlite.Store, h *history) {
 	t.Helper()
 	empty := emptyEntities(t, path)
 	if len(empty) == 0 {
 		t.Fatalf("%s: the history left no entity of an All kind alive with no component value", ec.name)
-	}
-	en := openEngine(t, ec, h.cat)
-	k := ecd.KindOf(empty[0])
-	if _, err := s.Hydrate(bg, en, h.cat); !errors.Is(err, ecd.ErrCold) || !strings.Contains(err.Error(), empty[0].String()) ||
-		en.State(k) != ecd.Cold {
-		t.Fatalf("%s: Hydrate of the history: %v, State(%v) %v; want an error that matches ErrCold and names %v, and "+
-			"Cold", ec.name, err, k, en.State(k), empty[0])
 	}
 	run, err := rt.New(rt.Config{Catalog: h.cat, Engine: h.live, Minter: h.minter, Committer: h.tap,
 		DeedKind: deedKind})
@@ -1131,15 +1123,18 @@ func TestRefusedAtomic(t *testing.T) {
 	commitWant(t, s, "spawn Q", deedsOf(t, m, ops(spawnOp(q), setOp(q, cidOne, vq))), []ecd.Outcome{ecd.Committed}, 4)
 }
 
-// TestHydrateEmpty holds that Hydrate refuses an All kind that holds an entity alive with no component value, which
-// no Row can name (decision 21), before any change to the engine. Good case: a store holds P of aaa with component 1,
-// Z of aaa destroyed, a tombstone with no value, and Q of ccc; Hydrate of aaa loads P and passes Z over. Once X of aaa
-// is spawned with no set, Hydrate of aaa answers an error that begins "sqlite: hydrate kind", matches ecd.ErrCold and
-// names X, and the engine is as before the call: new, aaa Cold, a Get of P ErrCold; Hydrate of ccc alone still
-// loads Q. A set on X makes aaa hydrate again, with P and X, and the unset of X's last component makes Hydrate refuse
-// it again. On the reference model and on Jacquard.
+// TestHydrateEmpty holds the presence row (S4, row R31-05): Hydrate of an All kind names an entity alive with no
+// component value by a row of CID 0 and no value, and the engine holds it with no component. Good case: a store holds
+// P of aaa with component 1, Z of aaa destroyed, a tombstone with no value, Q of ccc, and X of aaa spawned with no
+// set; Hydrate of aaa makes aaa Warm with P and X, a Get of X answers ErrAbsent for every CID, and the query of aaa
+// with an empty All and None [2] lists P and X, in eid order. A set on X loads its value; the unset of X's last
+// component makes X a presence row again. The violating half: the destroyed Z yields no presence row, so it is not
+// among the entities, not listed, and a Get of it answers ErrAbsent. On the reference model and on Jacquard.
 func TestHydrateEmpty(t *testing.T) {
 	cat := storeCatalog()
+	bare := ecd.QID(len(cat.Queries))
+	cat.Queries = append(cat.Queries, ecd.QueryDef{QID: bare, Name: "aaa not two", Kinds: []ecd.Kind{kindAll},
+		None: []ecd.CID{cidTwo}})
 	one := func(k ecd.Kind) *ecd.Catalog {
 		c := *cat
 		c.Kinds = []ecd.KindDef{{Kind: k, Residency: ecd.All}}
@@ -1153,52 +1148,50 @@ func TestHydrateEmpty(t *testing.T) {
 	commitWant(t, s, "spawn P, Z and Q", deedsOf(t, m, ops(spawnOp(p), setOp(p, cidOne, vp), spawnOp(z),
 		setOp(z, cidOne, val(0, 0, 3)), spawnOp(q), setOp(q, cidTwo, val(0, 0, 4)))), committed, 1)
 	commitWant(t, s, "destroy Z", deedsOf(t, m, ops(destroyOp(z))), committed, 2)
-	hydrated := func(ec engineCase, what string, seq uint64, want ...eid.ID) {
+	commitWant(t, s, "spawn X with no set", deedsOf(t, m, ops(spawnOp(x))), committed, 3)
+	hydrated := func(ec engineCase, what string, seq uint64, xval []byte) {
 		t.Helper()
 		en := openEngine(t, ec, cat)
-		if got, err := s.Hydrate(bg, en, one(kindAll)); err != nil || got != seq || entities(en, kindAll) != int64(len(want)) {
-			t.Fatalf("%s: %s: Hydrate of aaa: seq %d, %d entities, %v; want %d, %d entities", ec.name, what, got,
-				entities(en, kindAll), err, seq, len(want))
+		if got, err := s.Hydrate(bg, en, one(kindAll)); err != nil || got != seq || en.State(kindAll) != ecd.Warm ||
+			entities(en, kindAll) != 2 {
+			t.Fatalf("%s: %s: Hydrate of aaa: seq %d, State(aaa) %v, %d entities, %v; want %d, Warm, P and X", ec.name,
+				what, got, en.State(kindAll), entities(en, kindAll), err, seq)
 		}
-		for _, id := range want {
-			if _, err := en.Get(id, cidOne, nil); err != nil {
-				t.Fatalf("%s: %s: Get(%v, 1): %v; want its value", ec.name, what, id, err)
+		if v, err := en.Get(p, cidOne, nil); err != nil || !bytes.Equal(v, vp) {
+			t.Fatalf("%s: %s: Get(P, 1): %x, %v; want %x", ec.name, what, v, err, vp)
+		}
+		for _, c := range cids {
+			v, err := en.Get(x, c, nil)
+			if c == cidOne && xval != nil {
+				if err != nil || !bytes.Equal(v, xval) {
+					t.Fatalf("%s: %s: Get(X, 1): %x, %v; want %x", ec.name, what, v, err, xval)
+				}
+			} else if !errors.Is(err, ecd.ErrAbsent) {
+				t.Fatalf("%s: %s: Get(X, %d): %x, %v; want an error that matches ErrAbsent", ec.name, what, c, v, err)
+			}
+			if v, err := en.Get(z, c, nil); !errors.Is(err, ecd.ErrAbsent) {
+				t.Fatalf("%s: %s: Get(Z, %d) of the destroyed Z: %x, %v; want an error that matches ErrAbsent", ec.name,
+					what, c, v, err)
 			}
 		}
-	}
-	refused := func(ec engineCase, what string) {
-		t.Helper()
-		en := openEngine(t, ec, cat)
-		_, err := s.Hydrate(bg, en, one(kindAll))
-		if !errors.Is(err, ecd.ErrCold) || !strings.HasPrefix(err.Error(), "sqlite: hydrate kind") ||
-			!strings.Contains(err.Error(), x.String()) {
-			t.Fatalf("%s: %s: Hydrate of aaa: %v; want an error that begins %q, matches ErrCold and names X %v",
-				ec.name, what, err, "sqlite: hydrate kind", x)
-		}
-		if _, gerr := en.Get(p, cidOne, nil); en.At() != 0 || en.State(kindAll) != ecd.Cold || !errors.Is(gerr, ecd.ErrCold) {
-			t.Fatalf("%s: %s: after the refusal: At() %d, State(aaa) %v, Get(P, 1) %v; want 0, Cold, ErrCold", ec.name,
-				what, en.At(), en.State(kindAll), gerr)
-		}
-		seq, err := s.Hydrate(bg, en, one(kindOther))
-		if err != nil || en.State(kindOther) != ecd.Warm || entities(en, kindOther) != 1 {
-			t.Fatalf("%s: %s: Hydrate of ccc after the refusal: seq %d, State(ccc) %v, %v; want Warm with Q", ec.name,
-				what, seq, en.State(kindOther), err)
+		var a ecd.Answer
+		err := en.Query(bare, nil, &a)
+		slices.SortFunc(a.IDs, eid.ID.Compare)
+		if err != nil || !slices.Equal(a.IDs, []eid.ID{p, x}) || a.Count != 2 {
+			t.Fatalf("%s: %s: the query of aaa with no All and None [2]: %v (%d), %v; want P %v and X %v", ec.name,
+				what, a.IDs, a.Count, err, p, x)
 		}
 	}
 	for _, ec := range engineCases {
-		hydrated(ec, "P and the tombstone Z", 2, p)
-	}
-	commitWant(t, s, "spawn X with no set", deedsOf(t, m, ops(spawnOp(x))), committed, 3)
-	for _, ec := range engineCases {
-		refused(ec, "X spawned with no set")
+		hydrated(ec, "X spawned with no set", 3, nil)
 	}
 	commitWant(t, s, "set X", deedsOf(t, m, ops(setOp(x, cidOne, vx))), committed, 4)
 	for _, ec := range engineCases {
-		hydrated(ec, "X with component 1", 4, p, x)
+		hydrated(ec, "X with component 1", 4, vx)
 	}
 	commitWant(t, s, "unset X", deedsOf(t, m, ops(unsetOp(x, cidOne))), committed, 5)
 	for _, ec := range engineCases {
-		refused(ec, "X with its last component unset")
+		hydrated(ec, "X with its last component unset", 5, nil)
 	}
 }
 

@@ -21,9 +21,9 @@ var _ ecd.Snapshot = (*snapshot)(nil)
 func (s *snapshot) Seq() uint64 { return s.st.seq }
 
 // Rows calls f once with a RowSource of the stored values of the entities ids, sorted and unique as the View hands
-// them, in eid order, then CID order. An entity that is not alive, or alive with no component value, yields no row.
-// Each row's Value is a copy of its own, nil for a value of length 0. The source is valid only until f returns; after
-// that it yields no row. An error of f is returned unchanged.
+// them, in eid order, then CID order. An entity that is not alive yields no row, and one alive with no component value
+// its presence row, CID 0 and a nil Value (S4). Each row's Value is a copy of its own, nil for a value of length 0.
+// The source is valid only until f returns; after that it yields no row. An error of f is returned unchanged.
 func (s *snapshot) Rows(k ecd.Kind, ids []eid.ID, f func(src ecd.RowSource) error) error {
 	src := &idSource{ents: s.st.ents, ids: ids}
 	defer src.end()
@@ -94,8 +94,12 @@ func (s *idSource) Next(r *ecd.Row) (bool, error) {
 			return false, nil
 		}
 		s.id, s.ids = s.ids[0], s.ids[1:]
-		e, _ := s.ents.get(s.id)
-		s.comps = e.comps // none for an entity never spawned, destroyed, or alive with no value
+		e, ok := s.ents.get(s.id)
+		if ok && !e.gone && len(e.comps) == 0 {
+			*r = ecd.Row{Entity: s.id} // the presence row of a live entity with no component value
+			return true, nil
+		}
+		s.comps = e.comps // none for an entity never spawned or destroyed
 	}
 	c := s.comps[0]
 	s.comps = s.comps[1:]
@@ -140,12 +144,12 @@ func (s *scanSource) end() { s.it = nil }
 // order, the stored values of the kind's eid range in eid order, then CID order, which e.Hydrate loads at that seq.
 // Touched kinds are skipped. When cat has no All kind and the seq is above 0, Hydrate calls e.Start with the seq. A
 // row of a body of cat has a nil Value, which names the body's presence, and so does a row of a value of length 0; any
-// other Value is the source's buffer, valid until the next row, so the engine copies it.
+// other Value is the source's buffer, valid until the next row, so the engine copies it. A live entity with no
+// component value is named by its presence row, CID 0 and a nil Value, in its eid order, and loads with no component
+// (S4).
 //
-// A kind that holds a live entity with no component value cannot be hydrated, since no Row can name the entity
-// (decision 21): its rows end with an error that names the entity and matches ecd.ErrCold, which Hydrate returns
-// whatever e answers, and the kind stays as the engine had it. An error stops Hydrate and is returned wrapped with its
-// kind, or with "start" for e.Start; the kinds loaded before stay loaded. ctx is checked before the state is read and
+// An error stops Hydrate and is returned wrapped with its kind, or with "start" for e.Start; the kinds loaded before
+// stay loaded. ctx is checked before the state is read and
 // between kinds, never inside a kind's rows: a ctx done then stops Hydrate with an error that matches ctx.Err().
 // Hydrate returns the seq. A Hydrate while a View of the store runs, as from its callback, answers an error that
 // matches store.ErrNested at once, and one after Close an error that matches store.ErrClosed.
@@ -192,22 +196,16 @@ func (s *Store) Hydrate(ctx context.Context, e ecd.Engine, cat *ecd.Catalog) (se
 	return seq, nil
 }
 
-// hydrate loads the rows of kind k of st into e at st's seq. When the rows end with the refusal of a live entity
-// with no component value, hydrate returns that refusal, whatever e answers.
+// hydrate loads the rows of kind k of st into e at st's seq.
 func hydrate(st *state, e ecd.Engine, k ecd.Kind, bodies map[ecd.CID]bool) error {
 	r := ecd.KindRange(k)
-	src := &kindSource{it: st.ents.seek(eid.ID(r.Lo)), hi: eid.ID(r.Hi), bodies: bodies}
-	err := e.Hydrate(k, st.seq, src)
-	if src.empty != nil {
-		return src.empty
-	}
-	return err
+	return e.Hydrate(k, st.seq, &kindSource{it: st.ents.seek(eid.ID(r.Lo)), hi: eid.ID(r.Hi), bodies: bodies})
 }
 
 // kindSource yields the rows of one kind for Hydrate, from the entities at the iterator's start and below hi, in
 // eid order, then CID order. A value is copied into one buffer that every row reuses, so the Value of a row is valid
-// until the next call of Next. A live entity with no component value ends the rows with a refusal that matches
-// ecd.ErrCold. After the last row or the refusal, every call answers the same.
+// until the next call of Next. A live entity with no component value yields its presence row, CID 0 and a nil Value
+// (S4). After the last row, every call answers the same.
 type kindSource struct {
 	it     *iter[entity]
 	hi     eid.ID
@@ -216,13 +214,12 @@ type kindSource struct {
 	comps  []comp // the values of id still to yield
 	val    []byte
 	done   bool
-	empty  error // the refusal of a live entity with no component value
 }
 
 func (s *kindSource) Next(r *ecd.Row) (bool, error) {
 	for len(s.comps) == 0 {
 		if s.done {
-			return false, s.empty
+			return false, nil
 		}
 		n := s.it.next()
 		switch {
@@ -230,9 +227,8 @@ func (s *kindSource) Next(r *ecd.Row) (bool, error) {
 			s.done = true
 		case n.val.gone:
 		case len(n.val.comps) == 0:
-			s.done = true
-			s.empty = fmt.Errorf("mem: entity %v is alive with no component value, which no hydrated row can name: %w",
-				n.key, ecd.ErrCold)
+			*r = ecd.Row{Entity: n.key} // the presence row of a live entity with no component value
+			return true, nil
 		default:
 			s.id, s.comps = n.key, n.val.comps
 		}

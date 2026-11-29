@@ -2,6 +2,7 @@ package ecd
 
 import (
 	"errors"
+	"strconv"
 
 	eid "github.com/fiberfx/ecd-id/go"
 )
@@ -16,6 +17,17 @@ const (
 	All                          // point reads, scans and filters; every entity resident; never evicted
 )
 
+// String returns "touched" or "all", and "residency(N)" for a value N that names no residency, 0 included.
+func (r Residency) String() string {
+	switch r {
+	case Touched:
+		return "touched"
+	case All:
+		return "all"
+	}
+	return "residency(" + strconv.Itoa(int(r)) + ")"
+}
+
 type State uint8
 
 const (
@@ -23,6 +35,19 @@ const (
 	Warm               // the kind answers
 	Stale              // a panic or a failed check: every read answers ErrStale until a rebuild
 )
+
+// String returns "cold", "warm" or "stale", and "state(N)" for a value N that names no state.
+func (s State) String() string {
+	switch s {
+	case Cold:
+		return "cold"
+	case Warm:
+		return "warm"
+	case Stale:
+		return "stale"
+	}
+	return "state(" + strconv.Itoa(int(s)) + ")"
+}
 
 type Form uint8
 
@@ -79,6 +104,22 @@ const (
 	OpDestroy
 )
 
+// String returns "spawn", "set", "unset" or "destroy", and "opcode(N)" for a value N that names no op code, 0
+// included.
+func (c OpCode) String() string {
+	switch c {
+	case OpSpawn:
+		return "spawn"
+	case OpSet:
+		return "set"
+	case OpUnset:
+		return "unset"
+	case OpDestroy:
+		return "destroy"
+	}
+	return "opcode(" + strconv.Itoa(int(c)) + ")"
+}
+
 // Op is one change. Value is the component's value in the Entity Component Runtime codec, or nil for a tag,
 // an unset, a spawn's header op and a destroy. A spawn is one OpSpawn followed by its OpSet ops.
 // Every write, value or structural, reaches an engine only as an op of a committed deed (E1).
@@ -102,6 +143,10 @@ type Deed struct {
 
 // Row is one stored component value, as hydration reads it. Value belongs to the RowSource that filled the Row: the
 // source may overwrite it on its next call of Next, and an engine must not retain it after Hydrate returns.
+// A presence row, Row{Entity: id, CID: 0, Value: nil}, names an entity alive with no component value: CID 0 is never
+// declared, since CIDs start at 1. Store.Hydrate and View.Rows yield one for such an entity in its eid order, and an
+// engine's Hydrate makes the entity resident with no component, so that Get of any component of it answers ErrAbsent
+// and a query with an empty All matches it as any entity (S4).
 type Row struct {
 	Entity eid.ID
 	CID    CID
@@ -184,7 +229,8 @@ type Engine interface {
 	// Hydrate loads rows read from the store at seq at, which must equal At(); a new engine
 	// (At() == 0, no kind loaded) takes At() = at. For an All kind, src holds every row of k and
 	// the kind becomes Warm. For a Touched kind, src holds the rows of the entities to make
-	// resident, as after a miss. All kinds start Cold; Touched kinds start Warm and empty.
+	// resident, as after a miss. All kinds start Cold; Touched kinds start Warm and empty. A presence row (see Row)
+	// makes its entity resident with no component value.
 	// Hydrate is all or nothing per call: a row of an undeclared CID, a row of a component with Pointers, which has
 	// no byte form, or a value of the wrong length refuses the
 	// call with an error that matches ErrOp, the kind stays as it was, and the engine does not become Stale. A row of
