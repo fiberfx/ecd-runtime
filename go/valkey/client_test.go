@@ -100,6 +100,8 @@ func clientFields(t *testing.T, c *client, id int64) map[string]string {
 	if err != nil {
 		t.Fatalf("CLIENT LIST ID %d: %v", id, err)
 	}
+	// Under RESP3 the server answers CLIENT LIST as a verbatim string, which keeps its format prefix "txt:".
+	line = strings.TrimPrefix(line, "txt:")
 	f := make(map[string]string)
 	for _, kv := range strings.Fields(line) {
 		if k, v, ok := strings.Cut(kv, "="); ok {
