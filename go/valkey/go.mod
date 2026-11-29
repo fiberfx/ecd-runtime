@@ -1,0 +1,7 @@
+module github.com/fiberfx/ecd-runtime/go/valkey
+
+go 1.27.4
+
+require github.com/valkey-io/valkey-go v1.0.78
+
+require golang.org/x/sys v0.47.0 // indirect
