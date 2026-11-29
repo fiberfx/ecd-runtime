@@ -441,10 +441,9 @@ func (h *Host) group(op string, ids []ID) ([]Kind, map[Kind][]ID, error) {
 }
 
 // Cold returns each All kind that Open left Cold, with the refusal of its hydration: an error that matches ErrBudget
-// when its rows exceed its Budget, or one that matches ErrCold and names the entity when it holds an entity alive with
-// no component value, which no hydrated row can name. The engine answers ErrCold for such a kind, and the host reads
-// it through Store().View. Cold is nil when every All kind is Warm. It returns the map that Open left, not a copy: the
-// caller must not change it.
+// when its rows exceed its Budget. The engine answers ErrCold for such a kind, and the host reads it through
+// Store().View. An entity alive with no component value leaves no kind Cold: it hydrates as a presence row (S4). Cold
+// is nil when every All kind is Warm. It returns the map that Open left, not a copy: the caller must not change it.
 func (h *Host) Cold() map[Kind]error { return h.cold }
 
 // Open builds the engine, hydrates every All kind of the catalog into it from the owner store o.Store, brings the
@@ -467,10 +466,10 @@ func (h *Host) Cold() map[Kind]error { return h.cold }
 //     so that each kind is read whole from one read transaction of the store at the store's seq; then call
 //     o.Store.Hydrate with the catalog without its All kinds, which brings the engine to the seq through Start when no
 //     kind was hydrated. Every All kind is then Warm, and its reads and declared queries answer from the engine. An
-//     All kind whose rows exceed its Budget is refused with an error that matches ErrBudget, and an All kind that
-//     holds an entity alive in the store with no component value, which no hydrated row can name (decision 21), with
-//     an error that matches ErrCold and names the entity; either kind stays Cold, with no change to the engine: Open
-//     records the refusal in Host.Cold and goes on, and the host reads that kind from the store. Any other error of a
+//     All kind whose rows exceed its Budget is refused with an error that matches ErrBudget and stays Cold, with no
+//     change to the engine: Open records the refusal in Host.Cold and goes on, and the host reads that kind from the
+//     store. An entity alive in the store with no component value hydrates as a presence row, CID 0 and no value
+//     (decision 21 amended, S4), so its kind is Warm and a Get of the entity answers ErrAbsent. Any other error of a
 //     hydration fails Open, among them an error that matches ErrStale when the engine's Hydrate panicked and the
 //     engine became Stale. The engine of an Engine func is hydrated as Jacquard is, so it serves the All kinds as the
 //     seam states.

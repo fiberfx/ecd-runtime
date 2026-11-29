@@ -206,16 +206,11 @@ catalog does not declare with `ErrKind`, before any change. `Open` hydrates ever
 `EngineReader`, with no `Hydrate`, so a host cannot replace an All kind with the rows of some of its entities; it reads
 a kind that `Open` left Cold in a view.
 
-Three cases leave an All kind out of the engine:
+Two cases leave an All kind out of the engine:
 
 - **Over budget.** An All kind whose stored rows exceed its `Budget` stays Cold: `Open` returns the host, and
   `h.Cold()[kind]` holds the refusal, which matches `ErrBudget`. The engine answers `ErrCold` for that kind, so read it
   from the store with a view's `Rows` or `Scan`. A `Budget` of 0 is no limit.
-- **An entity with no component value.** An entity of an All kind that is alive with no component value (spawned with
-  no `Set`, or with its last component unset) cannot be loaded, because a stored row names a component. Its kind stays
-  Cold, as over budget: `h.Cold()[kind]` holds the refusal, which matches `ErrCold` and names the entity, and the other
-  kinds load. A later write to that entity commits, and the engine stays at the store's seq. Give such entities a
-  component, such as a tag, and the next `Open` loads the kind.
 - **A failed hydration.** If the engine panics while it loads a kind, it becomes Stale and `Open` fails with an error
   that matches `ErrStale`, after closing the engine; the store stays open. Call `Open` again with the store: it builds
   a new engine.
@@ -691,6 +686,8 @@ Rung 31 narrows the host's engine to its read side and gives the host its read-t
 - `h.Pending()` answered an error → it answers `[]ecr.Held{{System, Records}}` in flush order, nil when none;
   `h.Close()` still answers an error that matches `ErrPending` and names each system.
 - `h.Engine().Name()` → gone from the host's engine; the name of the engine is the `Engine` func's choice.
+- An All kind that holds an entity with no component value is Warm, no longer Cold with `ErrCold` (S4): the entity
+  hydrates as a presence row and a `Get` of it answers `ErrAbsent`; `Host.Cold()` holds only `ErrBudget` refusals.
 
 ## Reference
 
@@ -1074,7 +1071,8 @@ which are `sqlite.Create` and `sqlite.Open`. No package of Entity Component Runt
   component, before it builds an engine. It then builds the engine, hydrates each All kind of the catalog from a read
   transaction of its own and brings the engine to the seq of the store, as "Starting a host" states, and builds the
   `Runtime` with the store as its `Committer`. `Open` opens, makes and migrates no store. An All kind whose rows exceed
-  its `Budget`, or that holds an entity alive with no component value, stays Cold and is named in `Host.Cold()`; any
+  its `Budget` stays Cold and is named in `Host.Cold()`; an entity alive with no component value hydrates as a
+  presence row, so its kind is Warm and a `Get` of it answers `ErrAbsent`; any
   other error of a hydration, such as `ErrStale` after a panic of the engine, fails `Open`. The engine of an `Engine`
   func is hydrated as Jacquard is. ctx bounds each hydration: a ctx done then fails `Open` with an error that matches
   `ctx.Err()`. An error closes the engine that `Open` built and leaves the store open, the caller's to close, and is
@@ -1082,7 +1080,7 @@ which are `sqlite.Create` and `sqlite.Open`. No package of Entity Component Runt
 - `Host` embeds the `Runtime`, so `Register` and `Flush` are its methods. Its fields are unexported: `Store()` returns
   the read view of its store, a `store.Viewer`; `Engine()` the read side of its engine, an `EngineReader`; and
   `Cold()` each All kind that `Open` left Cold
-  with its refusal, which matches `ErrBudget` or, for an entity alive with no component value, `ErrCold`. `Cold()` is
+  with its refusal, which matches `ErrBudget`. `Cold()` is
   nil when every All kind is Warm, and the caller must not change the map it returns.
 - `Host.Close` closes the engine, then the store, which the `Host` owns once `Open` returns it, and returns
   `errors.Join` of their errors. The store is closed
