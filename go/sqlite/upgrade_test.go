@@ -2,7 +2,9 @@ package sqlite_test
 
 import (
 	"bytes"
+	"database/sql"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -89,6 +91,124 @@ func heldOpen(t *testing.T, what, path string) {
 	}
 }
 
+// errCrash is the error of a rename that FailRename stops, as a crash there would.
+var errCrash = errors.New("the test's crash at this rename")
+
+// onlyLock fails the test unless the one lock file in the folder of the store at the real path real is "<real>.lock":
+// Upgrade takes no lock of "<real>.rebuild".
+func onlyLock(t *testing.T, real string) {
+	t.Helper()
+	es, err := os.ReadDir(filepath.Dir(real))
+	if err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+	var locks []string
+	for _, e := range es {
+		if strings.HasSuffix(e.Name(), ".lock") {
+			locks = append(locks, e.Name())
+		}
+	}
+	if len(locks) != 1 || locks[0] != filepath.Base(real)+".lock" {
+		t.Errorf("the lock files beside the store: %v; want %s.lock alone", locks, filepath.Base(real))
+	}
+}
+
+// copyFile copies the file at from to the path to, which must succeed.
+func copyFile(t *testing.T, from, to string) {
+	t.Helper()
+	b, err := os.ReadFile(from)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if err := os.WriteFile(to, b, 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+}
+
+// walOnlyStore makes a store of user version 2 whose deed of seq 2 lives only in its -wal file, and returns its path:
+// testdata/v2.sql with the deeds of seq 2 taken out and the file checkpointed by the close of its last connection,
+// then the deeds put back on a connection with wal_autocheckpoint(0), and the file and its -wal file copied to a new
+// path while that connection is open, so that the copy's file holds seq 1 only.
+func walOnlyStore(t *testing.T) string {
+	t.Helper()
+	src := v2Store(t)
+	type deedRow struct {
+		id, trace, span, body []byte
+		seq, ord, at          int64
+	}
+	var saved []deedRow
+	db, err := sql.Open("sqlite", "file:"+src+"?mode=rw")
+	if err != nil {
+		t.Fatalf("sql.Open: %v", err)
+	}
+	db.SetMaxOpenConns(1)
+	rows, err := db.Query(`SELECT d.id, d.seq, d.ord, d.at, d.trace_id, d.span_id, b.body FROM deed d
+LEFT JOIN deed_body b ON b.id = d.id WHERE d.seq = 2`)
+	if err != nil {
+		t.Fatalf("the deeds of seq 2: %v", err)
+	}
+	for rows.Next() {
+		var r deedRow
+		if err := rows.Scan(&r.id, &r.seq, &r.ord, &r.at, &r.trace, &r.span, &r.body); err != nil {
+			t.Fatalf("the deeds of seq 2: %v", err)
+		}
+		saved = append(saved, r)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil || len(saved) == 0 {
+		t.Fatalf("the deeds of seq 2: %d, %v; want at least one", len(saved), err)
+	}
+	for _, q := range []string{"DELETE FROM deed_body WHERE id IN (SELECT id FROM deed WHERE seq = 2)",
+		"DELETE FROM deed WHERE seq = 2"} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := db.Close(); err != nil { // the last connection: the file takes the log, and the -wal file goes
+		t.Fatalf("Close: %v", err)
+	}
+
+	w, err := sql.Open("sqlite", "file:"+src+"?mode=rw&_pragma=wal_autocheckpoint(0)")
+	if err != nil {
+		t.Fatalf("sql.Open: %v", err)
+	}
+	w.SetMaxOpenConns(1)
+	defer w.Close()              // after the copy
+	null := func(b []byte) any { // NULL, not an empty blob, for an absent id
+		if b == nil {
+			return nil
+		}
+		return b
+	}
+	for _, r := range saved {
+		if _, err := w.Exec("INSERT INTO deed (id, seq, ord, at, trace_id, span_id) VALUES (?, ?, ?, ?, ?, ?)", r.id,
+			r.seq, r.ord, r.at, null(r.trace), null(r.span)); err != nil {
+			t.Fatalf("INSERT INTO deed: %v", err)
+		}
+		if r.body != nil {
+			if _, err := w.Exec("INSERT INTO deed_body (id, body) VALUES (?, ?)", r.id, r.body); err != nil {
+				t.Fatalf("INSERT INTO deed_body: %v", err)
+			}
+		}
+	}
+	dst := filepath.Join(t.TempDir(), "walonly.db")
+	copyFile(t, src, dst)
+	copyFile(t, src+"-wal", dst+"-wal")
+	return dst
+}
+
+// seqOfFile answers the last seq of the deed table in the file at path alone: a copy of the file, with no -wal file
+// beside it, read through a connection of its own.
+func seqOfFile(t *testing.T, path string) int64 {
+	t.Helper()
+	c := filepath.Join(t.TempDir(), "alone.db")
+	copyFile(t, path, c)
+	var seq int64
+	if err := rawDB(t, c).QueryRow("SELECT coalesce(max(seq), 0) FROM deed").Scan(&seq); err != nil {
+		t.Fatalf("the seq of %s alone: %v", path, err)
+	}
+	return seq
+}
+
 // TestUpgrade holds sqlite.Upgrade: a store of version 2 moved to version 3 under one hold of its lock, the old file
 // kept whole as the backup; a store of version 3 opened as it is; a second owner refused before anything moves; every
 // refusal leaving the file as it was; a move stopped after the backup's rename finished by the next Upgrade; a second
@@ -120,6 +240,8 @@ func TestUpgrade(t *testing.T) {
 		}
 		oneRebuildRow(t, path, id.Lineage, nil, 2, start, end)
 		noneAt(t, "after the upgrade", real+".rebuild", real+".rebuild-wal", real+".rebuild-shm")
+		onlyLock(t, real)
+		sameTimedLog(t, "the backup's log", timedLog(t, openReader(t, real+".v2.bak")), want)
 	})
 
 	// Row R35-U2: a store of version 3 opens as it is: From 3, Seq 0, Backup "", the same store id and lineage as
@@ -185,6 +307,20 @@ func TestUpgrade(t *testing.T) {
 		sameFile(t, "the earlier backup", real+".v2.bak", old)
 		noneAt(t, "a backup already there", real+".rebuild", real+".rebuild-wal", real+".rebuild-shm")
 
+		for _, ext := range []string{"-wal", "-shm"} { // each piece of the backup alone
+			p := v2Store(t)
+			rp := realOf(t, p)
+			b := files(t, p)
+			piece := []byte("an earlier backup's " + ext + " file")
+			if err := os.WriteFile(rp+".v2.bak"+ext, piece, 0o644); err != nil {
+				t.Fatalf("WriteFile: %v", err)
+			}
+			upgradeRefused(t, "the backup's "+ext+" file alone", p, store.ErrExist, rp+".v2.bak"+ext)
+			sameFile(t, "the file of version 2 beside the backup's "+ext+" file", p, b)
+			sameFile(t, "the backup's "+ext+" file", rp+".v2.bak"+ext, piece)
+			noneAt(t, "the backup's "+ext+" file alone", rp+".v2.bak", rp+".rebuild", rp+"-wal", rp+"-shm")
+		}
+
 		dir := t.TempDir()
 		for _, c := range []struct {
 			name   string
@@ -197,8 +333,8 @@ func TestUpgrade(t *testing.T) {
 			{"user_version 0", sqlite.ErrSchema, func(p string) {
 				makeFile(t, p, true, "CREATE TABLE t (x INTEGER)")
 			}},
-			{"not SQLite", nil, func(p string) {
-				if err := os.WriteFile(p, []byte("not a SQLite file, and not a store\n"), 0o644); err != nil {
+			{"not SQLite", sqlite.ErrSchema, func(p string) {
+				if err := os.WriteFile(p, bytes.Repeat([]byte("not a SQLite file. "), 20), 0o644); err != nil {
 					t.Fatalf("WriteFile: %v", err)
 				}
 			}},
@@ -228,14 +364,10 @@ func TestUpgrade(t *testing.T) {
 		real := realOf(t, path)
 		before := files(t, path)
 		want, _ := v2Log(t)
-		r := openReader(t, path)
-		rebuildOf(t, real+".rebuild", storeCatalog(), r, store.Identity{})
-		r.Close()
-		_, werr := os.Lstat(real + "-wal") // the reader made it, as OpenReader does on a store no owner holds
-		wal := werr == nil
-		if err := os.Rename(real, real+".v2.bak"); err != nil { // the crash: the backup's rename, then nothing
-			t.Fatalf("Rename: %v", err)
-		}
+		restore := sqlite.FailRename(4, errCrash) // the swap: the -shm, the -wal and the file are renamed
+		upgradeRefused(t, "the move stopped before the swap", path, errCrash)
+		restore()
+		noneAt(t, "the move stopped before the swap", real, real+"-wal", real+"-shm")
 
 		s, up := upgradeOf(t, path)
 		if up != (sqlite.Upgraded{From: 2, Seq: 2, Backup: real + ".v2.bak"}) {
@@ -245,9 +377,7 @@ func TestUpgrade(t *testing.T) {
 		sameFile(t, "the backup of the finished move", real+".v2.bak", before)
 		heldOpen(t, "the store of the finished move", path)
 		noneAt(t, "after the finished move", real+".rebuild")
-		if _, err := os.Lstat(real + ".v2.bak-wal"); wal && err != nil {
-			t.Errorf("the old -wal file was not moved to the backup's: %v", err)
-		}
+		onlyLock(t, real)
 
 		alone := v2Store(t)
 		ra := realOf(t, alone)
@@ -258,6 +388,22 @@ func TestUpgrade(t *testing.T) {
 		upgradeRefused(t, "a backup alone", alone, nil, ra, ra+".v2.bak")
 		sameFile(t, "the backup alone", ra+".v2.bak", kept)
 		noneAt(t, "a backup alone", ra, ra+".rebuild")
+
+		// Another mix: the move stopped before the swap, and a -wal file stands at the path's name.
+		mix := v2Store(t)
+		rm := realOf(t, mix)
+		restore = sqlite.FailRename(4, errCrash)
+		upgradeRefused(t, "the move stopped before the swap", mix, errCrash)
+		restore()
+		stray := []byte("a -wal file that is not the rebuilt store's")
+		if err := os.WriteFile(rm+"-wal", stray, 0o644); err != nil {
+			t.Fatalf("WriteFile: %v", err)
+		}
+		rebuilt := files(t, rm+".rebuild")
+		upgradeRefused(t, "a -wal file at the path's name", mix, nil, rm+"-wal", rm+".v2.bak", rm+".rebuild")
+		noneAt(t, "a -wal file at the path's name", rm)
+		sameFile(t, "the stray -wal file", rm+"-wal", stray)
+		sameFile(t, "the rebuilt store", rm+".rebuild", rebuilt)
 	})
 
 	// Row R35-U6: a second Upgrade after a successful one rebuilds nothing: From 3, Seq 0, Backup "", the store id and
@@ -315,5 +461,104 @@ func TestUpgrade(t *testing.T) {
 		if got := s2.Identity(); got != id {
 			t.Errorf("Open through the symlink: identity %v; want the upgraded store's, %v", got, id)
 		}
+	})
+
+	// Row R35-U10: a crash between each pair of renames, on a store whose deed of seq 2 lives only in its -wal file:
+	// FailRename stops the move at the k-th rename, and the next Upgrade either finishes it with every deed, the one in
+	// the -wal file among them, or refuses it naming the backup's files that are there; it never opens a file beside a
+	// log that is not its own, and makes no -wal file beside the old file. k 1 stops before the -shm file's rename
+	// (nothing renamed; the next Upgrade moves the store), k 2 before the -wal file's (the file of version 2 and its
+	// -wal file at the path; refused, naming the backup's -shm file), k 3 before the file's (the file at the path
+	// without its log; refused, naming the backup's -wal and -shm files), k 4 before the swap (the next Upgrade
+	// finishes it).
+	t.Run("R35-U10", func(t *testing.T) {
+		want, _ := v2Log(t)
+		for k := 1; k <= 4; k++ {
+			path := walOnlyStore(t)
+			real := realOf(t, path)
+			before := files(t, path)
+			restore := sqlite.FailRename(k, errCrash)
+			upgradeRefused(t, fmt.Sprintf("k %d: the stopped move", k), path, errCrash)
+			restore()
+			bak := real + ".v2.bak"
+			switch k {
+			case 1, 4:
+				s, up := upgradeOf(t, path)
+				if up != (sqlite.Upgraded{From: 2, Seq: 2, Backup: bak}) {
+					t.Errorf("k %d: the next Upgrade: %+v; want From 2, Seq 2, Backup %s", k, up, bak)
+				}
+				sameTimedLog(t, fmt.Sprintf("k %d: the upgraded log", k), timedLog(t, s), want)
+				sameTimedLog(t, fmt.Sprintf("k %d: the backup's log", k), timedLog(t, openReader(t, bak)), want)
+				noneAt(t, fmt.Sprintf("k %d: after the move", k), real+".rebuild")
+				onlyLock(t, real)
+			case 2:
+				upgradeRefused(t, "k 2: the next Upgrade", path, store.ErrExist, bak+"-shm")
+				sameFile(t, "k 2: the file of version 2", path, before)
+				if _, err := os.Lstat(real + "-wal"); err != nil {
+					t.Errorf("k 2: the file of version 2 lost its -wal file: %v", err)
+				}
+				noneAt(t, "k 2: the next Upgrade", bak, bak+"-wal")
+			case 3:
+				upgradeRefused(t, "k 3: the next Upgrade", path, store.ErrExist, bak+"-wal", bak+"-shm")
+				sameFile(t, "k 3: the file of version 2", path, before)
+				noneAt(t, "k 3: the next Upgrade, which opens no connection to the file", real+"-wal", real+"-shm",
+					bak)
+			}
+		}
+	})
+
+	// Row R35-U11: a store whose deed of seq 2 lives only in its -wal file (the file alone holds seq 1) upgrades with
+	// every deed: the new store answers Seq 2 and the whole log, and the backup, read through OpenReader at
+	// "<path>.v2.bak" with its -wal file beside it, answers the whole log too.
+	t.Run("R35-U11", func(t *testing.T) {
+		path := walOnlyStore(t)
+		real := realOf(t, path)
+		if seq := seqOfFile(t, path); seq != 1 {
+			t.Fatalf("the fixture's file alone holds seq %d; want 1, with seq 2 in its -wal file only", seq)
+		}
+		want, _ := v2Log(t)
+		s, up := upgradeOf(t, path)
+		if up != (sqlite.Upgraded{From: 2, Seq: 2, Backup: real + ".v2.bak"}) {
+			t.Errorf("Upgrade of a store with deeds in its -wal file only: %+v; want From 2, Seq 2", up)
+		}
+		sameTimedLog(t, "the upgraded log", timedLog(t, s), want)
+		sameTimedLog(t, "the backup's log", timedLog(t, openReader(t, real+".v2.bak")), want)
+	})
+
+	// Row R35-U12: OpenReader of a file that is not a SQLite database, which SQLite answers SQLITE_NOTADB, answers an
+	// error that matches ErrSchema and leaves the file as it was; so does Upgrade (row R35-U4).
+	t.Run("R35-U12", func(t *testing.T) {
+		p := filepath.Join(t.TempDir(), "text.db")
+		b := bytes.Repeat([]byte("not a SQLite file. "), 20)
+		if err := os.WriteFile(p, b, 0o644); err != nil {
+			t.Fatalf("WriteFile: %v", err)
+		}
+		r, err := sqlite.OpenReader(bg, p)
+		if err == nil {
+			r.Close()
+		}
+		if !errors.Is(err, sqlite.ErrSchema) {
+			t.Errorf("OpenReader of a file that is not SQLite: %v; want an error that matches ErrSchema", err)
+		}
+		sameFile(t, "the file that is not SQLite", p, b)
+	})
+
+	// Row R35-U13: an empty store of version 2, seq 0, upgrades: From 2, Seq 0, the backup there, an empty log and one
+	// row of ecd_history with fork 0.
+	t.Run("R35-U13", func(t *testing.T) {
+		path := v2Store(t)
+		makeFile(t, path, false, "DELETE FROM deed_body", "DELETE FROM deed", "DELETE FROM state",
+			"DELETE FROM entity")
+		real := realOf(t, path)
+		start := time.Now().UnixMilli()
+		s, up := upgradeOf(t, path)
+		end := time.Now().UnixMilli()
+		if up != (sqlite.Upgraded{From: 2, Seq: 0, Backup: real + ".v2.bak"}) {
+			t.Errorf("Upgrade of an empty store of version 2: %+v; want From 2, Seq 0, Backup %s.v2.bak", up, real)
+		}
+		if l := timedLog(t, s); len(l) != 0 {
+			t.Errorf("the upgraded empty store's log holds %d deeds; want none", len(l))
+		}
+		oneRebuildRow(t, path, s.Identity().Lineage, nil, 0, start, end)
 	})
 }

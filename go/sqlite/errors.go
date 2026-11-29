@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"errors"
+	"fmt"
 
 	sqlite3 "modernc.org/sqlite/lib"
 
@@ -11,6 +12,17 @@ import (
 // busyCode reports whether the SQLite result code rc is a busy result: its primary code, the low byte, is
 // SQLITE_BUSY (5), which an extended code such as SQLITE_BUSY_SNAPSHOT keeps.
 func busyCode(rc int) bool { return rc&0xff == sqlite3.SQLITE_BUSY }
+
+// notSQLite answers err, an error of OpenReader's check of a file, so that it matches ErrSchema too when SQLite
+// answered SQLITE_NOTADB (26): the file is not a SQLite database, so it is not a store. Any other error comes back as
+// it is.
+func notSQLite(err error) error {
+	var c interface{ Code() int }
+	if errors.As(err, &c) && c.Code()&0xff == sqlite3.SQLITE_NOTADB {
+		return fmt.Errorf("%w: %w", err, ErrSchema)
+	}
+	return err
+}
 
 // Is reports whether target is store.ErrBusy and the error's result code is a busy result, so that an error of
 // Hydrate's C connection matches store.ErrBusy as an error of the reader or the writer does.

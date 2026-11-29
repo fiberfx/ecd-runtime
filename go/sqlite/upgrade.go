@@ -3,11 +3,14 @@ package sqlite
 import (
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/fiberfx/ecd-runtime/go/ecd"
 	"github.com/fiberfx/ecd-runtime/go/store"
@@ -20,6 +23,10 @@ type Upgraded struct {
 	Backup string // the path the old file now has; "" when nothing was rebuilt
 }
 
+// upgradeRename is the rename of each step of Upgrade's move: os.Rename, which a test replaces to stop the move at a
+// step as a crash there would.
+var upgradeRename = os.Rename
+
 // Upgrade opens the store at path owned, as Open does, and moves a store of user version 2, which go/v0.10.x wrote
 // and Open refuses, to user version 3 first, under one hold of the store's lock from the read of the old file to the
 // return of the owned store: no other owner opens the path, in this process or another, at any step of the move. It
@@ -28,36 +35,44 @@ type Upgraded struct {
 // It refuses a nil catalog, and a catalog whose record ecd_component cannot hold, before it looks at path. It works on
 // the store's real path, path with every symlink resolved (when the file is missing, its folder resolved and the
 // symlinks that name it followed), so that a rename moves the file, not a symlink to it; below, "the path" is that
-// real path. A missing path is an error that wraps the error of its stat, as Open's does, and makes no file, not even
-// the lock file, unless "<path>.v2.bak" is there (the move stopped, see below). Otherwise Upgrade takes the store's
-// lock, the lock file Create, Open and Rebuild take; when another owner holds it Upgrade answers an error that names
-// the store and matches store.ErrHeld, and nothing is renamed. It holds the lock to its return, and the store it
-// returns holds it from then on until Close; on an error it drops it.
+// real path and "the backup" is "<path>.v2.bak". A missing path is an error that wraps the error of its stat, as
+// Open's does, and makes no file, not even the lock file, unless the backup is there (a move that stopped, see
+// below). Otherwise Upgrade takes the store's lock, the lock file "<path>.lock" that Create, Open and Rebuild take, and
+// no other; when another owner holds it Upgrade answers an error that names the store and matches store.ErrHeld, and
+// nothing is renamed. It holds the lock to its return, and the store it returns holds it from then on until Close; on
+// an error it drops it.
 //
-// Under the lock it reads the file's user version and journal mode through OpenReader, which takes no lock of its own.
-// A store of user version 3 is opened as it is, as Open opens it, with Upgraded{From: 3}: nothing is rebuilt or
-// renamed, and the store keeps its store id. A file that OpenReader refuses, of user version 1, of another user
-// version or journal mode, or a SQLite file that is not a store, answers an error that matches ErrSchema (a file that
-// is not SQLite at all answers SQLite's own error), and nothing is renamed. A store of user version 2 is refused, with
-// an error that names "<path>.v2.bak" and matches store.ErrExist, when anything is at "<path>.v2.bak" or at its -wal
-// or -shm file, before any work. Otherwise Upgrade rebuilds it as Rebuild does, from one view's Log of the reader with
-// the zero Identity: the new store draws a new store id and lineage, and its history holds one row of cause rebuild
-// with no parent; every deed's eid, seq, ord, trace id, span id and commit time is kept, and every Set and Unset of a
-// CID in drops is skipped. The rebuilt store is written at "<path>.rebuild", what a rebuild that failed or was killed
-// left there is removed first, and it is synced and the reader closed before any rename. Upgrade then renames the
-// file of version 2 to "<path>.v2.bak" and its -wal and -shm files, when present, to the backup's -wal and -shm
-// files, renames "<path>.rebuild" to the path, syncs the folder and opens the store, with Upgraded{From: 2, Seq: the
-// last seq replayed, Backup: "<path>.v2.bak"}. The file of version 2 is never written: the backup holds it whole.
+// Under the lock, when anything is at the backup or at its -wal or -shm file, Upgrade reads the user version from the
+// file's header, bytes 60 to 63, without opening a connection, so that no -wal or -shm file is made beside a file
+// whose own log may have moved: a store of user version 3 there (one that an earlier Upgrade made, whose header its
+// close wrote) is opened as it is, and any other file is refused with an error that names each of the three files
+// present and matches store.ErrExist, nothing changed. When none of the three is there, Upgrade reads the file's
+// user version and journal mode through OpenReader, which takes no lock of its own. A store of user version 3 is
+// opened as it is, as Open opens it, with Upgraded{From: 3}: nothing is rebuilt or renamed, and the store keeps its
+// store id. A file that OpenReader refuses, of user version 1, of another user version or journal mode, a SQLite file
+// that is not a store or a file that is not SQLite at all, answers an error that matches ErrSchema, and nothing is
+// renamed. A store of user version 2 is rebuilt as Rebuild does, from one view's Log of the reader with the zero
+// Identity, its -wal file's deeds included: the new store draws a new store id and lineage, and its history holds one
+// row of cause rebuild with no parent; every deed's eid, seq, ord, trace id, span id and commit time is kept, and
+// every Set and Unset of a CID in drops is skipped. The rebuilt store is written at "<path>.rebuild", with no lock of
+// its own, what a rebuild that failed or was killed left there is removed first, and it is synced and the reader
+// closed before any rename. Upgrade then renames, in this order, the old file's -shm file and its -wal file, when
+// present, to the backup's -shm and -wal files, the old file to the backup (the file last, so that it never stands
+// beside a log that is not its own), and "<path>.rebuild" to the path; it syncs the folder and opens the store, with
+// Upgraded{From: 2, Seq: the last seq replayed, Backup: the backup}. The file of version 2 is never written: the
+// backup and its -wal file, which a reader opens together, hold every deed it held.
 //
 // A failure before the first rename leaves the file of version 2 as it was and nothing at "<path>.rebuild". A failure
-// or a crash after it leaves the path missing, "<path>.v2.bak" and the whole rebuilt store at "<path>.rebuild", which
-// the next Upgrade, under the lock, finishes: it renames to the backup's names a -wal or -shm file still at the path's,
-// renames "<path>.rebuild" to the path, syncs the folder and opens the store, with Upgraded{From: 2, Seq: the seq of
-// the store's first view, which is the last seq rebuilt since nothing commits between, Backup: "<path>.v2.bak"}. A
-// path missing with "<path>.v2.bak" and nothing at "<path>.rebuild" answers an error that names both and changes
-// nothing; the backup is restored by hand. Only an error of the open, after the swap, leaves the store of version 3
-// whole at the path and the backup beside it, and the next Upgrade opens it as it is. ctx bounds the rebuild and the
-// open.
+// or a crash at a rename leaves the files as that rename found them. Before the old file's rename, the file of version
+// 2 stays at the path, and the next Upgrade refuses it, naming the backup's -shm or -wal file that is there. After it,
+// the path, its -wal and its -shm file are missing and the backup and "<path>.rebuild" are there: only in this state
+// does the next Upgrade, under the lock, finish the move: it renames "<path>.rebuild" to the path, syncs the folder and
+// opens the store, with Upgraded{From: 2, Seq: the seq of the store's first view, which is the last seq rebuilt since
+// nothing commits between, Backup: the backup}. Any other mix of files with the path missing and the backup there
+// answers an error that names every file of the seven (the path's -wal and -shm, the backup and its -wal and -shm,
+// "<path>.rebuild") present, and changes nothing; it is resolved by hand. A store is never opened beside a -wal file
+// that is not its own. Only an error of the open, after the swap, leaves the store of version 3 whole at the path and
+// the backup beside it, and the next Upgrade opens it as it is. ctx bounds the rebuild and the open.
 func Upgrade(ctx context.Context, path string, cat *ecd.Catalog, drops []ecd.CID) (*Store, Upgraded, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, Upgraded{}, fmt.Errorf("sqlite: upgrade: %w", err)
@@ -90,19 +105,24 @@ func Upgrade(ctx context.Context, path string, cat *ecd.Catalog, drops []ecd.CID
 }
 
 // upgrade is Upgrade's work on the store at the real path real under its lock l, which the caller took: it finishes
-// a move that stopped after the backup's rename, opens a store of version 3 as it is, or moves one of version 2. The
-// store it returns owns l; on an error l is the caller's to close.
+// a move that stopped after the old file's rename, opens a store of version 3 as it is, or moves one of version 2.
+// The store it returns owns l; on an error l is the caller's to close.
 func upgrade(ctx context.Context, real string, l *os.File, cat *ecd.Catalog, drops []ecd.CID) (*Store, Upgraded,
 	error) {
 	bak, tmp := real+".v2.bak", real+".rebuild"
 	if _, err := os.Stat(real); errors.Is(err, fs.ErrNotExist) {
-		if !exists(tmp) {
-			return nil, Upgraded{}, fmt.Errorf("sqlite: upgrade %s: the store is missing, its backup %s is there and "+
-				"no rebuilt store is at %s to finish the move: restore the backup by hand", real, bak, tmp)
+		files := present(real+"-wal", real+"-shm", bak, bak+"-wal", bak+"-shm", tmp)
+		if !exists(bak) || !exists(tmp) || exists(real+"-wal") || exists(real+"-shm") {
+			return nil, Upgraded{}, fmt.Errorf("sqlite: upgrade %s: the store is missing beside %s; want the backup "+
+				"and the rebuilt store alone, to finish the move: resolve by hand", real, strings.Join(files, ", "))
 		}
-		// The move stopped after the backup's rename, and the rebuilt store, synced before it, is whole.
-		if err := finish(real); err != nil {
-			return nil, Upgraded{}, err
+		// The move stopped after the old file's rename: the rebuilt store, synced before it, is whole.
+		if err := upgradeRename(tmp, real); err != nil {
+			return nil, Upgraded{}, fmt.Errorf("sqlite: upgrade %s: the swap: %w", real, err)
+		}
+		if err := syncDir(filepath.Dir(real)); err != nil {
+			return nil, Upgraded{}, fmt.Errorf("sqlite: upgrade %s: the store is at the path, its folder's sync "+
+				"failed: %w", real, err)
 		}
 		s, err := open(ctx, real, l, "upgrade")
 		if err != nil {
@@ -119,6 +139,18 @@ func upgrade(ctx context.Context, real string, l *os.File, cat *ecd.Catalog, dro
 		return nil, Upgraded{}, fmt.Errorf("sqlite: upgrade: %w", err)
 	}
 
+	if held := present(bak, bak+"-wal", bak+"-shm"); len(held) > 0 {
+		// No connection to a file whose log may have moved: its header says whether an earlier Upgrade made it.
+		if v, err := userVersion(real); err == nil && v == version {
+			s, err := open(ctx, real, l, "upgrade")
+			if err != nil {
+				return nil, Upgraded{}, err
+			}
+			return s, Upgraded{From: version}, nil
+		}
+		return nil, Upgraded{}, fmt.Errorf("sqlite: upgrade %s: %s: %w", real, strings.Join(held, ", "),
+			store.ErrExist)
+	}
 	r, err := OpenReader(ctx, real)
 	if err != nil {
 		return nil, Upgraded{}, fmt.Errorf("sqlite: upgrade %s: %w", real, err)
@@ -132,9 +164,6 @@ func upgrade(ctx context.Context, real string, l *os.File, cat *ecd.Catalog, dro
 			return nil, Upgraded{}, err
 		}
 		return s, Upgraded{From: version}, nil
-	}
-	if err := absent("upgrade", bak); err != nil {
-		return nil, Upgraded{}, err
 	}
 
 	var id store.Identity // a new store id and lineage: a store of version 2 keeps no identity
@@ -163,12 +192,28 @@ func upgrade(ctx context.Context, real string, l *os.File, cat *ecd.Catalog, dro
 		return nil, Upgraded{}, err
 	}
 
-	if err := os.Rename(real, bak); err != nil {
-		return nil, Upgraded{}, fmt.Errorf("sqlite: upgrade %s: the backup: %w", real, err)
+	// The old file's log before the file itself: a crash between two renames leaves the file of version 2 at the path
+	// with what is left of its log, or no file at the path at all, never a file beside a log that is not its own.
+	for _, st := range []struct {
+		from, to string
+		log      bool // the -shm or -wal file, which may be absent
+	}{
+		{real + "-shm", bak + "-shm", true},
+		{real + "-wal", bak + "-wal", true},
+		{real, bak, false}, // the file last
+		{tmp, real, false},
+	} {
+		if st.log && !exists(st.from) {
+			continue
+		}
+		if err := upgradeRename(st.from, st.to); err != nil {
+			return nil, Upgraded{}, fmt.Errorf("sqlite: upgrade %s: rename %s to %s: %w", real, st.from, st.to, err)
+		}
+		moved = true // from here a failure leaves the files as they are, which the next Upgrade finishes or names
 	}
-	moved = true // from here a failure leaves a state that the next Upgrade finishes or names
-	if err = finish(real); err != nil {
-		return nil, Upgraded{}, err
+	if err := syncDir(filepath.Dir(real)); err != nil {
+		return nil, Upgraded{}, fmt.Errorf("sqlite: upgrade %s: the store is at the path, its folder's sync failed: %w",
+			real, err)
 	}
 	remove(tmp) // the path is free: an empty -wal or -shm file of the rebuilt store, if one stayed
 	s, err := open(ctx, real, l, "upgrade")
@@ -178,30 +223,34 @@ func upgrade(ctx context.Context, real string, l *os.File, cat *ecd.Catalog, dro
 	return s, Upgraded{From: 2, Seq: seq, Backup: bak}, nil
 }
 
-// finish completes the move of the store at the real path real once its file of version 2 is at "<real>.v2.bak": it
-// renames the -wal and -shm files still at real's names to the backup's, so that no log of the old file sits beside
-// the new one, renames "<real>.rebuild" to real and syncs the folder. A -wal or -shm file at both names is refused,
-// with an error that names both, before the swap.
-func finish(real string) error {
-	bak := real + ".v2.bak"
-	for _, ext := range []string{"-wal", "-shm"} {
-		if !exists(real + ext) {
-			continue
-		}
-		if exists(bak + ext) {
-			return fmt.Errorf("sqlite: upgrade %s: both %s and %s are there; want one", real, real+ext, bak+ext)
-		}
-		if err := os.Rename(real+ext, bak+ext); err != nil {
-			return fmt.Errorf("sqlite: upgrade %s: the backup's %s file: %w", real, ext, err)
+// userVersion reads the user version from the header of the SQLite file at path, its bytes 60 to 63, with no
+// connection, so that no -wal or -shm file is made beside it. A file shorter than the header of 100 bytes, or one that
+// does not begin with "SQLite format 3" and a zero byte, answers an error.
+func userVersion(path string) (uint32, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	var h [100]byte
+	if _, err := io.ReadFull(f, h[:]); err != nil {
+		return 0, err
+	}
+	if string(h[:16]) != "SQLite format 3\x00" {
+		return 0, fmt.Errorf("%s is not a SQLite file", path)
+	}
+	return binary.BigEndian.Uint32(h[60:64]), nil
+}
+
+// present answers those of paths at which anything is, a dangling symlink included, in their order.
+func present(paths ...string) []string {
+	var at []string
+	for _, p := range paths {
+		if exists(p) {
+			at = append(at, p)
 		}
 	}
-	if err := os.Rename(real+".rebuild", real); err != nil {
-		return fmt.Errorf("sqlite: upgrade %s: the swap: %w", real, err)
-	}
-	if err := syncDir(filepath.Dir(real)); err != nil {
-		return fmt.Errorf("sqlite: upgrade %s: the store is at the path, its folder's sync failed: %w", real, err)
-	}
-	return nil
+	return at
 }
 
 // resolve answers the real path of the store at the absolute path abs: abs with every symlink resolved, as lockPath
