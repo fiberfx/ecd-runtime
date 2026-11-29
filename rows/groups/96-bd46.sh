@@ -31,13 +31,13 @@
 #            TestStoreBody)
 #   BD-03    TestBodyOnly (go/ecr/internal/lesson): after a reopen, the All kind ech, holding x with a title and y with
 #            only two bodies, is Warm with Cold nil, both alive in the engine, the declared queries answer them apart,
-#            and y's bodies read from the store; once ech also holds z, alive with no value and no body, a reopen leaves
-#            ech Cold naming z (criterion A3)
+#            and y's bodies read from the store; once ech also holds z, alive with no value and no body, a reopen
+#            hydrates z as present (S4, rung 31): ech Warm, Cold nil, Get of z ErrAbsent
 #   BD-03p   plant: the hydration leaves the rows of the bodies out of its join, so y reads as an entity with no value
-#            and ech stays Cold (sqlite/read.go; TestBodyOnly)
+#            and its bodies are not held (sqlite/read.go; TestBodyOnly)
 #   BD-03s   TestHydrateBody (go/sqlite): Store.Hydrate, on the model and on Jacquard, loads P with a component and a
 #            body and Y with only a body, each body's row with no value; Rows reads the body whole and makes a Touched
-#            entity resident with it; with X, alive with nothing, the kind is refused with ErrCold
+#            entity resident with it; with X, alive with nothing, the kind is Warm and Get of X answers ErrAbsent (S4)
 #   BD-03sp  plant: the same plant as BD-03p, seen by the store (sqlite/read.go; TestHydrateBody)
 #   BD-04    TestBodyCap (go/ecr/internal/lesson): a value over the cap is refused by the handle's Set and SetString
 #            with ErrValue, naming the body, the length and the cap, and nothing is recorded; past the handle, the flush

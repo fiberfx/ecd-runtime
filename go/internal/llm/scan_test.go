@@ -45,7 +45,9 @@ func (s *scanStore) Rows(k ecd.Kind, ids []eid.ID, f func(src ecd.RowSource) err
 }
 
 // Log implements ecd.Snapshot with no deed: the generated reads do not read the log.
-func (s *scanStore) Log(after uint64, f func(seq uint64, ms int64, d ecd.Deed) error) error { return nil }
+func (s *scanStore) Log(after uint64, f func(seq uint64, ms int64, d ecd.Deed) error) error {
+	return nil
+}
 
 // Body implements ecd.Snapshot: the stored value of c of id, appended to dst.
 func (s *scanStore) Body(id eid.ID, c ecd.CID, dst []byte) ([]byte, bool, error) {
@@ -222,7 +224,9 @@ type failSnapshot struct {
 	err error
 }
 
-func (s failSnapshot) Scan(ecd.Kind, ecd.CID, eid.ID, func(src ecd.RowSource) error) error { return s.err }
+func (s failSnapshot) Scan(ecd.Kind, ecd.CID, eid.ID, func(src ecd.RowSource) error) error {
+	return s.err
+}
 
 // TestScan runs the generated Turn.Scan over a view of the stored values: it yields what Turn.All yields on a
 // hydrated engine, model and jacquard; a value of the wrong length answers ecd.ErrValue and stops the scan; an error

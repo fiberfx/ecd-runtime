@@ -89,7 +89,7 @@ wa25_plant WA-03p "TestCompare fails on the plant" . ./engine/jacquard/ TestComp
 go_row WA-04 wa25 "FuzzCompare seeds rc=0" /w/go test -run '^FuzzCompare$' ./engine/jacquard/
 go_row WA-05 wa25 "TestReadAllocs rc=0" /w/go test -run '^TestReadAllocs$' ./internal/llm/
 wa25_plant WA-05p "TestReadAllocs/model fails on the plant" . ./internal/llm/ TestReadAllocs model internal/llm/llm_gen.go \
-  's/^\(\t*\)_, err := e\.Get(id, c, a\[:0\])$/\1_, err := e.Get(id, c, nil)/'
+  's/^\(\t*\)_, err = e\.Get(id, c, a\[:0\])$/\1_, err = e.Get(id, c, nil)/'
 go_row WA-06 wa25 "TestRun/mode and TestRun/name rc=0" /w/go test -run '^TestRun$/^(mode|name)$' ./cmd/gen/
 wa25_plant WA-06p "TestRun/mode fails on the plant" . ./cmd/gen/ TestRun mode cmd/gen/main.go \
   's#^\(\t*\)fmt\.Fprintln(stderr, err) // the errors of package gen carry the prefix "gen: "$#\1fmt.Fprintf(stderr, "gen: %v\\n", err)#'
