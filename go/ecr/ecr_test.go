@@ -68,11 +68,41 @@ type nopCommitter struct{}
 
 func (nopCommitter) Commit(context.Context, []ecr.Deed, []ecr.Outcome) (uint64, error) { return 0, nil }
 
-// options returns the Options of a store file in a new temporary directory, with Create set and the default engine.
-func options(t *testing.T) ecr.Options {
+// opts is the Options of a test with the path of its store file and whether the file is made: Open takes an open store,
+// so a test opens the file by withStore or mustOpen, which open it anew for each Open, and o.Path and o.Create stay
+// with the test for its reopens.
+type opts struct {
+	ecr.Options
+	Path   string
+	Create bool
+}
+
+// options returns the opts of a store file in a new temporary directory, with Create set and the default engine.
+func options(t *testing.T) opts {
 	t.Helper()
-	return ecr.Options{Path: filepath.Join(t.TempDir(), "owner.db"), Create: true, Catalog: catalog(),
-		Minter: &countMinter{}, DeedKind: deedKind}
+	return opts{Options: ecr.Options{Catalog: catalog(), Minter: &countMinter{}, DeedKind: deedKind},
+		Path: filepath.Join(t.TempDir(), "owner.db"), Create: true}
+}
+
+// withStore opens the store file of o, which CreateStore makes when o.Create and OpenStore opens otherwise, and returns
+// o's Options with that store. The store belongs to the test: it stays open when Open refuses it, and the test closes it
+// when it ends (a second Close answers nil), so a test that opens the same path again closes the store first.
+func withStore(t *testing.T, o opts) ecr.Options {
+	t.Helper()
+	var s *ecr.Store
+	var err error
+	if o.Create {
+		s, err = ecr.CreateStore(bg, o.Path)
+	} else {
+		s, err = ecr.OpenStore(bg, o.Path)
+	}
+	if err != nil {
+		t.Fatalf("open the store (Create %v): %v", o.Create, err)
+	}
+	t.Cleanup(func() { s.Close() })
+	r := o.Options
+	r.Store = s
+	return r
 }
 
 // absent fails the test when anything is at path.
@@ -84,7 +114,7 @@ func absent(t *testing.T, path string) {
 }
 
 // storeOpen reports whether the store answers a view, which a closed store refuses.
-func storeOpen(s *ecr.Store) bool {
+func storeOpen(s store.Viewer) bool {
 	return s.View(bg, func(v *ecr.View) error {
 		return v.Log(0, func(uint64, int64, ecr.Deed) error { return nil })
 	}) == nil
@@ -328,17 +358,16 @@ func TestAliases(t *testing.T) {
 	})
 }
 
-// TestOpen holds the steps of Open: a Host made with Create commits a deed with its trace id and span id, which a Host
-// opened later reads back through the store with its engine at the seq of the store and the All kind Warm, hydrated
-// with the value of the deed's spawn; Open of an
-// absent path without Create fails, makes no file and closes the engine it built; Open with Create of an existing
-// store fails with ErrExist and closes the engine; an Engine func of the Options builds the engine, and one that
-// returns no engine and no error is refused with ErrConfig before a file is made; and Options without a Path, a
-// Catalog, a Minter or a DeedKind that is a kind are refused with ErrConfig before a file is made.
+// TestOpen holds the steps of Open: a Host made over a created store commits a deed with its trace id and span id, which
+// a Host opened later over the opened store reads back through the store with its engine at the seq of the store and the
+// All kind Warm, hydrated with the value of the deed's spawn; OpenStore of an absent path fails and makes no file;
+// CreateStore of an existing store fails with ErrExist; an Engine func of the Options builds the engine, and one that
+// returns no engine and no error is refused with ErrConfig and leaves the store open; and Options without a Store, a
+// Catalog, a Minter or a DeedKind that is a kind are refused with ErrConfig and leave the store open.
 func TestOpen(t *testing.T) {
 	t.Run("create", func(t *testing.T) {
 		o := options(t)
-		h, err := ecr.Open(bg, o)
+		h, err := ecr.Open(bg, withStore(t, o))
 		if err != nil {
 			t.Fatalf("Open with Create: %v", err)
 		}
@@ -373,24 +402,24 @@ func TestOpen(t *testing.T) {
 		}
 
 		o.Create = false
-		h, err = ecr.Open(bg, o)
+		h, err = ecr.Open(bg, withStore(t, o))
 		if err != nil {
 			t.Fatalf("Open of the store without Create: %v", err)
 		}
 		defer h.Close()
-		if at, st := h.Engine.At(), h.Engine.State(kindAll); at != 1 || st != ecr.Warm || h.Cold != nil {
+		if at, st := h.Engine().At(), h.Engine().State(kindAll); at != 1 || st != ecr.Warm || h.Cold() != nil {
 			t.Errorf("the engine after Open: At %d, State(aaa) %v, Cold %v; want At 1 and the All kind Warm (%v)", at,
-				st, h.Cold, ecr.Warm)
+				st, h.Cold(), ecr.Warm)
 		}
 		id, err := res.Spawned(e)
 		if err != nil {
 			t.Fatalf("Spawned: %v", err)
 		}
-		if v, err := h.Engine.Get(id, cidOne, nil); err != nil || !bytes.Equal(v, []byte{1, 2, 3, 4, 5, 6, 7, 8}) {
+		if v, err := h.Engine().Get(id, cidOne, nil); err != nil || !bytes.Equal(v, []byte{1, 2, 3, 4, 5, 6, 7, 8}) {
 			t.Errorf("Get of the spawned entity after Open: %v, %v; want its value from the engine", v, err)
 		}
 		var got []ecr.Deed
-		err = h.Store.View(bg, func(v *ecr.View) error {
+		err = h.Store().View(bg, func(v *ecr.View) error {
 			return v.Log(0, func(seq uint64, _ int64, d ecr.Deed) error {
 				got = append(got, d)
 				return nil
@@ -408,19 +437,14 @@ func TestOpen(t *testing.T) {
 	t.Run("missing", func(t *testing.T) {
 		o := options(t)
 		o.Create = false
-		var got *named
-		o.Engine = namedEngine("named", nil, &got)
-		if h, err := ecr.Open(bg, o); err == nil {
-			h.Close()
-			t.Fatal("Open of an absent path without Create: no error; want an error")
+		if s, err := ecr.OpenStore(bg, o.Path); err == nil {
+			s.Close()
+			t.Fatal("OpenStore of an absent path: no error; want an error")
 		}
 		absent(t, o.Path)
-		if got == nil || got.closes != 1 {
-			t.Errorf("the engine that the failed Open built: %v; want it closed once", got)
-		}
 		// The violating half: with Create the same path opens.
 		o.Create = true
-		h, err := ecr.Open(bg, o)
+		h, err := ecr.Open(bg, withStore(t, o))
 		if err != nil {
 			t.Fatalf("Open with Create: %v", err)
 		}
@@ -431,26 +455,22 @@ func TestOpen(t *testing.T) {
 
 	t.Run("exists", func(t *testing.T) {
 		o := options(t)
-		h, err := ecr.Open(bg, o)
+		h, err := ecr.Open(bg, withStore(t, o))
 		if err != nil {
 			t.Fatalf("Open with Create: %v", err)
 		}
 		if err := h.Close(); err != nil {
 			t.Fatalf("Close: %v", err)
 		}
-		var got *named
-		o.Engine = namedEngine("named", nil, &got)
-		_, err = ecr.Open(bg, o)
-		if !errors.Is(err, ecr.ErrExist) || !strings.HasPrefix(fmt.Sprint(err), "ecr: open: ") {
-			t.Errorf("Open with Create of an existing store: %v; want an error that matches ErrExist and begins with "+
-				"\"ecr: open: \"", err)
+		if s, err := ecr.CreateStore(bg, o.Path); !errors.Is(err, ecr.ErrExist) {
+			if err == nil {
+				s.Close()
+			}
+			t.Errorf("CreateStore of an existing store: %v; want an error that matches ErrExist", err)
 		}
-		if got == nil || got.closes != 1 {
-			t.Errorf("the engine that the failed Open built: %v; want it closed once", got)
-		}
-		// The violating half: without Create the same store opens.
+		// The violating half: OpenStore opens the same store.
 		o.Create = false
-		h, err = ecr.Open(bg, o)
+		h, err = ecr.Open(bg, withStore(t, o))
 		if err != nil {
 			t.Fatalf("Open of the store without Create: %v", err)
 		}
@@ -463,30 +483,33 @@ func TestOpen(t *testing.T) {
 		o := options(t)
 		var got *named
 		o.Engine = namedEngine("named", nil, &got)
-		h, err := ecr.Open(bg, o)
+		h, err := ecr.Open(bg, withStore(t, o))
 		if err != nil {
 			t.Fatalf("Open with an Engine func: %v", err)
 		}
-		if n := h.Engine.Name(); n != "named" || got == nil || h.Engine != ecr.Engine(got) {
+		if n := h.Engine().Name(); n != "named" || got == nil || h.Engine() != ecr.Engine(got) {
 			t.Errorf("the engine of the Host answers Name %q; want the engine of the Engine func, \"named\"", n)
 		}
 		if err := h.Close(); err != nil {
 			t.Errorf("Close: %v", err)
 		}
-		// The violating half: an Engine func that refuses makes Open fail with its error and make no file, and
+		// The violating half: an Engine func that refuses makes Open fail with its error and leave the store open, and
 		// Options without an Engine func build Jacquard.
 		refusal := errors.New("refused by the test")
 		o = options(t)
 		o.Engine = func(*ecr.Catalog) (ecr.Engine, error) { return nil, refusal }
-		if _, err := ecr.Open(bg, o); !errors.Is(err, refusal) {
+		refused := withStore(t, o)
+		if _, err := ecr.Open(bg, refused); !errors.Is(err, refusal) {
 			t.Errorf("Open with a refusing Engine func: %v; want its error", err)
 		}
-		absent(t, o.Path)
-		h, err = ecr.Open(bg, options(t))
+		if !storeOpen(refused.Store) {
+			t.Error("after Open refused by the Engine func the store answers no view; want it open")
+		}
+		h, err = ecr.Open(bg, withStore(t, options(t)))
 		if err != nil {
 			t.Fatalf("Open without an Engine func: %v", err)
 		}
-		if n := h.Engine.Name(); n != "jacquard" {
+		if n := h.Engine().Name(); n != "jacquard" {
 			t.Errorf("the default engine answers Name %q; want \"jacquard\"", n)
 		}
 		h.Close()
@@ -494,11 +517,12 @@ func TestOpen(t *testing.T) {
 
 	t.Run("nilengine", func(t *testing.T) {
 		o := options(t)
-		// The catalog holds no All kind, so that an Open without the refusal makes the file and reaches rt.New, which
-		// refuses the nil engine, instead of hydrating a kind into the nil engine.
+		// The catalog holds no All kind, so that an Open without the refusal reaches rt.New, which refuses the nil
+		// engine, instead of hydrating a kind into the nil engine.
 		o.Catalog = &ecr.Catalog{Components: catalog().Components, Kinds: catalog().Kinds[1:]}
 		o.Engine = func(*ecr.Catalog) (ecr.Engine, error) { return nil, nil }
-		h, err := ecr.Open(bg, o)
+		so := withStore(t, o)
+		h, err := ecr.Open(bg, so)
 		if err == nil {
 			h.Close()
 		}
@@ -506,10 +530,12 @@ func TestOpen(t *testing.T) {
 			t.Errorf("Open with an Engine func that returns no engine and no error: %v; want an error that matches "+
 				"ErrConfig", err)
 		}
-		absent(t, o.Path)
-		// The violating half: an Engine func that returns an engine opens at the same path.
-		o.Engine = jacquard.New
-		h, err = ecr.Open(bg, o)
+		if !storeOpen(so.Store) {
+			t.Error("after Open refused for the nil engine the store answers no view; want it open")
+		}
+		// The violating half: an Engine func that returns an engine opens over the same store.
+		so.Engine = jacquard.New
+		h, err = ecr.Open(bg, so)
 		if err != nil {
 			t.Fatalf("Open with an Engine func that returns an engine: %v", err)
 		}
@@ -523,13 +549,12 @@ func TestOpen(t *testing.T) {
 			name string
 			edit func(*ecr.Options)
 		}{
-			{"no Path", func(o *ecr.Options) { o.Path = "" }},
-			{"no Path without Create", func(o *ecr.Options) { o.Path, o.Create = "", false }},
+			{"no Store", func(o *ecr.Options) { o.Store = nil }},
 			{"no Catalog", func(o *ecr.Options) { o.Catalog = nil }},
 			{"no Minter", func(o *ecr.Options) { o.Minter = nil }},
 			{"DeedKind 0", func(o *ecr.Options) { o.DeedKind = 0 }},
 		} {
-			o := options(t)
+			o := withStore(t, options(t))
 			c.edit(&o)
 			if h, err := ecr.Open(bg, o); !errors.Is(err, ecr.ErrConfig) {
 				if err == nil {
@@ -537,10 +562,9 @@ func TestOpen(t *testing.T) {
 				}
 				t.Errorf("Open with %s: %v; want an error that matches ErrConfig", c.name, err)
 			}
-			absent(t, o.Path)
 		}
-		// The violating half: the Options with all three open.
-		h, err := ecr.Open(bg, options(t))
+		// The violating half: the Options with all four open.
+		h, err := ecr.Open(bg, withStore(t, options(t)))
 		if err != nil {
 			t.Fatalf("Open: %v", err)
 		}
@@ -553,21 +577,21 @@ func TestOpen(t *testing.T) {
 // store is open.
 func TestClose(t *testing.T) {
 	t.Run("both", func(t *testing.T) {
-		h, err := ecr.Open(bg, options(t))
+		h, err := ecr.Open(bg, withStore(t, options(t)))
 		if err != nil {
 			t.Fatalf("Open: %v", err)
 		}
 		// The violating half: before Close the engine answers and the store is open.
-		if st := h.Engine.State(kindTouch); st != ecr.Warm || !storeOpen(h.Store) {
-			t.Fatalf("before Close: State(bbb) %v, store open %v; want Warm and open", st, storeOpen(h.Store))
+		if st := h.Engine().State(kindTouch); st != ecr.Warm || !storeOpen(h.Store()) {
+			t.Fatalf("before Close: State(bbb) %v, store open %v; want Warm and open", st, storeOpen(h.Store()))
 		}
 		if err := h.Close(); err != nil {
 			t.Fatalf("Close: %v", err)
 		}
-		if st := h.Engine.State(kindTouch); st != ecr.Stale {
+		if st := h.Engine().State(kindTouch); st != ecr.Stale {
 			t.Errorf("after Close: State(bbb) %v; want Stale (%v)", st, ecr.Stale)
 		}
-		if storeOpen(h.Store) {
+		if storeOpen(h.Store()) {
 			t.Error("after Close the store answers a view; want it closed")
 		}
 		if err := h.Close(); err != nil {
@@ -580,15 +604,15 @@ func TestClose(t *testing.T) {
 		boom := errors.New("close refused by the test")
 		var got *named
 		o.Engine = namedEngine("named", boom, &got)
-		h, err := ecr.Open(bg, o)
+		h, err := ecr.Open(bg, withStore(t, o))
 		if err != nil {
 			t.Fatalf("Open: %v", err)
 		}
 		if err := h.Close(); !errors.Is(err, boom) {
 			t.Errorf("Close with an engine whose Close fails: %v; want its error", err)
 		}
-		if got.closes != 1 || storeOpen(h.Store) {
-			t.Errorf("after Close: %d engine closes, store open %v; want 1 and closed", got.closes, storeOpen(h.Store))
+		if got.closes != 1 || storeOpen(h.Store()) {
+			t.Errorf("after Close: %d engine closes, store open %v; want 1 and closed", got.closes, storeOpen(h.Store()))
 		}
 	})
 
@@ -596,7 +620,7 @@ func TestClose(t *testing.T) {
 		o := options(t)
 		var got *named
 		o.Engine = namedEngine("named", nil, &got)
-		h, err := ecr.Open(bg, o)
+		h, err := ecr.Open(bg, withStore(t, o))
 		if err != nil {
 			t.Fatalf("Open: %v", err)
 		}
@@ -604,7 +628,7 @@ func TestClose(t *testing.T) {
 		calls, open := 0, false
 		got.onClose = func() {
 			calls++
-			open = storeOpen(h.Store)
+			open = storeOpen(h.Store())
 		}
 		if err := h.Close(); err != nil {
 			t.Fatalf("Close: %v", err)
@@ -614,7 +638,7 @@ func TestClose(t *testing.T) {
 				open)
 		}
 		// The violating half: the probe tells the states apart, since the store answers no view after Close.
-		if storeOpen(h.Store) {
+		if storeOpen(h.Store()) {
 			t.Error("after Close the store answers a view; want it closed")
 		}
 	})

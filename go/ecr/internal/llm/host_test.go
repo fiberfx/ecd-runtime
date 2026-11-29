@@ -17,7 +17,7 @@ func readsAsStore(t *testing.T, h *ecr.Host, k ecr.Kind, ids []ecr.ID) {
 	t.Helper()
 	held := map[ecr.ID]map[ecr.CID][]byte{}
 	var at uint64
-	err := h.Store.View(bg, func(v *ecr.View) error {
+	err := h.Store().View(bg, func(v *ecr.View) error {
 		at = v.Seq()
 		return v.Rows(k, ids, func(src ecr.RowSource) error {
 			var r ecr.Row
@@ -36,12 +36,12 @@ func readsAsStore(t *testing.T, h *ecr.Host, k ecr.Kind, ids []ecr.ID) {
 	if err != nil {
 		t.Fatalf("Rows(%v): %v", k, err)
 	}
-	if at != h.Engine.At() {
-		t.Fatalf("the store's seq %d; the engine's At %d", at, h.Engine.At())
+	if at != h.Engine().At() {
+		t.Fatalf("the store's seq %d; the engine's At %d", at, h.Engine().At())
 	}
 	for _, id := range ids {
 		for c := CIDTurn; c <= CIDPinned; c++ {
-			got, err := h.Engine.Get(id, c, nil)
+			got, err := h.Engine().Get(id, c, nil)
 			want, ok := held[id][c]
 			switch {
 			case ok && (err != nil || !bytes.Equal(got, want)):
@@ -61,8 +61,12 @@ func readsAsStore(t *testing.T, h *ecr.Host, k ecr.Kind, ids []ecr.ID) {
 // After a further flush, applied to the Warm kinds, the reads equal the store again. The violating half: Open does not
 // hydrate the Touched kind ses, so Session.Get of its entity answers ErrMiss.
 func TestReadHost(t *testing.T) {
-	o := ecr.Options{Path: filepath.Join(t.TempDir(), "llm.db"), Create: true, Catalog: Catalog(),
-		Minter: &countMinter{}, DeedKind: ecr.MustCode("ded")}
+	path := filepath.Join(t.TempDir(), "llm.db")
+	ownerStore, err := ecr.CreateStore(bg, path)
+	if err != nil {
+		t.Fatalf("CreateStore: %v", err)
+	}
+	o := ecr.Options{Store: ownerStore, Catalog: Catalog(), Minter: &countMinter{}, DeedKind: ecr.MustCode("ded")}
 	h, err := ecr.Open(bg, o)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -147,20 +151,22 @@ func TestReadHost(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 
-	o.Create = false
+	if o.Store, err = ecr.OpenStore(bg, path); err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
 	h, err = ecr.Open(bg, o)
 	if err != nil {
 		t.Fatalf("Open of the store: %v", err)
 	}
 	t.Cleanup(func() { h.Close() })
-	if h.Cold != nil || h.Engine.State(KindCnv) != ecr.Warm || h.Engine.State(KindArc) != ecr.Warm {
-		t.Fatalf("after Open: Cold %v, State(cnv) %v, State(arc) %v; want nil, Warm and Warm", h.Cold,
-			h.Engine.State(KindCnv), h.Engine.State(KindArc))
+	if h.Cold() != nil || h.Engine().State(KindCnv) != ecr.Warm || h.Engine().State(KindArc) != ecr.Warm {
+		t.Fatalf("after Open: Cold %v, State(cnv) %v, State(arc) %v; want nil, Warm and Warm", h.Cold(),
+			h.Engine().State(KindCnv), h.Engine().State(KindArc))
 	}
 	check := func() {
 		t.Helper()
 		for i, id := range cids {
-			got, ok, err := GetCnv(h.Engine, id)
+			got, ok, err := GetCnv(h.Engine(), id)
 			if i == 1 {
 				if ok || err != nil {
 					t.Fatalf("GetCnv of the destroyed cnv: %v, %v; want false and nil", ok, err)
@@ -170,12 +176,12 @@ func TestReadHost(t *testing.T) {
 			if err != nil || !ok || got != cnvs[i] {
 				t.Fatalf("GetCnv(%v): %+v, %v, %v; want %+v from the engine", id, got, ok, err, cnvs[i])
 			}
-			if p, err := Pinned.Has(h.Engine, id); err != nil || p != pinned[id] {
+			if p, err := Pinned.Has(h.Engine(), id); err != nil || p != pinned[id] {
 				t.Fatalf("Pinned.Has(%v): %v, %v; want %v", id, p, err, pinned[id])
 			}
 		}
 		for i, id := range aids {
-			got, ok, err := GetArc(h.Engine, id)
+			got, ok, err := GetArc(h.Engine(), id)
 			if err != nil || !ok || got != arcs[i] {
 				t.Fatalf("GetArc(%v): %+v, %v, %v; want %+v from the engine", id, got, ok, err, arcs[i])
 			}
@@ -184,7 +190,7 @@ func TestReadHost(t *testing.T) {
 		readsAsStore(t, h, KindArc, aids)
 	}
 	check()
-	if _, ok, err := Session.Get(h.Engine, sid); ok || !errors.Is(err, ecr.ErrMiss) {
+	if _, ok, err := Session.Get(h.Engine(), sid); ok || !errors.Is(err, ecr.ErrMiss) {
 		t.Errorf("Session.Get of the ses entity after Open: %v, %v; want ErrMiss", ok, err)
 	}
 
@@ -206,7 +212,7 @@ func TestReadHost(t *testing.T) {
 		t.Fatalf("Spawned: %v", err)
 	}
 	cids = append(cids, nid)
-	if _, ok, err := GetArc(h.Engine, aids[2]); ok || err != nil {
+	if _, ok, err := GetArc(h.Engine(), aids[2]); ok || err != nil {
 		t.Fatalf("GetArc of the destroyed arc: %v, %v; want false and nil", ok, err)
 	}
 	aids = slices.Delete(aids, 2, 3)

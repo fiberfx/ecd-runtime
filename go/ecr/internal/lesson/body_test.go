@@ -62,7 +62,17 @@ func (e *spyEngine) Hydrate(k ecr.Kind, at uint64, src ecr.RowSource) error {
 func open(t *testing.T, path string, create bool) (*ecr.Host, *spyEngine) {
 	t.Helper()
 	var spy *spyEngine
-	o := ecr.Options{Path: path, Create: create, Catalog: Catalog(), Minter: &countMinter{calls: 1000 * nextMs(path)},
+	var st *ecr.Store
+	var err error
+	if create {
+		st, err = ecr.CreateStore(bg, path)
+	} else {
+		st, err = ecr.OpenStore(bg, path)
+	}
+	if err != nil {
+		t.Fatalf("open the store (create %v): %v", create, err)
+	}
+	o := ecr.Options{Store: st, Catalog: Catalog(), Minter: &countMinter{calls: 1000 * nextMs(path)},
 		DeedKind: ecr.MustCode("ded"), Engine: func(c *ecr.Catalog) (ecr.Engine, error) {
 			e, err := jacquard.New(c)
 			if err != nil {
@@ -99,7 +109,7 @@ func text(n int, s byte) []byte {
 // view calls f with one view of the store of h and fails the test when the view fails.
 func view(t *testing.T, h *ecr.Host, f func(v *ecr.View)) {
 	t.Helper()
-	if err := h.Store.View(bg, func(v *ecr.View) error {
+	if err := h.Store().View(bg, func(v *ecr.View) error {
 		f(v)
 		return nil
 	}); err != nil {
@@ -133,7 +143,7 @@ func stored(t *testing.T, v *ecr.View, id ecr.ID, c ecr.CID) ([]byte, bool) {
 // kindBytes returns the KindStats.Bytes and the State of kind k in the engine of h.
 func kindBytes(t *testing.T, h *ecr.Host, k ecr.Kind) (int64, ecr.State) {
 	t.Helper()
-	for _, ks := range h.Engine.Stats().Kinds {
+	for _, ks := range h.Engine().Stats().Kinds {
 		if ks.Kind == k {
 			return ks.Bytes, ks.State
 		}
@@ -218,13 +228,13 @@ func TestBodyRoundTrip(t *testing.T) {
 						figures)
 				}
 			})
-			if has, err := LessonText.Has(h.Engine, id); err != nil || !has {
+			if has, err := LessonText.Has(h.Engine(), id); err != nil || !has {
 				t.Fatalf("%s: LessonText.Has(%v) from the engine: %v, %v; want true", stage, id, has, err)
 			}
-			if got, err := h.Engine.Get(id, CIDLessonText, nil); err != nil || len(got) != 0 {
+			if got, err := h.Engine().Get(id, CIDLessonText, nil); err != nil || len(got) != 0 {
 				t.Fatalf("%s: Engine.Get of the lesson_text of %v: %d bytes, %v; want no byte and nil", stage, id, len(got), err)
 			}
-			if e, ok, err := GetEch(h.Engine, id); err != nil || !ok || e.Title.String() != fmt.Sprintf("lesson %d", i) {
+			if e, ok, err := GetEch(h.Engine(), id); err != nil || !ok || e.Title.String() != fmt.Sprintf("lesson %d", i) {
 				t.Fatalf("%s: GetEch(%v): %q, %v, %v", stage, id, e.Title.String(), ok, err)
 			}
 		}
@@ -238,8 +248,8 @@ func TestBodyRoundTrip(t *testing.T) {
 
 	h.Close()
 	h, spy := open(t, path, false)
-	if h.Cold != nil {
-		t.Fatalf("reopen: Cold %v; want nil", h.Cold)
+	if h.Cold() != nil {
+		t.Fatalf("reopen: Cold %v; want nil", h.Cold())
 	}
 	if spy.rows != 2*len(ids) || spy.maxBody != 0 {
 		t.Fatalf("reopen: the hydration gave the engine %d rows of a body, the longest of %d bytes; want %d rows of 0 bytes",
@@ -294,13 +304,13 @@ func TestBodyOnly(t *testing.T) {
 
 	h.Close()
 	h, _ = open(t, path, false)
-	if h.Cold != nil {
-		t.Fatalf("reopen: Cold %v; want nil, the kind ech Warm", h.Cold)
+	if h.Cold() != nil {
+		t.Fatalf("reopen: Cold %v; want nil, the kind ech Warm", h.Cold())
 	}
-	if st := h.Engine.State(KindEch); st != ecr.Warm {
+	if st := h.Engine().State(KindEch); st != ecr.Warm {
 		t.Fatalf("reopen: State(ech) %v; want Warm", st)
 	}
-	if e, ok, err := GetEch(h.Engine, x); err != nil || !ok || e.Title.String() != "go tour" {
+	if e, ok, err := GetEch(h.Engine(), x); err != nil || !ok || e.Title.String() != "go tour" {
 		t.Fatalf("GetEch(x): %q, %v, %v; want the title", e.Title.String(), ok, err)
 	}
 	for _, c := range []struct {
@@ -308,13 +318,13 @@ func TestBodyOnly(t *testing.T) {
 		has  func(ecr.Engine, ecr.ID) (bool, error)
 		want bool
 	}{{"LessonText", LessonText.Has, true}, {"Figures", Figures.Has, true}, {"Title", Title.Has, false}} {
-		if got, err := c.has(h.Engine, y); err != nil || got != c.want {
+		if got, err := c.has(h.Engine(), y); err != nil || got != c.want {
 			t.Fatalf("%s.Has(y) from the engine: %v, %v; want %v and nil", c.name, got, err, c.want)
 		}
 	}
 	for q, want := range map[ecr.QID][]ecr.ID{QIDTitled: {x}, QIDUntitled: {y}} {
 		var ans ecr.Answer
-		if err := h.Engine.Query(q, nil, &ans); err != nil || !slices.Equal(ans.IDs, want) {
+		if err := h.Engine().Query(q, nil, &ans); err != nil || !slices.Equal(ans.IDs, want) {
 			t.Fatalf("Query %d: %v, %v; want %v", q, ans.IDs, err, want)
 		}
 	}
@@ -342,7 +352,7 @@ func TestBodyOnly(t *testing.T) {
 	z := spawned(t, res, []ecr.Ref{rz})[0]
 	h.Close()
 	h, _ = open(t, path, false)
-	err = h.Cold[KindEch]
+	err = h.Cold()[KindEch]
 	if !errors.Is(err, ecr.ErrCold) || !strings.Contains(err.Error(), z.String()) {
 		t.Fatalf("reopen with z: Cold[ech] %v; want an error that matches ErrCold and names z %v", err, z)
 	}
@@ -396,11 +406,11 @@ func TestBodyCap(t *testing.T) {
 			t.Fatalf("Figures.Get: %d bytes, %v, %v; want the %d bytes set", len(got), ok, err, CapFigures)
 		}
 	})
-	if e, ok, err := GetEch(h.Engine, id); err != nil || !ok || e.Title.String() != "whole" {
+	if e, ok, err := GetEch(h.Engine(), id); err != nil || !ok || e.Title.String() != "whole" {
 		t.Fatalf("GetEch: %q, %v, %v; the deed of a body and a component commits whole", e.Title.String(), ok, err)
 	}
 
-	seq, at := res.Seq, h.Engine.At()
+	seq, at := res.Seq, h.Engine().At()
 	other, err := h.Register(1, "other")
 	if err != nil {
 		t.Fatal(err)
@@ -414,11 +424,11 @@ func TestBodyCap(t *testing.T) {
 	if !errors.Is(err, ecr.ErrOp) || !strings.Contains(err.Error(), want) {
 		t.Fatalf("Flush of a body over its cap: %v; want an error that matches ErrOp and holds %q", err, want)
 	}
-	if h.Engine.At() != at {
-		t.Fatalf("after the refused flush, At %d; want %d", h.Engine.At(), at)
+	if h.Engine().At() != at {
+		t.Fatalf("after the refused flush, At %d; want %d", h.Engine().At(), at)
 	}
 	var held []ecr.Row
-	err = h.Store.View(bg, func(v *ecr.View) error {
+	err = h.Store().View(bg, func(v *ecr.View) error {
 		if v.Seq() != seq {
 			return fmt.Errorf("the store's seq %d; want %d", v.Seq(), seq)
 		}
@@ -448,7 +458,7 @@ func TestBodyCap(t *testing.T) {
 			}
 		}
 	}
-	if e, ok, err := GetEch(h.Engine, id); err != nil || !ok || e.Title.String() != "whole" {
+	if e, ok, err := GetEch(h.Engine(), id); err != nil || !ok || e.Title.String() != "whole" {
 		t.Fatalf("after the refused flush, GetEch: %q, %v, %v; want the title before", e.Title.String(), ok, err)
 	}
 	if b.Len() != 0 || other.Len() != 0 {

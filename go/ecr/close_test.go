@@ -29,9 +29,9 @@ func TestClosePending(t *testing.T) {
 			if !errors.Is(err, ecr.ErrPending) || !strings.Contains(err.Error(), `system "signup" records 2`) {
 				t.Fatalf("Close with 2 records pending: %v; want ErrPending naming system signup", err)
 			}
-			if st := h.Engine.State(kindTouch); st != ecr.Warm || !storeOpen(h.Store) || buf.Len() != 2 {
+			if st := h.Engine().State(kindTouch); st != ecr.Warm || !storeOpen(h.Store()) || buf.Len() != 2 {
 				t.Fatalf("after the refused Close: State(bbb) %v, store open %v, %d records; want Warm, open and 2", st,
-					storeOpen(h.Store), buf.Len())
+					storeOpen(h.Store()), buf.Len())
 			}
 			want := uint64(1)
 			if way == "flush" {
@@ -43,8 +43,8 @@ func TestClosePending(t *testing.T) {
 			if err := h.Close(); err != nil {
 				t.Fatalf("Close after the %s: %v; want nil", way, err)
 			}
-			if st := h.Engine.State(kindTouch); st != ecr.Stale || storeOpen(h.Store) {
-				t.Errorf("after Close: State(bbb) %v, store open %v; want Stale and closed", st, storeOpen(h.Store))
+			if st := h.Engine().State(kindTouch); st != ecr.Stale || storeOpen(h.Store()) {
+				t.Errorf("after Close: State(bbb) %v, store open %v; want Stale and closed", st, storeOpen(h.Store()))
 			}
 			o.Create = false
 			h = mustOpen(t, o)

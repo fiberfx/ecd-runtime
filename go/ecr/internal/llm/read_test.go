@@ -17,8 +17,12 @@ import (
 // ReadSes and ReadSesOne read it from the store. An arc among the ids of ReadCnv answers ErrKind. The reads of the
 // Store are the reads of a view of it, all at the view's seq.
 func TestStoreRead(t *testing.T) {
-	o := ecr.Options{Path: filepath.Join(t.TempDir(), "llm.db"), Create: true, Catalog: Catalog(),
-		Minter: &countMinter{}, DeedKind: ecr.MustCode("ded")}
+	path := filepath.Join(t.TempDir(), "llm.db")
+	ownerStore, err := ecr.CreateStore(bg, path)
+	if err != nil {
+		t.Fatalf("CreateStore: %v", err)
+	}
+	o := ecr.Options{Store: ownerStore, Catalog: Catalog(), Minter: &countMinter{}, DeedKind: ecr.MustCode("ded")}
 	h, err := ecr.Open(bg, o)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -94,7 +98,7 @@ func TestStoreRead(t *testing.T) {
 		}
 	}
 	var got map[ecr.ID]CnvEntity
-	err = h.Store.View(bg, func(v *ecr.View) error {
+	err = h.Store().View(bg, func(v *ecr.View) error {
 		if v.Seq() != res.Seq {
 			t.Errorf("the view's seq is %d; want %d", v.Seq(), res.Seq)
 		}
@@ -129,7 +133,7 @@ func TestStoreRead(t *testing.T) {
 		t.Errorf("ReadCnv answers %+v; want the five whole cnv that were flushed, %+v", got, want)
 	}
 	for _, id := range ids {
-		v, ok, err := GetCnv(h.Engine, id)
+		v, ok, err := GetCnv(h.Engine(), id)
 		g, gok := got[id]
 		if err != nil || ok != gok || v != g {
 			t.Errorf("GetCnv(%v) on the engine: %+v, %v, %v; ReadCnv of the store answers %+v, %v", id, v, ok, err, g, gok)
@@ -139,15 +143,17 @@ func TestStoreRead(t *testing.T) {
 	if err := h.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	o.Create = false
+	if o.Store, err = ecr.OpenStore(bg, path); err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
 	if h, err = ecr.Open(bg, o); err != nil {
 		t.Fatalf("Open of the store: %v", err)
 	}
 	t.Cleanup(func() { h.Close() })
-	if _, ok, err := GetSes(h.Engine, sid); ok || !errors.Is(err, ecr.ErrMiss) {
+	if _, ok, err := GetSes(h.Engine(), sid); ok || !errors.Is(err, ecr.ErrMiss) {
 		t.Fatalf("GetSes after the reopen: %v, %v; want ErrMiss from the engine", ok, err)
 	}
-	err = h.Store.View(bg, func(v *ecr.View) error {
+	err = h.Store().View(bg, func(v *ecr.View) error {
 		ses, err := ReadSes(v, []ecr.ID{sid})
 		if err != nil || v.Seq() != res.Seq || !maps.Equal(ses, map[ecr.ID]SesEntity{sid: {Session: model}}) {
 			t.Errorf("ReadSes after the reopen: seq %d, %+v, %v; want %d and the session", v.Seq(), ses, err, res.Seq)
@@ -167,8 +173,12 @@ func TestStoreRead(t *testing.T) {
 // next seq, and the scan still yields the values and the view still reads at the seq that it began at; the next view
 // reads the new seq with the new values.
 func TestScanSeqHost(t *testing.T) {
-	h, err := ecr.Open(bg, ecr.Options{Path: filepath.Join(t.TempDir(), "llm.db"), Create: true, Catalog: Catalog(),
-		Minter: &countMinter{}, DeedKind: ecr.MustCode("ded")})
+	ownerStore, err := ecr.CreateStore(bg, filepath.Join(t.TempDir(), "llm.db"))
+	if err != nil {
+		t.Fatalf("CreateStore: %v", err)
+	}
+	h, err := ecr.Open(bg, ecr.Options{Store: ownerStore, Catalog: Catalog(), Minter: &countMinter{},
+		DeedKind: ecr.MustCode("ded")})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -201,7 +211,7 @@ func TestScanSeqHost(t *testing.T) {
 		moved ecr.Result
 		at    uint64
 	)
-	err = h.Store.View(bg, func(v *ecr.View) error {
+	err = h.Store().View(bg, func(v *ecr.View) error {
 		err := Turn.Scan(v, KindCnv, ecr.ID{}, func(id ecr.ID, tv TurnValue) error {
 			seen, seqs = append(seen, id), append(seqs, tv.Seq)
 			if len(seen) > 1 {
@@ -227,7 +237,7 @@ func TestScanSeqHost(t *testing.T) {
 		t.Errorf("Turn.Scan yields %v with %v; want %v with the values at seq %d, [10 11 12]", seen, seqs, ids, at)
 	}
 	seen, seqs = nil, nil
-	err = h.Store.View(bg, func(v *ecr.View) error {
+	err = h.Store().View(bg, func(v *ecr.View) error {
 		at = v.Seq()
 		return Turn.Scan(v, KindCnv, ecr.ID{}, func(id ecr.ID, tv TurnValue) error {
 			seen, seqs = append(seen, id), append(seqs, tv.Seq)

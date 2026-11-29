@@ -12,9 +12,12 @@ import (
 // cnv that holds a Turn, in eid order, with the value that was flushed, and no arc, while Turn.Iter answers from the
 // engine, which serves the All kinds cnv and arc: every cnv and arc that holds a Turn, with its flushed value.
 func TestScanHost(t *testing.T) {
+	ownerStore, err := ecr.CreateStore(bg, filepath.Join(t.TempDir(), "llm.db"))
+	if err != nil {
+		t.Fatalf("CreateStore: %v", err)
+	}
 	h, err := ecr.Open(bg, ecr.Options{
-		Path:     filepath.Join(t.TempDir(), "llm.db"),
-		Create:   true,
+		Store:    ownerStore,
 		Catalog:  Catalog(),
 		Minter:   &countMinter{},
 		DeedKind: ecr.MustCode("ded"),
@@ -37,7 +40,7 @@ func TestScanHost(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Flush: %v", err)
 	}
-	seq, err := Turn.Iter(h.Engine)
+	seq, err := Turn.Iter(h.Engine())
 	if err != nil {
 		t.Fatalf("Turn.Iter on the host's engine: %v, want the engine's answer", err)
 	}
@@ -67,7 +70,7 @@ func TestScanHost(t *testing.T) {
 		t.Errorf("Turn.Iter on the host's engine yields %v, want %v", iterated, all)
 	}
 	var got []ecr.ID
-	if err := h.Store.View(bg, func(v *ecr.View) error {
+	if err := h.Store().View(bg, func(v *ecr.View) error {
 		return Turn.Scan(v, KindCnv, ecr.ID{}, func(id ecr.ID, tv TurnValue) error {
 			got = append(got, id)
 			if tv.Seq != 10 && tv.Seq != 12 {

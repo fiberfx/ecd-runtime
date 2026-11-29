@@ -50,14 +50,12 @@ func TestOpenHeld(t *testing.T) {
 
 	second := o
 	second.Create, second.Minter = false, &countMinter{calls: 1000}
-	h2, err := ecr.Open(bg, second)
+	s2, err := ecr.OpenStore(bg, second.Path)
 	if err == nil {
-		h2.Close()
+		s2.Close()
 	}
-	if !errors.Is(err, ecr.ErrHeld) || !strings.HasPrefix(fmt.Sprint(err), "ecr: open: ") ||
-		!strings.Contains(fmt.Sprint(err), o.Path) {
-		t.Fatalf("a second Open of a held store: %v; want an error that begins with \"ecr: open: \", names %s and "+
-			"matches ErrHeld", err, o.Path)
+	if !errors.Is(err, ecr.ErrHeld) || !strings.Contains(fmt.Sprint(err), o.Path) {
+		t.Fatalf("a second OpenStore of a held store: %v; want an error that names %s and matches ErrHeld", err, o.Path)
 	}
 	buf.Set(buf.Spawn(kindAll), cidOne, []byte("bob-lace"))
 	if res := flushOK(t, h); res.Seq != 2 {
@@ -66,8 +64,8 @@ func TestOpenHeld(t *testing.T) {
 	if err := h.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	h2 = mustOpen(t, second)
-	if at := h2.Engine.At(); at != 2 {
+	h2 := mustOpen(t, second)
+	if at := h2.Engine().At(); at != 2 {
 		t.Errorf("the second Open after the first Host's Close: engine at %d; want 2", at)
 	}
 }

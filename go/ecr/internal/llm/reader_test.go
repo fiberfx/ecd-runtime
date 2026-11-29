@@ -17,7 +17,11 @@ import (
 func TestReaderRead(t *testing.T) {
 	var _ store.Viewer = (*sqlite.Reader)(nil)
 	path := filepath.Join(t.TempDir(), "llm.db")
-	h, err := ecr.Open(bg, ecr.Options{Path: path, Create: true, Catalog: Catalog(), Minter: &countMinter{},
+	ownerStore, err := ecr.CreateStore(bg, path)
+	if err != nil {
+		t.Fatalf("CreateStore: %v", err)
+	}
+	h, err := ecr.Open(bg, ecr.Options{Store: ownerStore, Catalog: Catalog(), Minter: &countMinter{},
 		DeedKind: ecr.MustCode("ded")})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -101,7 +105,7 @@ func TestReaderRead(t *testing.T) {
 	}
 	same := func(when string) {
 		t.Helper()
-		owner, reader := read(t, h.Store), read(t, r)
+		owner, reader := read(t, h.Store()), read(t, r)
 		if reader.at != owner.at || !maps.Equal(reader.cnv, owner.cnv) || len(reader.cnv) != len(cids) {
 			t.Errorf("ReadCnv of the reader %s: seq %d, %+v; the owner answers %d, %+v", when, reader.at, reader.cnv,
 				owner.at, owner.cnv)

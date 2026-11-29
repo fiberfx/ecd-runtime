@@ -210,10 +210,10 @@ func TestIter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	iterLines("in the host", h.Engine)
+	iterLines("in the host", h.Engine())
 	var seqs []uint64
 	var deeds [][]ecr.Deed
-	err = h.Store.View(bg, func(v *ecr.View) error {
+	err = h.Store().View(bg, func(v *ecr.View) error {
 		return v.Log(0, func(seq uint64, _ int64, d ecr.Deed) error {
 			if n := len(seqs); n == 0 || seqs[n-1] != seq {
 				seqs, deeds = append(seqs, seq), append(deeds, nil)
@@ -345,15 +345,19 @@ func TestOtherSystem(t *testing.T) {
 // TestMessageServed holds that message answers from an engine that serves msg: a message the engine does not hold
 // is absent, not found (row AP-08).
 func TestMessageServed(t *testing.T) {
-	e, err := ecrtest.NewModel(chat.Catalog(sys))
+	// A host on the model of ecrtest: msg is an All kind, Warm once Open hydrated it, so the model serves it.
+	st, err := ecr.CreateStore(bg, filepath.Join(t.TempDir(), "chat.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer e.Close()
-	if err := e.Hydrate(chat.KindMsg(sys), 0, noRows{}); err != nil { // msg is an All kind: Warm once hydrated, so the model serves it
+	h, err := ecr.Open(bg, ecr.Options{Store: st, Catalog: chat.Catalog(sys), Minter: &countMinter{sys: sys},
+		DeedKind: deedKind, Engine: ecrtest.NewModel})
+	if err != nil {
+		st.Close()
 		t.Fatal(err)
 	}
-	a := &app{h: &ecr.Host{Engine: e}, sys: sys, out: io.Discard}
+	defer h.Close()
+	a := &app{h: h, sys: sys, out: io.Discard}
 	id, err := ecr.FromParts(sys, chat.CodeMsg, 1795271400000, 1, 1)
 	if err != nil {
 		t.Fatal(err)
