@@ -193,11 +193,10 @@ var LessonText lessonTextHandle
 // store holds whole and no engine holds.
 type lessonTextHandle struct{}
 
-// Get returns a copy of the lesson_text of id, read from the store s at one seq. An entity that holds no
-// lesson_text answers nil, false and nil; every other error of s is returned with false.
-func (lessonTextHandle) Get(s ecd.BodyReader, id eid.ID) ([]byte, bool, error) {
-	_, b, ok, err := s.Body(id, CIDLessonText, nil)
-	return b, ok, err
+// Get returns a copy of the lesson_text of id, read from the view v at v.Seq(). An entity that holds no
+// lesson_text answers nil, false and nil; every other error of v is returned.
+func (lessonTextHandle) Get(v *ecd.View, id eid.ID) ([]byte, bool, error) {
+	return v.Body(id, CIDLessonText, nil)
 }
 
 // Has reports whether id holds the lesson_text, from the presence that e keeps. Absent answers false and nil;
@@ -232,11 +231,10 @@ var Figures figuresHandle
 // whole and no engine holds.
 type figuresHandle struct{}
 
-// Get returns a copy of the figures of id, read from the store s at one seq. An entity that holds no figures
-// answers nil, false and nil; every other error of s is returned with false.
-func (figuresHandle) Get(s ecd.BodyReader, id eid.ID) ([]byte, bool, error) {
-	_, b, ok, err := s.Body(id, CIDFigures, nil)
-	return b, ok, err
+// Get returns a copy of the figures of id, read from the view v at v.Seq(). An entity that holds no figures
+// answers nil, false and nil; every other error of v is returned.
+func (figuresHandle) Get(v *ecd.View, id eid.ID) ([]byte, bool, error) {
+	return v.Body(id, CIDFigures, nil)
 }
 
 // Has reports whether id holds the figures, from the presence that e keeps. Absent answers false and nil; every
@@ -313,32 +311,30 @@ func GetEch(e ecd.Engine, id eid.ID) (EchEntity, bool, error) {
 	return v, true, nil
 }
 
-// ReadEch reads the whole entities ids of the kind ech from the store s, from one read transaction, and returns
-// the store's seq and each entity that is alive and holds every required component, by eid; an entity absent
-// from the map is not alive, or not whole. ids may be in any order and may repeat. An id of another kind
-// answers an error that matches ecd.ErrKind before any read; a stored value that does not decode answers an
-// error that matches ecd.ErrValue and names the entity and the component; every other error of s is returned.
-func ReadEch(s ecd.StoreReader, ids []eid.ID) (uint64, map[eid.ID]EchEntity, error) {
+// ReadEch reads the whole entities ids of the kind ech from the view v and returns each entity that is alive
+// and holds every required component, by eid, at v.Seq(); an entity absent from the map is not alive, or not
+// whole. ids may be in any order and may repeat. An id of another kind answers an error that matches
+// ecd.ErrKind before any read; a stored value that does not decode answers an error that matches ecd.ErrValue
+// and names the entity and the component; every other error of v is returned.
+func ReadEch(v *ecd.View, ids []eid.ID) (map[eid.ID]EchEntity, error) {
 	for _, id := range ids {
 		if id.System() != System || id.Kind() != CodeEch {
-			return 0, nil, fmt.Errorf("lesson: ReadEch: %v is not of the kind ech: %w", id, ecd.ErrKind)
+			return nil, fmt.Errorf("lesson: ReadEch: %v is not of the kind ech: %w", id, ecd.ErrKind)
 		}
 	}
 	m := make(map[eid.ID]EchEntity, len(ids))
-	at, err := readEntities(s, KindEch, ids, 1, memberEch, m)
-	if err != nil {
-		return 0, nil, err
+	if err := readEntities(v, KindEch, ids, 1, memberEch, m); err != nil {
+		return nil, err
 	}
-	return at, m, nil
+	return m, nil
 }
 
-// ReadEchOne reads the whole entity id of the kind ech from the store s as ReadEch does, and returns the
-// store's seq, the entity and true; an entity that is not alive, or not whole, answers the seq, the zero
-// EchEntity and false.
-func ReadEchOne(s ecd.StoreReader, id eid.ID) (uint64, EchEntity, bool, error) {
-	at, m, err := ReadEch(s, []eid.ID{id})
-	v, ok := m[id]
-	return at, v, ok, err
+// ReadEchOne reads the whole entity id of the kind ech from the view v as ReadEch does, and returns the entity
+// and true; an entity that is not alive, or not whole, answers the zero EchEntity and false.
+func ReadEchOne(v *ecd.View, id eid.ID) (EchEntity, bool, error) {
+	m, err := ReadEch(v, []eid.ID{id})
+	x, ok := m[id]
+	return x, ok, err
 }
 
 // memberEch decodes the row r into v when r holds a component that the kind ech lists, and reports whether it
@@ -497,20 +493,17 @@ func readValue[T any, P decoder[T]](e ecd.Engine, id eid.ID, c ecd.CID, v *T) er
 	return err
 }
 
-// readEntities reads the stored values of the entities ids of kind k from s, from one read transaction, and
-// returns the store's seq. member decodes each row of an entity into the entity's T and reports whether the row
-// holds a component that the kind lists and whether that component is required; m receives each entity that
-// holds the required components, of which there are required, and at least one listed component. A value that
-// does not decode stops the read with an error that names the entity and the component; every other error of s
-// is returned.
-func readEntities[T any](s ecd.StoreReader, k ecd.Kind, ids []eid.ID, required int, member func(v *T, r *ecd.Row) (bool, bool, error), m map[eid.ID]T) (uint64, error) {
-	var at uint64
-	err := s.Rows(k, ids, func(seq uint64, src ecd.RowSource) error {
-		at = seq
+// readEntities reads the stored values of the entities ids of kind k from the view v. member decodes each row
+// of an entity into the entity's T and reports whether the row holds a component that the kind lists and
+// whether that component is required; m receives each entity that holds the required components, of which there
+// are required, and at least one listed component. A value that does not decode stops the read with an error
+// that names the entity and the component; every other error of v is returned unchanged.
+func readEntities[T any](v *ecd.View, k ecd.Kind, ids []eid.ID, required int, member func(x *T, r *ecd.Row) (bool, bool, error), m map[eid.ID]T) error {
+	return v.Rows(k, ids, func(src ecd.RowSource) error {
 		var (
 			r      ecd.Row
 			id     eid.ID
-			v      T
+			x      T
 			n, req int // the listed components of id read so far, and the required ones among them
 		)
 		for {
@@ -520,14 +513,14 @@ func readEntities[T any](s ecd.StoreReader, k ecd.Kind, ids []eid.ID, required i
 			}
 			if !ok || r.Entity != id {
 				if n > 0 && req == required {
-					m[id] = v
+					m[id] = x
 				}
 				if !ok {
 					return nil
 				}
-				id, v, n, req = r.Entity, *new(T), 0, 0
+				id, x, n, req = r.Entity, *new(T), 0, 0
 			}
-			listed, isRequired, err := member(&v, &r)
+			listed, isRequired, err := member(&x, &r)
 			if err != nil {
 				return fmt.Errorf("lesson: read of %v: %w", r.Entity, err)
 			}
@@ -539,10 +532,6 @@ func readEntities[T any](s ecd.StoreReader, k ecd.Kind, ids []eid.ID, required i
 			}
 		}
 	})
-	if err != nil {
-		return 0, err
-	}
-	return at, nil
 }
 
 // decodeMember sets the value p from its codec bytes b. An error names the component name.

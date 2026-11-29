@@ -13,7 +13,7 @@ const bbase = `{"format": 1, "package": "tst", "system": "tst", "kinds": [{"code
 
 // TestBodyGen holds criterion A1 of story 46 (row BD-01): a catalog that declares components of the form "body", one
 // with no cap and one with a cap, is not refused, and Generate writes for each a handle whose Set takes a []byte and
-// whose SetString takes a string, each of any length up to the cap, whose Get reads the store, the catalog entry of
+// whose SetString takes a string, each of any length up to the cap, whose Get reads a view, the catalog entry of
 // form ecd.Body with the cap as its Size, and the cap: MaxBody, 1 MiB, for the body that names none. The violating
 // half: a body with a type, with fields or with a cap out of range, a cap on a component, a body that a kind lists and
 // a body marked as a query are each refused, naming the path.
@@ -30,7 +30,7 @@ func TestBodyGen(t *testing.T) {
 		"func (textHandle) Set(b *rt.Buffer, r rt.Ref, v []byte) error {",
 		"\tif len(v) > CapText {\n\t\treturn errCap(\"text\", len(v), CapText)\n\t}\n\tb.Set(r, CIDText, v)\n",
 		"func (h figuresHandle) SetString(b *rt.Buffer, r rt.Ref, s string) error {",
-		"func (figuresHandle) Get(s ecd.BodyReader, id eid.ID) ([]byte, bool, error) {",
+		"func (figuresHandle) Get(v *ecd.View, id eid.ID) ([]byte, bool, error) {\n\treturn v.Body(id, CIDFigures, nil)\n}",
 		"func (textHandle) Has(e ecd.Engine, id eid.ID) (bool, error) { return has(e, id, CIDText) }",
 	} {
 		if !strings.Contains(string(out), want) {

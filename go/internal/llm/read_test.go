@@ -230,6 +230,7 @@ func TestRead(t *testing.T) {
 	t.Run("jacquard", func(t *testing.T) { readWhole(t, jacquard.New) })
 	t.Run("kind", readKindRefused)
 	t.Run("length", readLength)
+	t.Run("V26-08", readView)
 }
 
 // TestScanAt runs the generated Turn.ScanAt over a scanner of the stored values: it yields what Turn.Scan yields and
