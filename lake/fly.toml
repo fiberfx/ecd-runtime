@@ -1,0 +1,49 @@
+# fly.toml - ecr-lake, the door: DuckDB 2.0.0 over a read-only ECR store copy behind bearer tokens (ecr_lake rung 1).
+#
+# NOT DEPLOYED — a deploy is the Operator's explicit go. It replaces what the app jonnify serves today.
+# Rollback is Fly's previous release by image digest: read it first with `fly releases -a jonnify --image`, then
+# `fly deploy -a jonnify --image <previous digest>`.
+# Secrets: LAKE_ACCESS, the access table (header name, token_sha256, scopes, not_after, disabled; README.md), is set
+# by the Operator with `fly secrets set`; it holds token hashes only, and no token or hash belongs in this file.
+# The sizes are what jonnify runs (rung 1, decision 6): fra, one shared CPU, 256 MB, one machine always running.
+app = 'jonnify'
+primary_region = 'fra'
+
+[build]
+  dockerfile = "Dockerfile"
+
+[deploy]
+  strategy = "rolling"
+
+[env]
+  PORT = "8080"
+  LAKE_STORE = "/srv/lake/store.db"
+  LAKE_EXTENSIONS = "/srv/lake/extensions"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = 'stop'
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ['app']
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 200
+    hard_limit = 250
+
+[[http_service.checks]]
+  grace_period = "10s"
+  interval = "30s"
+  method = "GET"
+  path = "/healthz"
+  timeout = "5s"
+
+kill_signal = "SIGTERM"
+kill_timeout = 10
+
+[[vm]]  # shared-cpu-1x at 256 MB, as jonnify runs
+  cpu_kind = 'shared'
+  cpus = 1
+  memory_mb = 256
