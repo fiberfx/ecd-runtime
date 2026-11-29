@@ -28,15 +28,15 @@
 #            and after Close; each store draws its own identity, stable on every call
 #   R28-05p  plant: Catalog answers the record itself, not a copy (store/mem/mem.go; R28-05_the_record)
 #   R28-05q  plant: the lineage is never drawn (store/mem/mem.go; R28-05_the_identity)
-#   ST-18m   TestConformance/ST-18 (go/store/mem): the record equals ecd.Record(cat) in CID order with its digest,
+#   CF-18m   TestConformance/ST-18 (go/store/mem): the record equals ecd.Record(cat) in CID order with its digest,
 #            Compare is nil, a resized or dropped component is refused with ErrCatalog naming it
-#   ST-18p   plant: mem's Catalog drops its first component (store/mem/mem.go; ST-18)
-#   ST-18q   plant: mem's New records no component (store/mem/mem.go; ST-18)
-#   ST-18s   plant on the suite: ST-18's record check is inverted (store/storetest/catalog.go; ST-18)
-#   ST-19m   TestConformance/ST-19 (go/store/mem): the identity is stable across calls and a Commit; two stores
+#   CF-18p   plant: mem's Catalog drops its first component (store/mem/mem.go; ST-18)
+#   CF-18q   plant: mem's New records no component (store/mem/mem.go; ST-18)
+#   CF-18s   plant on the suite: ST-18's record check is inverted (store/storetest/catalog.go; ST-18)
+#   CF-19m   TestConformance/ST-19 (go/store/mem): the identity is stable across calls and a Commit; two stores
 #            differ; mem has no Reopen, so the reopen half is logged, not checked
-#   ST-19p   plant: mem's Identity draws a new identity on each call (store/mem/mem.go; ST-19)
-#   ST-19q   plant: the store id is never drawn (store/mem/mem.go; ST-19)
+#   CF-19p   plant: mem's Identity draws a new identity on each call (store/mem/mem.go; ST-19)
+#   CF-19q   plant: the store id is never drawn (store/mem/mem.go; ST-19)
 #
 # r28_plant id expect mod pkg test case file sedexpr: as v26_plant in 9b-v26.sh: copies /w/go, applies the one-line
 # sed to go/<file> in the copy and runs only the named test of package pkg in module directory go/<mod>. KILLED: the
@@ -122,19 +122,19 @@ r28_plant R28-05p "TestCatalogIdentity/R28-05_the_record fails on the plant" . .
 r28_plant R28-05q "TestCatalogIdentity/R28-05_the_identity fails on the plant" . ./store/mem/ TestCatalogIdentity \
   R28-05_the_identity store/mem/mem.go 's/^\trand\.Read(id\.Lineage\[:\])$/\t_ = id.Lineage/'
 
-go_row ST-18m r28 "TestConformance/ST-18 of go/store/mem rc=0" /w/go test -run '^TestConformance$/^ST-18$' ./store/mem/
-r28_plant ST-18p "TestConformance/ST-18 of go/store/mem fails on the plant" . ./store/mem/ TestConformance ST-18 \
+go_row CF-18m r28 "TestConformance/ST-18 of go/store/mem rc=0" /w/go test -run '^TestConformance$/^ST-18$' ./store/mem/
+r28_plant CF-18p "TestConformance/ST-18 of go/store/mem fails on the plant" . ./store/mem/ TestConformance ST-18 \
   store/mem/mem.go \
   's/return ecd\.CatalogRecord{Components: slices\.Clone(s\.rec\.Components)}/return ecd.CatalogRecord{Components: slices.Clone(s.rec.Components[1:])}/'
-r28_plant ST-18q "TestConformance/ST-18 of go/store/mem fails on the plant" . ./store/mem/ TestConformance ST-18 \
+r28_plant CF-18q "TestConformance/ST-18 of go/store/mem fails on the plant" . ./store/mem/ TestConformance ST-18 \
   store/mem/mem.go 's/s := &Store{rec: ecd\.Record(cat), id: newIdentity()}/s := \&Store{id: newIdentity()}/'
-r28_plant ST-18s "TestConformance/ST-18 of go/store/mem fails on the plant" . ./store/mem/ TestConformance ST-18 \
+r28_plant CF-18s "TestConformance/ST-18 of go/store/mem fails on the plant" . ./store/mem/ TestConformance ST-18 \
   store/storetest/catalog.go \
   's/if !slices\.Equal(got\.Components, want) || !slices\.IsSortedFunc/if slices.Equal(got.Components, want) || !slices.IsSortedFunc/'
-go_row ST-19m r28 "TestConformance/ST-19 of go/store/mem rc=0" /w/go test -run '^TestConformance$/^ST-19$' ./store/mem/
-r28_plant ST-19p "TestConformance/ST-19 of go/store/mem fails on the plant" . ./store/mem/ TestConformance ST-19 \
+go_row CF-19m r28 "TestConformance/ST-19 of go/store/mem rc=0" /w/go test -run '^TestConformance$/^ST-19$' ./store/mem/
+r28_plant CF-19p "TestConformance/ST-19 of go/store/mem fails on the plant" . ./store/mem/ TestConformance ST-19 \
   store/mem/mem.go 's/func (s \*Store) Identity() store\.Identity { return s\.id }/func (s *Store) Identity() store.Identity { return newIdentity() }/'
-r28_plant ST-19q "TestConformance/ST-19 of go/store/mem fails on the plant" . ./store/mem/ TestConformance ST-19 \
+r28_plant CF-19q "TestConformance/ST-19 of go/store/mem fails on the plant" . ./store/mem/ TestConformance ST-19 \
   store/mem/mem.go 's/^\trand\.Read(id\.StoreID\[:\])$/\t_ = id.StoreID/'
 
 # car B's rows follow
@@ -152,7 +152,7 @@ r28_plant ST-19q "TestConformance/ST-19 of go/store/mem fails on the plant" . ./
 #   R28-10   TestSchemaV3/R28-10 (go/sqlite): Create and Open validate the record and the identity
 #   R28-10p  plant: the CHECK (one = 1) of _store is dropped (sqlite/store.go)
 #   R28-10q  plant: Open admits a _store of two rows (sqlite/store.go)
-#   SC-SQ28  TestConformance (go/sqlite): the suite on SQLite, ST-18 and ST-19 among its rows
+#   CF-SQ28  TestConformance (go/sqlite): the suite on SQLite, ST-18 and ST-19 among its rows
 go_row R28-06 r28 "TestSchemaV3/R28-06 of go/sqlite rc=0" /w/go/sqlite test -run '^TestSchemaV3$/^R28-06$' .
 go_row R28-07 r28 "TestSchemaV3/R28-07 of go/sqlite rc=0" /w/go/sqlite test -run '^TestSchemaV3$/^R28-07$' .
 go_row R28-08 r28 "TestSchemaV3/R28-08 of go/sqlite rc=0" /w/go/sqlite test -run '^TestSchemaV3$/^R28-08$' .
@@ -170,7 +170,7 @@ r28_plant R28-10p "TestSchemaV3/R28-10 fails on the plant" sqlite . TestSchemaV3
   's/^  one      INTEGER NOT NULL PRIMARY KEY CHECK (one = 1),$/  one      INTEGER NOT NULL PRIMARY KEY,/'
 r28_plant R28-10q "TestSchemaV3/R28-10 fails on the plant" sqlite . TestSchemaV3 R28-10 sqlite/store.go \
   's/if count != 1 {/if count < 1 {/'
-go_row SC-SQ28 r28 "TestConformance of go/sqlite rc=0" /w/go/sqlite test -run '^TestConformance$' .
+go_row CF-SQ28 r28 "TestConformance of go/sqlite rc=0" /w/go/sqlite test -run '^TestConformance$' .
 
 # car C's rows follow
 #
