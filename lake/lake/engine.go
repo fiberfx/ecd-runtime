@@ -38,14 +38,16 @@ type Duck struct {
 	db    *sql.DB
 	conn  *sql.Conn
 	token string
+	ext   string // the sqlite extension's version, read at Open
 }
 
 var _ Engine = (*Duck)(nil)
 
 // Open opens the engine of decision 5: an in-memory DuckDB with threads=1, memory_limit=128MB, autoinstall and
 // autoload off and extDir as its extension directory; then, once and in this order, LOAD sqlite, ATTACH the store
-// READ_ONLY as ecr, SET enable_external_access=false and SET lock_configuration=true. It reads the Lake-Tokens value
-// ecr:<store>=<seq> once, after them.
+// READ_ONLY as ecr, SET enable_external_access=false and SET lock_configuration=true. Between LOAD and ATTACH it reads
+// the sqlite extension's version from duckdb_extensions(), which scans the extension directory and so cannot run
+// once external access is off; after them it reads the Lake-Tokens value ecr:<store>=<seq> once.
 func Open(storePath, extDir string) (*Duck, error) {
 	v := url.Values{}
 	v.Set("threads", "1")
@@ -65,8 +67,17 @@ func Open(storePath, extDir string) (*Duck, error) {
 		return nil, fmt.Errorf("lake: open: %w", err)
 	}
 	d := &Duck{db: db, conn: conn}
+	if _, err := conn.ExecContext(ctx, "LOAD sqlite"); err != nil {
+		d.Close()
+		return nil, fmt.Errorf("lake: open: LOAD sqlite: %w", err)
+	}
+	err = conn.QueryRowContext(ctx, `SELECT extension_version FROM duckdb_extensions()
+WHERE (extension_name = 'sqlite' OR list_contains(aliases, 'sqlite')) AND loaded`).Scan(&d.ext)
+	if err != nil {
+		d.Close()
+		return nil, fmt.Errorf("lake: open: the sqlite extension is not loaded: %w", err)
+	}
 	for _, q := range []string{
-		"LOAD sqlite",
 		"ATTACH " + quote(storePath) + " AS ecr (TYPE sqlite, READ_ONLY)",
 		"SET enable_external_access = false",
 		"SET lock_configuration = true",
@@ -93,16 +104,21 @@ func (d *Duck) Close() error {
 	return errors.Join(d.conn.Close(), d.db.Close())
 }
 
-// Ping answers DuckDB's version, after a read of the attached copy proves the sqlite extension answers.
+// Ping answers "<DuckDB's version> sqlite <the extension's version>", as "v2.0.0 sqlite <ext>", only when a read of
+// ecr._store finds its one row: the attached copy answers, and only the loaded sqlite extension reads it.
 func (d *Duck) Ping(ctx context.Context) (string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var version string
 	var stores int64
-	if err := d.conn.QueryRowContext(ctx, `SELECT version(), (SELECT count(*) FROM ecr._store)`).Scan(&version, &stores); err != nil {
-		return "", err
+	err := d.conn.QueryRowContext(ctx, `SELECT version(), (SELECT count(*) FROM ecr._store)`).Scan(&version, &stores)
+	if err != nil {
+		return "", fmt.Errorf("lake: ping: %w", err)
 	}
-	return version, nil
+	if stores != 1 {
+		return "", fmt.Errorf("lake: ping: ecr._store holds %d rows, want 1", stores)
+	}
+	return version + " sqlite " + d.ext, nil
 }
 
 // View answers the named view, or ErrUnknownView.
