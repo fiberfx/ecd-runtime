@@ -17,7 +17,11 @@ import (
 // goroutine at a time: a View made while another View of the same Reader runs, from its callback or from another
 // goroutine, answers an error that matches store.ErrNested at once and never waits. A goroutine that reads
 // concurrently opens a Reader of its own.
-type Reader struct{ s *Store }
+type Reader struct {
+	s     *Store
+	id    store.Identity // the identity in _store of a store of version 3, read at OpenReader
+	known bool           // the store is of version 3, and id is its identity
+}
 
 var _ store.Reader = (*Reader)(nil)
 
@@ -27,10 +31,13 @@ var _ store.Reader = (*Reader)(nil)
 // whose journal mode is not wal, or whose user version is neither the store's, 3, nor 2, is refused with an error
 // that matches ErrSchema and left as it is. A store of user version 2, which Open refuses, is read as one of version
 // 3: its entity, state, deed and deed_body tables are those of version 3, so a view answers Log, Rows, Scan and Body
-// on both, and a rebuild reads a store of version 2 through it. The Reader answers no record and no identity. The
-// connection is open when OpenReader returns. ctx bounds the open's work. On a store that no owner holds, SQLite
-// makes the -wal and -shm files that a WAL reader needs when they are absent, and leaves them after Close; in a
-// folder it cannot write, with no -shm file, OpenReader fails.
+// on both, and a rebuild reads a store of version 2 through it. On a store of version 3, OpenReader reads the store's
+// identity from _store, once, which Identity answers, and refuses a missing table of the three that describe the
+// store, a _store that does not hold exactly one row and an identity that is not 16 bytes a half, with an error that
+// matches ErrSchema; a store of version 2 has no identity. The Reader answers no record. The connection is open when
+// OpenReader returns. ctx bounds the open's work. On a store that no owner holds, SQLite makes the -wal and -shm
+// files that a WAL reader needs when they are absent, and leaves them after Close; in a folder it cannot write, with
+// no -shm file, OpenReader fails.
 func OpenReader(ctx context.Context, path string) (*Reader, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("sqlite: open reader: %w", err)
@@ -46,12 +53,28 @@ func OpenReader(ctx context.Context, path string) (*Reader, error) {
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: open reader: %w", medium(err))
 	}
-	if err := check(ctx, r, "open reader", true); err != nil {
+	v, err := check(ctx, r, "open reader", true)
+	if err != nil {
 		r.Close()
 		return nil, err
 	}
-	return &Reader{s: &Store{r: r, path: abs}}, nil
+	rd := &Reader{s: &Store{r: r, path: abs}}
+	if v == version {
+		if rd.id, err = identity(ctx, r, "open reader"); err != nil {
+			r.Close()
+			return nil, err
+		}
+		rd.known = true
+	}
+	return rd, nil
 }
+
+// Identity answers the identity of the store, its store id and its lineage, that OpenReader read from _store, and
+// true, on a store of version 3; on a store of version 2, which keeps no identity, it answers the zero Identity and
+// false. A rebuild of the store passes the identity on, so that the new store keeps the store id and names this
+// lineage as its parent, or the zero Identity for a store of version 2. The answer is the same on every call and
+// after Close.
+func (r *Reader) Identity() (store.Identity, bool) { return r.id, r.known }
 
 // View is Store.View on the reader: f reads one read transaction at one seq, and f's error comes back unchanged.
 func (r *Reader) View(ctx context.Context, f func(v *ecd.View) error) error { return r.s.View(ctx, f) }
