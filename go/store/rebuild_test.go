@@ -366,9 +366,12 @@ func TestRebuild(t *testing.T) {
 		}); err != nil || !one || old {
 			t.Fatalf("A in the rebuilt store: component 1 %v, component 7 %v, %v; want true, false, nil", one, old, err)
 		}
-		_, err = dst.Hydrate(bg, rbModel(t, rbCatalog(false)), rbCatalog(false))
-		if !errors.Is(err, ecd.ErrCold) || !strings.Contains(err.Error(), fmt.Sprint(c)) {
-			t.Fatalf("Hydrate of the rebuilt store: %v; want an error that matches ErrCold and names C", err)
+		e := rbModel(t, rbCatalog(false))
+		if _, err = dst.Hydrate(bg, e, rbCatalog(false)); err != nil {
+			t.Fatalf("Hydrate of the rebuilt store: %v; want nil, C hydrated as present (S4)", err)
+		}
+		if _, err := e.Get(c, rbOne, nil); !errors.Is(err, ecd.ErrAbsent) {
+			t.Fatalf("Get of C's component 1 after Hydrate: %v; want an error that matches ErrAbsent", err)
 		}
 	})
 

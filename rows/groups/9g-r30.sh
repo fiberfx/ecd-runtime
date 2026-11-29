@@ -17,7 +17,7 @@
 #   R30-02   TestRebuild/R30-02 (go/store): a source of ms 0 is stamped within the replay's window
 #   R30-02p  plant: mem's CommitAt stamps no time for ms 0 (store/mem/mem.go)
 #   R30-03   TestRebuild/R30-03 (go/store): component 7 dropped: its ops skipped, a deed left with no op kept at its
-#            seq and Ord, a seq of such a deed alone kept, and the entity left with no value refuses Hydrate (ErrCold)
+#            seq and Ord, a seq of such a deed alone kept, and the entity left with no value hydrates as present (S4, rung 31: Get answers ErrAbsent)
 #   R30-03p  plant: the drop filter is skipped (store/rebuild.go)
 #   R30-03q  plant: a deed left with no op is dropped (store/rebuild.go)
 #   R30-04   TestRebuild/R30-04 (go/store): an undeclared CID refused with ErrCatalog naming seq, deed and CID, the

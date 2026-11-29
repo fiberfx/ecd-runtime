@@ -148,12 +148,13 @@ func logOrder(t *testing.T, open Factory, _ Options) {
 // readFidelity is row ST-07: what the reads answer of each shape of entity, read through Rows, Scan and Body. Of kind
 // aaa, A is never spawned; B holds only the body 9, of 70,000 bytes; C is alive with no component value; D held
 // component 1 and is destroyed; E holds the body 9 of length 0; G holds component 1 and the tag 3. Rows of all six
-// yield B's body whole, E's empty body and G's two rows, in eid order and then CID order, and none of A, C and D.
+// yield B's body whole, C's presence row (S4), CID 0 and no value, E's empty body and G's two rows, in eid order and
+// then CID order, and none of A and D.
 // Scans of 9, 3 and 1 yield B and E, G's tag with no byte, and G alone. Body answers B's body appended to the dst it
 // is given; an empty value with true for E's body and G's tag, which append nothing to dst; no value for G's
 // component 2, and for component 1 of A, C and D. Violating case: the store tells the componentless C from the
 // absent A and the destroyed D by its state: a set on C commits, a set on A or D is Refused; and G, once both its
-// values are unset, is alive with no row, so a set on it commits.
+// values are unset, is alive with its presence row alone, so a set on it commits.
 func readFidelity(t *testing.T, open Factory, _ Options) {
 	s := open(t, catalog())
 	m := &minter{}
@@ -169,8 +170,8 @@ func readFidelity(t *testing.T, open Factory, _ Options) {
 		outcomes(ecd.Committed, ecd.Committed, ecd.Committed, ecd.Committed, ecd.Committed), 1)
 	commitWant(t, s, "destroy D", m.deeds(t, ops(destroyOp(d))), outcomes(ecd.Committed), 2)
 
-	want := []storedRow{{id: b, cid: cidText, value: tb}, {id: e, cid: cidText}, {id: g, cid: cidOne, value: vg},
-		{id: g, cid: cidMark}}
+	want := []storedRow{{id: b, cid: cidText, value: tb}, {id: c}, {id: e, cid: cidText},
+		{id: g, cid: cidOne, value: vg}, {id: g, cid: cidMark}}
 	if got := rowsOf(t, s, kindAll, g, e, d, c, b, a); !sameRows(got, want) {
 		t.Fatalf("Rows of A, B, C, D, E and G: %v; want %v", got, want)
 	}
@@ -216,8 +217,8 @@ func readFidelity(t *testing.T, open Factory, _ Options) {
 		outcomes(ecd.Committed), 3)
 	commitWant(t, s, "unset G's values", m.deeds(t, ops(unsetOp(g, cidOne), unsetOp(g, cidMark))),
 		outcomes(ecd.Committed), 4)
-	if got := rowsOf(t, s, kindAll, g); len(got) != 0 {
-		t.Fatalf("Rows of G with both its values unset: %v; want none", got)
+	if got := rowsOf(t, s, kindAll, g); !sameRows(got, []storedRow{{id: g}}) {
+		t.Fatalf("Rows of G with both its values unset: %v; want its presence row alone", got)
 	}
 	commitWant(t, s, "a set on G with no value", m.deeds(t, ops(setOp(g, cidTwo, val(7, 6)))), outcomes(ecd.Committed), 5)
 }

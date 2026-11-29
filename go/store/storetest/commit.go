@@ -55,7 +55,8 @@ func outcomesAndSeq(t *testing.T, open Factory, _ Options) {
 // Ords 0 to 4: deed 0 spawns P and sets it; deed 1 spawns Q, sets it, then sets the destroyed X; deed 2 spawns R with
 // no component; deed 3 carries the eid of X's spawn deed and spawns S with a value; deed 4 sets P's component 2. They
 // answer Committed, Refused, Committed, Conflict and Committed, at seq 3. Log(2) yields deeds 0, 2 and 4 with their
-// Ords, so the gaps at 1 and 3 are kept, byte for byte. Rows of P, Q, R, S and X yield P's two values alone.
+// Ords, so the gaps at 1 and 3 are kept, byte for byte. Rows of P, Q, R, S and X yield P's two values and R's
+// presence row (S4), CID 0 and no value.
 // Violating case: the refused and the Conflict deed left nothing, not even the refused deed's eid: a deed with that
 // eid that spawns Q, and a deed that spawns S, both commit at seq 4.
 func mixedOutcomes(t *testing.T, open Factory, _ Options) {
@@ -78,7 +79,7 @@ func mixedOutcomes(t *testing.T, open Factory, _ Options) {
 		outcomes(ecd.Committed, ecd.Refused, ecd.Committed, ecd.Conflict, ecd.Committed), 3)
 	sameLog(t, "Log(2)", readLog(t, s, 2), []logged{{seq: 3, deed: group[0]}, {seq: 3, deed: group[2]},
 		{seq: 3, deed: group[4]}})
-	want := []storedRow{{id: p, cid: cidOne, value: vp}, {id: p, cid: cidTwo, value: v2}}
+	want := []storedRow{{id: p, cid: cidOne, value: vp}, {id: p, cid: cidTwo, value: v2}, {id: r}}
 	if got := rowsOf(t, s, kindAll, p, q, r, sp, x); !sameRows(got, want) {
 		t.Fatalf("Rows of P, Q, R, S and X after the mixed group: %v; want %v", got, want)
 	}
