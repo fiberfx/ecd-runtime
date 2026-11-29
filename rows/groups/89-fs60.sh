@@ -69,10 +69,10 @@ go_row FS-01 fs60 "TestSpawned rc=0" /w/go test -run '^TestSpawned$' ./rt/
 fs60_plant FS-01p "TestSpawned/refs fails on the plant" . ./rt/ TestSpawned refs rt/spawned.go \
   's/if s\.buf != ref\.buf || s\.epoch != ref\.epoch {/if s.buf != ref.buf {/'
 fs60_plant FS-01q "TestSpawned/conflict fails on the plant" . ./rt/ TestSpawned conflict rt/spawned.go \
-  's/if r\.Outcomes\[s\.ord\] != ecd\.Committed {/if false {/'
+  's/if r\.Outcomes\[s\.ord\] != ecd\.Committed {/if r.Outcomes[s.ord] != ecd.Committed \&\& false {/'
 fs60_plant FS-01r "TestSpawned/model fails on the plant" . ./rt/ TestSpawned model rt/spawned.go \
   's/return s\.ids\[ref\.n\], nil/return s.ids[len(s.ids)-1-int(ref.n)], nil/'
 
 go_row FS-02 fs60 "TestSpawnedLog rc=0" /w/go/sqlite test -run '^TestSpawnedLog$' .
 fs60_plant FS-02p "TestSpawnedLog/refused fails on the plant" sqlite . TestSpawnedLog refused rt/spawned.go \
-  's/if r\.Outcomes\[s\.ord\] != ecd\.Committed {/if false {/'
+  's/if r\.Outcomes\[s\.ord\] != ecd\.Committed {/if r.Outcomes[s.ord] != ecd.Committed \&\& false {/'

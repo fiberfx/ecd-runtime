@@ -121,7 +121,7 @@ st44_plant LK-03p "TestCreateStale fails on the plant" sqlite . TestCreateStale 
   's/range \[\]string{path, path + "-wal", path + "-shm"}/range []string{path}/'
 go_row LK-04 st44 "TestLockUnwritable rc=0" /w/go/sqlite test -run '^TestLockUnwritable$' .
 st44_plant LK-04p "TestLockUnwritable fails on the plant" sqlite . TestLockUnwritable sqlite/lock_unix.go \
-  's/^\(\t*\)return nil, err \/\/ names the lock file and the cause$/\1return nil, ErrHeld/'
+  's/^\(\t*\)return nil, err \/\/ names the lock file and the cause$/\1return nil, store.ErrHeld/'
 st44_plant LK-04q "TestLockUnwritable fails on the plant" sqlite . TestLockUnwritable sqlite/store.go "$st44_nolock"
 go_row LK-05 st44 "TestOpenHeld rc=0" /w/go/ecr test -run '^TestOpenHeld$' .
 st44_plant LK-05p "TestOpenHeld fails on the plant" ecr . TestOpenHeld sqlite/lock_unix.go "$st44_flock"
@@ -147,7 +147,7 @@ st44_plant RD-05p "TestOpenReader fails on the plant" ecr . TestOpenReader ecr/r
   's/^func OpenReader(ctx context\.Context, path string) (\*Reader, error) { return sqlite\.OpenReader(ctx, path) }$/func OpenReader(ctx context.Context, path string) (*Reader, error) { return nil, ErrHeld }/'
 
 go_row NG-01 st44 "TestNested rc=0" /w/go/sqlite test -run '^TestNested$' .
-st44_plant NG-01p "TestNested fails on the plant" sqlite . TestNested sqlite/store.go \
+st44_plant NG-01p "TestView (V26-10) fails on the plant" sqlite . TestView sqlite/store.go \
   's/^\(\t*\)if !s\.busy\.CompareAndSwap(false, true) {$/\1if !s.busy.CompareAndSwap(false, true) \&\& false {/'
 st44_plant NG-01q "TestNested fails on the plant" sqlite . TestNested sqlite/store.go \
   's/^func (s \*Store) leave() { s\.busy\.Store(false) }$/func (s *Store) leave() { s.busy.Store(true) }/'
