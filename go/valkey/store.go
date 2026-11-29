@@ -31,7 +31,7 @@ type Options struct {
 	// DefaultLease; a lease below 30 ms is refused.
 	Lease time.Duration
 	// Bound is how long a command waits for its reply once it was handed to the server; 0 is half the lease, at most
-	// 10 s. It must be below Lease.
+	// 10 s. It must be at least 10 ms and below Lease.
 	Bound time.Duration
 }
 

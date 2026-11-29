@@ -18,7 +18,7 @@ import (
 )
 
 // resolve answers the lease and the bound of o: a Lease of 0 is DefaultLease, and a Bound of 0 is half the lease, at
-// most 10 s. A lease below 30 ms, a negative bound and a bound not below the lease are refused.
+// most 10 s. A lease below 30 ms, a bound below 10 ms and a bound not below the lease are refused.
 func (o Options) resolve() (lease, bound time.Duration, err error) {
 	lease, bound = o.Lease, o.Bound
 	if lease == 0 {
@@ -30,13 +30,16 @@ func (o Options) resolve() (lease, bound time.Duration, err error) {
 	switch {
 	case lease < minLease:
 		return 0, 0, fmt.Errorf("a lease of %v, below %v", lease, minLease)
-	case bound < 0:
-		return 0, 0, fmt.Errorf("a bound of %v, below 0", bound)
+	case bound < minBound:
+		return 0, 0, fmt.Errorf("a bound of %v, below %v", bound, minBound)
 	case bound >= lease:
 		return 0, 0, fmt.Errorf("a bound of %v, not below the lease of %v", bound, lease)
 	}
 	return lease, bound, nil
 }
+
+// minBound is the shortest bound Options admits: Create's WAITAOF waits half of it, at least the 1 ms WAITAOF takes.
+const minBound = 10 * time.Millisecond
 
 // newEnough reports whether v, a valkey_version (major.minor.patch, digits), is 9.2.0 or later, the first whose EXEC
 // takes conditions.
