@@ -18,7 +18,10 @@ import (
 const sqlRows = `SELECT e.id, s.cid, s.value FROM entity e LEFT JOIN state s ON s.id = e.id
 WHERE e.id >= ?1 AND e.id < ?2 AND (s.id IS NOT NULL OR e.gone IS NULL) ORDER BY e.id, s.cid`
 
-const sqlEntity = `SELECT id, cid, value FROM state WHERE id = ?1 ORDER BY cid`
+// sqlEntity reads the stored values of one live entity in CID order, with a row whose cid and value are NULL when it
+// holds no component value. ?1 is the eid.
+const sqlEntity = `SELECT n.id, s.cid, s.value FROM entity n LEFT JOIN state s ON s.id = n.id
+WHERE n.id = ?1 AND (s.id IS NOT NULL OR n.gone IS NULL) ORDER BY s.cid`
 
 // sqlBodyValue reads the stored value of one component of one entity. ?1 is the eid and ?2 the cid.
 const sqlBodyValue = `SELECT value FROM state WHERE id = ?1 AND cid = ?2`
@@ -35,13 +38,12 @@ WHERE d.seq > ?1 AND d.seq <= ?2 ORDER BY d.seq, d.ord`
 // seq, so that a new engine takes it with no kind loaded. Hydrating an All kind makes the engine serve it from memory;
 // a row read from the store allocates nothing, and its Value is valid until the next row, so the engine copies it.
 // A row of a body of cat names the body's presence with a nil Value: no body's value is read for the engine, which
-// holds a body as a tag, so an entity that holds only bodies is named by their rows and loads.
+// holds a body as a tag, so an entity that holds only bodies is named by their rows and loads. A live entity with no
+// component value is named by its presence row, CID 0 and a nil Value, in its eid order, and loads with no component
+// (S4).
 //
-// A kind that holds a live entity with no component value cannot be hydrated, since no Row can name the entity
-// (decision 21): its rows end with an error that names the entity and matches ecd.ErrCold, which the engine's Hydrate
-// returns with no change to the engine, as for any error of its source (E7), and the kind stays Cold; the host reads
-// it through a View. An error stops, rolls the transaction back and is returned wrapped with its kind, or with
-// "start" for e.Start; for a kind with a live entity with no component value it is that refusal. A busy store answers
+// An error stops, rolls the transaction back and is returned wrapped with its kind, or with "start" for e.Start. A
+// busy store answers
 // an error that matches store.ErrBusy, as a View and a Commit do. ctx is checked before the transaction begins and
 // between kinds, never inside a kind's rows: a ctx done then stops Hydrate with an error that matches ctx.Err(), and
 // the kinds loaded before stay loaded. Hydrate returns the seq. A Hydrate from the callback of a View answers an error
@@ -147,8 +149,8 @@ func (s *snapshot) Seq() uint64 { return s.seq }
 
 // Rows calls f once with a RowSource of the stored values of the entities ids of kind k, sorted and unique as the
 // View hands them, in eid order, then CID order: one query per entity, on a statement prepared once. An entity that
-// is not alive, or alive with no component value, yields no row. The source is valid only until f returns. An error
-// of f is returned unchanged.
+// is not alive yields no row, and one alive with no component value its presence row, CID 0 and a nil Value (S4).
+// The source is valid only until f returns. An error of f is returned unchanged.
 func (s *snapshot) Rows(k ecd.Kind, ids []eid.ID, f func(src ecd.RowSource) error) error {
 	stmt, err := s.tx.Prepare(sqlEntity)
 	if err != nil {
@@ -316,8 +318,7 @@ func rowsSQL(cat *ecd.Catalog) string {
 }
 
 // hydrate loads the rows of kind k, read through c with the query q of rowsSQL, into e at seq. The statement is
-// finalized however far e reads it. When the rows end with the refusal of a live entity with no component value,
-// hydrate returns that refusal, whatever e answers.
+// finalized however far e reads it.
 func hydrate(c *cconn, e ecd.Engine, k ecd.Kind, seq uint64, q string) error {
 	stmt, err := c.prepare(q)
 	if err != nil {
@@ -331,16 +332,12 @@ func hydrate(c *cconn, e ecd.Engine, k ecd.Kind, seq uint64, q string) error {
 	if err := c.bind(stmt, 2, r.Hi[:]); err != nil {
 		return err
 	}
-	src := &cRows{c: c, stmt: stmt}
-	err = e.Hydrate(k, seq, src)
-	if src.empty != nil {
-		return src.empty
-	}
-	return err
+	return e.Hydrate(k, seq, &cRows{c: c, stmt: stmt})
 }
 
-// rowSource yields the rows of one query of sqlEntity or sqlScan. A NULL value yields a nil Value. An error of the
-// query passes through medium.
+// rowSource yields the rows of one query of sqlEntity or sqlScan. A NULL value yields a nil Value, and a NULL cid,
+// sqlEntity's row of a live entity with no component value, the entity's presence row, CID 0 and a nil Value. An
+// error of the query passes through medium.
 type rowSource struct{ rows *sql.Rows }
 
 func (s rowSource) Next(r *ecd.Row) (bool, error) {
@@ -348,7 +345,7 @@ func (s rowSource) Next(r *ecd.Row) (bool, error) {
 		return false, medium(s.rows.Err())
 	}
 	var id, value []byte
-	var cid int64
+	var cid sql.NullInt64
 	if err := s.rows.Scan(&id, &cid, &value); err != nil {
 		return false, medium(err)
 	}
@@ -356,10 +353,14 @@ func (s rowSource) Next(r *ecd.Row) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if cid < 0 || cid > math.MaxUint16 {
-		return false, fmt.Errorf("sqlite: cid %d: %w", cid, ErrSchema)
+	if !cid.Valid {
+		*r = ecd.Row{Entity: e} // the presence row of a live entity with no component value
+		return true, nil
 	}
-	*r = ecd.Row{Entity: e, CID: ecd.CID(cid), Value: value}
+	if cid.Int64 < 0 || cid.Int64 > math.MaxUint16 {
+		return false, fmt.Errorf("sqlite: cid %d: %w", cid.Int64, ErrSchema)
+	}
+	*r = ecd.Row{Entity: e, CID: ecd.CID(cid.Int64), Value: value}
 	return true, nil
 }
 

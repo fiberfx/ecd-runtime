@@ -3,7 +3,6 @@ package sqlite_test
 import (
 	"bytes"
 	"errors"
-	"strings"
 	"testing"
 
 	eid "github.com/fiberfx/ecd-id/go"
@@ -51,9 +50,9 @@ func (e *spyHydrate) Hydrate(k ecd.Kind, at uint64, src ecd.RowSource) error {
 // the body 9, Store.Hydrate of the All kind aaa loads P, which holds component 1 and a body of 100 KB, and Y, which holds
 // only a body of 50 KB: the kind is Warm with both entities, each holds the body as the engine keeps it, with no byte,
 // and every row of the body given to the engine has a Value of length 0. Rows reads the body whole, and a Touched
-// entity's rows from Rows, a body among them, make it resident with the body held. The violating half: once aaa also
-// holds X, alive with no component value and no body, Store.Hydrate refuses aaa with ErrCold naming X, as row AD-07s
-// holds.
+// entity's rows from Rows, a body among them, make it resident with the body held. Once aaa also holds X, alive with
+// no component value and no body, Store.Hydrate names X by its presence row (S4): aaa is Warm with P, Y and X, and X
+// holds neither component 1 nor the body.
 func TestHydrateBody(t *testing.T) {
 	cat := bodyCatalog()
 	one := *cat
@@ -106,10 +105,14 @@ func TestHydrateBody(t *testing.T) {
 	commitWant(t, s, "spawn X with no set", deedsOf(t, m, ops(spawnOp(x))), committed, 2)
 	for _, ec := range engineCases {
 		en := openEngine(t, ec, cat)
-		_, err := s.Hydrate(bg, en, &one)
-		if !errors.Is(err, ecd.ErrCold) || !strings.Contains(err.Error(), x.String()) || en.State(kindAll) != ecd.Cold {
-			t.Fatalf("%s: Hydrate of aaa with X: %v, aaa %v; want an error that matches ErrCold and names X %v, aaa Cold",
-				ec.name, err, en.State(kindAll), x)
+		if _, err := s.Hydrate(bg, en, &one); err != nil || en.State(kindAll) != ecd.Warm || entities(en, kindAll) != 3 {
+			t.Fatalf("%s: Hydrate of aaa with X: %v, aaa %v with %d entities; want nil and Warm with P, Y and X", ec.name,
+				err, en.State(kindAll), entities(en, kindAll))
+		}
+		for _, c := range []ecd.CID{cidOne, cidText} {
+			if _, err := en.Get(x, c, nil); !errors.Is(err, ecd.ErrAbsent) {
+				t.Fatalf("%s: Get(X, %d): %v; want ErrAbsent", ec.name, c, err)
+			}
 		}
 	}
 }

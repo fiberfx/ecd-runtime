@@ -143,6 +143,10 @@ type Deed struct {
 
 // Row is one stored component value, as hydration reads it. Value belongs to the RowSource that filled the Row: the
 // source may overwrite it on its next call of Next, and an engine must not retain it after Hydrate returns.
+// A presence row, Row{Entity: id, CID: 0, Value: nil}, names an entity alive with no component value: CID 0 is never
+// declared, since CIDs start at 1. Store.Hydrate and View.Rows yield one for such an entity in its eid order, and an
+// engine's Hydrate makes the entity resident with no component, so that Get of any component of it answers ErrAbsent
+// and a query with an empty All matches it as any entity (S4).
 type Row struct {
 	Entity eid.ID
 	CID    CID
@@ -225,7 +229,8 @@ type Engine interface {
 	// Hydrate loads rows read from the store at seq at, which must equal At(); a new engine
 	// (At() == 0, no kind loaded) takes At() = at. For an All kind, src holds every row of k and
 	// the kind becomes Warm. For a Touched kind, src holds the rows of the entities to make
-	// resident, as after a miss. All kinds start Cold; Touched kinds start Warm and empty.
+	// resident, as after a miss. All kinds start Cold; Touched kinds start Warm and empty. A presence row (see Row)
+	// makes its entity resident with no component value.
 	// Hydrate is all or nothing per call: a row of an undeclared CID, a row of a component with Pointers, which has
 	// no byte form, or a value of the wrong length refuses the
 	// call with an error that matches ErrOp, the kind stays as it was, and the engine does not become Stale. A row of

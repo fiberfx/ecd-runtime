@@ -606,10 +606,12 @@ func TestReaderConcurrent(t *testing.T) {
 	})
 }
 
-// TestHydrateModel holds row M27-08: Hydrate loads an All kind into the reference model at the store's seq, with the
-// values of the live entities, the presence of a tag and of a body, and no destroyed entity, after which the next
-// commit applies; a kind that holds a live entity with no component value is refused with ErrCold and stays Cold;
-// a catalog with no All kind starts the engine at the seq.
+// TestHydrateModel holds rows M27-08 and R31-06: Hydrate loads an All kind into the reference model at the store's
+// seq, with the values of the live entities, the presence of a tag and of a body, and no destroyed entity, after which
+// the next commit applies; a live entity with no component value is named by its presence row (S4), so the kind is
+// Warm with it, a Get of any component of it answers ErrAbsent and a query with no All lists it, and so is a Touched
+// entity with no component value in a view's Rows, which makes it resident; a destroyed entity and an eid the store
+// never held yield no row; a catalog with no All kind starts the engine at the seq.
 func TestHydrateModel(t *testing.T) {
 	t.Run("M27-08 an All kind loads at the store's seq", func(t *testing.T) {
 		s := mem.New(catalog())
@@ -658,25 +660,51 @@ func TestHydrateModel(t *testing.T) {
 			t.Fatalf("Get(Q, 1) after Apply: %x, %v; want %x", got, err, val(5))
 		}
 	})
-	t.Run("M27-08 a live entity with no component value refuses the kind", func(t *testing.T) {
+	t.Run("R31-06 a live entity with no component value loads by its presence row", func(t *testing.T) {
 		s := mem.New(catalog())
 		defer s.Close()
 		m := &minter{}
-		p, x := m.id(t, kindAll.Kind), m.id(t, kindAll.Kind)
-		commitWant(t, s, "spawn P, and X with no set", []ecd.Deed{deed(t, m, 0, spawn(p), set(p, cidOne, val(1)),
-			spawn(x))}, outcomes(ecd.Committed), 1)
-		en, err := model.New(catalog())
+		p, z, x := m.id(t, kindAll.Kind), m.id(t, kindAll.Kind), m.id(t, kindAll.Kind)
+		w, u := m.id(t, kindTouch.Kind), m.id(t, kindTouch.Kind)
+		commitWant(t, s, "spawn P, Z, X with no set, and W with no set", []ecd.Deed{deed(t, m, 0, spawn(p),
+			set(p, cidOne, val(1)), spawn(z), set(z, cidOne, val(2)), spawn(x), spawn(w))}, outcomes(ecd.Committed), 1)
+		commitWant(t, s, "destroy Z", []ecd.Deed{deed(t, m, 0, destroy(z))}, outcomes(ecd.Committed), 2)
+		cat := catalog()
+		cat.Queries = []ecd.QueryDef{{QID: 0, Name: "aaa not mark", Kinds: []ecd.Kind{kindAll},
+			None: []ecd.CID{cidMark}}}
+		en, err := model.New(cat)
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = s.Hydrate(bg, en, catalog())
-		if !errors.Is(err, ecd.ErrCold) || !strings.HasPrefix(err.Error(), "mem: hydrate kind") ||
-			!strings.Contains(err.Error(), x.String()) {
-			t.Fatalf("Hydrate: %v; want an error that begins %q, matches ErrCold and names X %v", err,
-				"mem: hydrate kind", x)
+		if seq, err := s.Hydrate(bg, en, cat); err != nil || seq != 2 || en.At() != 2 || en.State(kindAll) != ecd.Warm {
+			t.Fatalf("Hydrate: seq %d, %v, At() %d, State(aaa) %v; want 2, nil, 2, Warm", seq, err, en.At(),
+				en.State(kindAll))
 		}
-		if en.At() != 0 || en.State(kindAll) != ecd.Cold {
-			t.Fatalf("after the refusal: At() %d, State(aaa) %v; want 0, Cold", en.At(), en.State(kindAll))
+		for _, c := range []ecd.CID{cidOne, cidMark, cidText} {
+			if v, err := en.Get(x, c, nil); !errors.Is(err, ecd.ErrAbsent) {
+				t.Fatalf("Get(X, %d): %x, %v; want an error that matches ErrAbsent", c, v, err)
+			}
+		}
+		var a ecd.Answer
+		err = en.Query(0, nil, &a)
+		slices.SortFunc(a.IDs, eid.ID.Compare)
+		if err != nil || !slices.Equal(a.IDs, []eid.ID{p, x}) {
+			t.Fatalf("the query of aaa with no All and None [3]: %v, %v; want P %v and X %v, not the destroyed Z", a.IDs,
+				err, p, x)
+		}
+		err = s.View(bg, func(v *ecd.View) error {
+			return v.Rows(kindTouch, []eid.ID{w, u}, func(src ecd.RowSource) error {
+				return en.Hydrate(kindTouch, v.Seq(), src)
+			})
+		})
+		if err != nil {
+			t.Fatalf("Hydrate of W and U from a view's Rows: %v", err)
+		}
+		if v, err := en.Get(w, cidOne, nil); !errors.Is(err, ecd.ErrAbsent) {
+			t.Fatalf("Get(W, 1) after its presence row: %x, %v; want an error that matches ErrAbsent", v, err)
+		}
+		if v, err := en.Get(u, cidOne, nil); !errors.Is(err, ecd.ErrMiss) {
+			t.Fatalf("Get(U, 1), an eid the store never held: %x, %v; want an error that matches ErrMiss", v, err)
 		}
 	})
 	t.Run("M27-08 a catalog with no All kind starts the engine at the seq", func(t *testing.T) {

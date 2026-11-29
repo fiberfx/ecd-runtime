@@ -232,6 +232,12 @@ func (e *Engine) rows(k ecd.Kind, src ecd.RowSource) (map[eid.ID]map[ecd.CID][]b
 		if ecd.KindOf(r.Entity) != k {
 			return nil, fmt.Errorf("ark: row of %v among the rows of %v: %w", r.Entity, k, ecd.ErrKind)
 		}
+		if r.CID == 0 && len(r.Value) == 0 { // a presence row: the entity is alive with no component value (S4)
+			if got[r.Entity] == nil {
+				got[r.Entity] = map[ecd.CID][]byte{}
+			}
+			continue
+		}
 		def, ok := e.comps[r.CID]
 		if !ok {
 			return nil, fmt.Errorf("ark: row with CID %d is not declared: %w", r.CID, ecd.ErrOp)
@@ -260,8 +266,9 @@ func (e *Engine) rows(k ecd.Kind, src ecd.RowSource) (map[eid.ID]map[ecd.CID][]b
 // Hydrate loads the rows of src, read at seq at, into All kind k. The seq must equal At(), except that an engine
 // with no applied transaction, no hydration and no Start takes At() = at; any other seq answers ecd.ErrGap. A row of
 // another kind, a row of an undeclared CID, a tag's row with a value, a row of a component with Pointers and a row
-// whose value is not the Size of its component are refused. An error from src is returned, and a refused or failed
-// hydration changes nothing. The rows replace the kind's entities in a new Ark world, and the kind becomes Warm. A
+// whose value is not the Size of its component are refused. A presence row, CID 0 and no value, names an entity alive
+// with no component value (S4), which is spawned with no component. An error from src is returned, and a refused or
+// failed hydration changes nothing. The rows replace the kind's entities in a new Ark world, and the kind becomes Warm. A
 // panic makes the engine stale. A kind that the catalog does not declare answers ecd.ErrKind.
 func (e *Engine) Hydrate(k ecd.Kind, at uint64, src ecd.RowSource) (err error) {
 	if err := e.gate(); err != nil {

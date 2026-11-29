@@ -63,6 +63,7 @@ var rows = []row{
 	{"ST-18", catalogRecord},
 	{"ST-19", identity},
 	{"ST-20", rebuild},
+	{"ST-21", hydrateEmpty},
 }
 
 // Run runs every row of the suite over the stores that open makes, each as a subtest of t named by its id. o.Reopen

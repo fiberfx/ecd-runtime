@@ -45,8 +45,8 @@
 //
 // Hydrate reads one state and loads each All kind of the catalog, in catalog order, from the entities of the kind's
 // eid range in eid order, then CID order. A row of a body of the catalog has a nil value, and so does a row of a value
-// of length 0. A kind that holds a live entity with no component value is refused with an error that names the
-// entity and matches ecd.ErrCold (decision 21), as in SQLite.
+// of length 0. A live entity with no component value is named by its presence row, CID 0 and a nil value
+// (ecd.Row), as in SQLite, and so is it in a view's Rows.
 //
 // # Costs
 //

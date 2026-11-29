@@ -356,6 +356,12 @@ func (m *Model) rows(k ecd.Kind, src ecd.RowSource) (map[eid.ID]map[ecd.CID][]by
 		if ecd.KindOf(r.Entity) != k {
 			return nil, fmt.Errorf("model: row of %v among the rows of %v: %w", r.Entity, k, ecd.ErrKind)
 		}
+		if r.CID == 0 && len(r.Value) == 0 { // a presence row: the entity is alive with no component value (S4)
+			if got[r.Entity] == nil {
+				got[r.Entity] = map[ecd.CID][]byte{}
+			}
+			continue
+		}
 		def, ok := m.comps[r.CID]
 		if !ok {
 			return nil, fmt.Errorf("model: row with CID %d is not declared: %w", r.CID, ecd.ErrOp)
@@ -387,7 +393,8 @@ func (m *Model) rows(k ecd.Kind, src ecd.RowSource) (map[eid.ID]map[ecd.CID][]by
 // Hydrate loads the rows of src, read at seq at, into kind k. The seq must equal At(), except that a model with
 // no applied transaction, no hydration and no Start takes At() = at; any other seq answers ecd.ErrGap. A row of another
 // kind, a row of an undeclared CID, a tag's row with a value, a row of a component with Pointers and a row whose value
-// is not the Size of its component are refused. An error from src is returned, and a refused or failed hydration
+// is not the Size of its component are refused. A presence row, CID 0 and no value, names an entity alive with no
+// component value (S4). An error from src is returned, and a refused or failed hydration
 // changes nothing. For an All kind the rows replace the kind's entities and the kind becomes Warm. For a
 // Touched kind the entities of the rows become resident and replace their earlier values. A panic makes the
 // model stale.

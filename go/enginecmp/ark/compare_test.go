@@ -227,7 +227,7 @@ func (p *acPlan) want() string {
 // acSim drives an engine that ark.New builds and a model with the same seeded random calls. A store, a model that
 // holds both kinds whole, receives each transaction that both accept and supplies the rows of each hydration. The
 // calls keep to the domain on which the model is the reference: a transaction touches only entities that the store
-// holds, and an entity that holds no component leaves the ledger when its kind is hydrated, since no row can name it.
+// holds, and an entity that holds no component stays in the ledger when its kind is hydrated, named by its presence row.
 //
 //	warm    the kinds that are hydrated
 //	live    the entities that the store holds and that a transaction may touch, in creation order
@@ -596,10 +596,11 @@ func (s *acSim) compareStats(step int) {
 }
 
 // rowsOf returns the rows that the store holds for the entities ids: one row for each component of an entity, in
-// the order of acCIDs. An entity that holds no component has no row.
+// the order of acCIDs. An entity that holds no component has its presence row, CID 0 and no value (S4).
 func (s *acSim) rowsOf(ids []eid.ID) []ecd.Row {
 	var rows []ecd.Row
 	for _, id := range ids {
+		n := len(rows)
 		for _, c := range acCIDs[:6] {
 			v, err := s.store.Get(id, c, nil)
 			if errors.Is(err, ecd.ErrAbsent) {
@@ -610,12 +611,12 @@ func (s *acSim) rowsOf(ids []eid.ID) []ecd.Row {
 			}
 			rows = append(rows, ecd.Row{Entity: id, CID: c, Value: v})
 		}
+		if len(rows) == n {
+			rows = append(rows, ecd.Row{Entity: id})
+		}
 	}
 	return rows
 }
-
-// bare reports whether the store holds the entity id with no component. A hydration cannot carry such an entity.
-func (s *acSim) bare(id eid.ID) bool { return len(s.rowsOf([]eid.ID{id})) == 0 }
 
 // hydrate calls Hydrate of the kind k at seq at with the rows on the engine and on the model, and requires the same
 // class, the same sentinels and the same At, and sets loaded when the class is nil. It returns the class.
@@ -632,8 +633,8 @@ func (s *acSim) hydrate(step int, k ecd.Kind, at uint64, rows []ecd.Row) string 
 }
 
 // hydrateAll hydrates a kind from the store at the seq of the engine: a Cold kind when one exists, and otherwise,
-// one time in three, a kind that is Warm, whose entities the rows replace. An entity that holds no component is not in
-// the rows, so it leaves the ledger.
+// one time in three, a kind that is Warm, whose entities the rows replace. An entity that holds no component is named
+// by its presence row and stays in the ledger.
 func (s *acSim) hydrateAll(step int) {
 	s.t.Helper()
 	var pool []ecd.Kind
@@ -653,7 +654,6 @@ func (s *acSim) hydrateAll(step int) {
 		s.t.Fatalf("seed %d step %d: Hydrate of %v from the store answers %q, want nil", s.seed, step, k, got)
 	}
 	s.warm[k] = true
-	s.live = slices.DeleteFunc(s.live, func(id eid.ID) bool { return ecd.KindOf(id) == k && s.bare(id) })
 	s.counts["hydrate all"]++
 }
 

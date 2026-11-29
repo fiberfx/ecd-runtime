@@ -91,7 +91,8 @@ func (en *Engine) Evict(k ecd.Kind, ids []eid.ID) error {
 // that is not declared, a row of a pointer-holding component, and a row whose value is not exactly the
 // component's size (a tag's value is empty) answer an error that matches ecd.ErrOp and names the kind, the eid,
 // the CID, the length got and the length wanted; an error of src is returned wrapped. A row of a body names the
-// body's presence: its value, of any length, is not kept.
+// body's presence: its value, of any length, is not kept. A presence row, CID 0 and no value, names an entity alive
+// with no component value (S4): the entity becomes resident in the empty archetype of the kind.
 //
 // The Budget of an All kind, when above 0, is applied before any change. While the rows are read, stage keeps a
 // lower bound of the kind's Bytes after the hydration and answers ecd.ErrBudget at the first row that takes it
@@ -258,6 +259,13 @@ func (en *Engine) stage(k ecd.Kind, at uint64, limit int64, src ecd.RowSource) (
 		if ecd.KindOf(r.Entity) != k {
 			return nil, fmt.Errorf("jacquard: row of %s among the rows of %v: %w", r.Entity, k, ecd.ErrKind)
 		}
+		if r.CID == 0 && len(r.Value) == 0 {
+			low += en.present(out, &cur, r.Entity) // a presence row: the entity holds no component value
+			if low > limit && limit > 0 {
+				return nil, fmt.Errorf("%w: kind %v over %d bytes at the presence row of %s", ecd.ErrBudget, k, limit, r.Entity)
+			}
+			continue
+		}
 		c, ok := en.byCID[r.CID]
 		if !ok {
 			return nil, fmt.Errorf("%w: row of %s with CID %d, which is not declared", errOp, r.Entity, r.CID)
@@ -287,6 +295,20 @@ func (en *Engine) stage(k ecd.Kind, at uint64, limit int64, src ecd.RowSource) (
 			return nil, fmt.Errorf("%w: kind %v over %d bytes at %s", ecd.ErrBudget, k, limit, r.Entity)
 		}
 	}
+}
+
+// present makes id the entity that cur reads, as the first row of an entity does, and adds no component to it, so that
+// an entity named by a presence row alone is staged in the table of the empty set. It returns the bytes that the
+// entity adds to stage's lower bound: indexEntityBytes for an entity not staged before, and 0 otherwise.
+func (en *Engine) present(s *hydStage, cur *hydEntity, id eid.ID) int64 {
+	if cur.open && id == cur.id {
+		return 0
+	}
+	en.flush(s, cur)
+	if s.open(cur, id) {
+		return 0
+	}
+	return indexEntityBytes
 }
 
 // open makes id the entity that cur reads, and reports whether id was staged before. An eid above every eid opened

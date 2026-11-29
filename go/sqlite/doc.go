@@ -98,10 +98,10 @@
 // kind's eid range in eid order, all in one read transaction on a connection of its own; the engine loads each kind at
 // that seq. The connection reads through SQLite's C interface, so a row allocates nothing and the engine's copy is
 // the hydration's only allocation of a value (G6). A row of a body of the catalog is read with a NULL value: it names
-// the body's presence, which the engine keeps as a tag's, and the value stays in the store, where Body reads it. A kind
-// that holds an entity alive with no component value, and no body, is refused with an error that matches
-// ecd.ErrCold, before the engine changes, and stays Cold. Hydrate reads no value of a Touched kind; a view's Rows
-// reads such values back for given entities. A view's Log yields the deeds above a seq up to the view's, in seq
+// the body's presence, which the engine keeps as a tag's, and the value stays in the store, where Body reads it. An
+// entity alive with no component value, and no body, is named by its presence row, CID 0 and a nil value (ecd.Row),
+// and the engine loads it with no component. Hydrate reads no value of a Touched kind; a view's Rows reads such
+// values back for given entities, and the presence row of each entity alive with no component value. A view's Log yields the deeds above a seq up to the view's, in seq
 // order, then Ord order, each with its commit time in Unix milliseconds, 0 for a stored time of 0, unknown.
 //
 // When the catalog has no All kind and the seq is above 0, Hydrate calls the engine's Start at the seq, so that a new
@@ -153,9 +153,8 @@
 //     history.
 //   - One state table of opaque values: no typed column, no store-routed query and no index per declared query.
 //     A value is stored whole, whatever its size.
-//   - An entity with no component value is alive in the store, but no hydration can name it: Hydrate refuses an All
-//     kind that holds one, and the kind stays Cold. An entity that holds only bodies is named by their rows.
-//   - A view's Rows yields no row both for an entity that is not alive and for one alive with no component value.
+//   - An entity with no component value is alive in the store and named by its presence row only: Hydrate and a
+//     view's Rows yield no other row for it. An entity that holds only bodies is named by their rows.
 //   - Conflict is answered only for a deed whose eid is committed; the first seq and Ord of that deed are not
 //     returned.
 //   - The lock is a flock of one machine: it does not hold across machines, and two hard links of one file, or a
