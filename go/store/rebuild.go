@@ -24,9 +24,11 @@ import (
 // dst.Catalog() declares. During the replay it refuses a Set or an Unset of a CID that dst.Catalog() does not declare
 // and drops does not name, with an error that matches ErrCatalog and names the seq, the deed and the CID; a deed whose
 // commit time differs from the time of the deeds before it of the same seq; and a deed that CommitAt answers other
-// than ecd.Committed. A refusal stops src. A gap in the seqs of src, or a dst that is not empty, answers an error of
-// CommitAt that matches ErrSeq, and an error of src is returned wrapped. On an error the seq is that of the last
-// transaction committed before it, 0 when none was, and dst keeps what was committed, so the caller discards dst.
+// than ecd.Committed, with an error that matches ErrReplay and names the seq, the deed and the outcome. A refusal
+// stops src. A gap in the seqs of src answers an error of CommitAt that matches ErrSeq and names the missing seq, a
+// dst that is not empty one that matches ErrSeq and says the seq is already committed, and an error of src is
+// returned wrapped. On an error the seq is that of the last transaction committed before it, 0 when none was, and
+// dst keeps what was committed, so the caller discards dst.
 func Rebuild(ctx context.Context, src DeedSource, dst Store, drops []ecd.CID) (seq uint64, err error) {
 	im, ok := dst.(Importer)
 	if !ok {
@@ -126,8 +128,8 @@ func (r *replay) flush() error {
 	}
 	for i, o := range out {
 		if o != ecd.Committed {
-			return r.refuse(fmt.Errorf("store: rebuild: seq %d, deed %v: answered %v, not Committed", r.seq,
-				r.group[i].ID, o))
+			return r.refuse(fmt.Errorf("store: rebuild: seq %d, deed %v: answered %v, not Committed: %w", r.seq,
+				r.group[i].ID, o, ErrReplay))
 		}
 	}
 	r.group = r.group[:0]

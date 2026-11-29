@@ -252,8 +252,9 @@ func rbRebuild(src store.Viewer, wrap func(store.DeedSource) store.DeedSource, d
 // rbPlain is a store that hides the CommitAt of the store it holds: a Store and no Importer.
 type rbPlain struct{ store.Store }
 
-// TestRebuild holds rows R30-01 to R30-04 and R30-09 on the store of package mem: store.Rebuild keeps the log of a
-// replay and its known times, stamps an unknown time, drops the named components and refuses what it cannot keep.
+// TestRebuild holds rows R30-01 to R30-04, R30-09 and F31-01 on the store of package mem: store.Rebuild keeps the log
+// of a replay and its known times, stamps an unknown time, drops the named components and refuses what it cannot
+// keep, with an error that says why.
 func TestRebuild(t *testing.T) {
 	// R30-01: a history of three seqs at known times, several deeds in a seq with Ords out of their slice order, traced
 	// deeds, a deed with no op, a tag, an unset and a destroy, rebuilt from a view's Log.
@@ -474,6 +475,35 @@ func TestRebuild(t *testing.T) {
 			}
 			empty(t, dst)
 		})
+	})
+
+	// F31-01: what a refusal of the replay says. A gap at seq 2 answers ErrSeq and says seq 2 is missing, a destination
+	// at seq 1 says seq 1 is already committed, and a deed that the destination refuses answers ErrReplay, not ErrSeq.
+	t.Run("F31-01", func(t *testing.T) {
+		m := &rbMinter{}
+		a, never := m.mint(t, rbKind.Kind), m.mint(t, rbKind.Kind)
+		ok := []rbEntry{{seq: 1, ms: rbBase, d: m.deed(t, 0, rbSpawn(a), rbSet(a, rbOne, rbVal(1)))}}
+		gap := []rbEntry{ok[0], {seq: 3, ms: rbBase, d: m.deed(t, 0, rbSet(a, rbOne, rbVal(3)))}}
+		dst := mem.New(rbCatalog(false))
+		defer dst.Close()
+		seq, err := store.Rebuild(bg, rbSource(gap), dst, nil)
+		if !errors.Is(err, store.ErrSeq) || seq != 1 || !strings.Contains(err.Error(), "seq 2 is missing") {
+			t.Fatalf("Rebuild of seqs 1 and 3: seq %d, %v; want 1 and an error that matches ErrSeq and says seq 2 is "+
+				"missing", seq, err)
+		}
+		seq, err = store.Rebuild(bg, rbSource(ok), dst, nil)
+		if !errors.Is(err, store.ErrSeq) || seq != 0 || !strings.Contains(err.Error(), "seq 1 is already committed") {
+			t.Fatalf("Rebuild into a store at seq 1: seq %d, %v; want 0 and an error that matches ErrSeq and says seq "+
+				"1 is already committed", seq, err)
+		}
+		refused := []rbEntry{ok[0], {seq: 2, ms: rbBase, d: m.deed(t, 0, rbSet(never, rbOne, rbVal(2)))}}
+		into := mem.New(rbCatalog(false))
+		defer into.Close()
+		seq, err = store.Rebuild(bg, rbSource(refused), into, nil)
+		if !errors.Is(err, store.ErrReplay) || errors.Is(err, store.ErrSeq) || seq != 1 {
+			t.Fatalf("Rebuild of a seq 2 whose deed the destination refuses: seq %d, %v; want 1 and an error that "+
+				"matches ErrReplay and not ErrSeq", seq, err)
+		}
 	})
 
 	// R30-09: mem to mem, compared through the suite's own capture of every read (SQLite's pairs run in go/sqlite).

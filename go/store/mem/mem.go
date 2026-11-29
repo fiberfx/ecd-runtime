@@ -202,9 +202,9 @@ func (s *Store) Commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome)
 // CommitAt commits as Commit does, only at the seq want and with the commit time ms, in Unix milliseconds, which Log
 // yields for every deed of the transaction: an ms of 0 means now, the time Commit stamps, and any other value is kept
 // as given. Before any deed is applied, a store whose seq plus one is not want refuses with an error that matches
-// store.ErrSeq and names both seqs, commits nothing and answers every deed ecd.Unknown. A want of 0, which no
-// transaction has, is always refused. With no deed CommitAt returns 0 and nil and claims no seq. CommitAt implements
-// store.Importer.
+// store.ErrSeq, commits nothing and answers every deed ecd.Unknown; the error names want and the store's next seq, and
+// says which seq is missing, that want is already committed, or that no transaction has seq 0. A want of 0 is always
+// refused. With no deed CommitAt returns 0 and nil and claims no seq. CommitAt implements store.Importer.
 func (s *Store) CommitAt(ctx context.Context, want uint64, ms int64, deeds []ecd.Deed,
 	out []ecd.Outcome) (seq uint64, err error) {
 	return s.commitIf(ctx, true, want, ms, deeds, out)
@@ -245,6 +245,20 @@ func unknown(out []ecd.Outcome) {
 	}
 }
 
+// seqError is the refusal of CommitAt at the seq want by a store whose next seq is next, a seq other than want: it
+// matches store.ErrSeq and names want, the store's next seq and the seq that is missing, already committed or 0.
+func seqError(want, next uint64) error {
+	switch {
+	case want == 0:
+		return fmt.Errorf("CommitAt at seq 0: no transaction has seq 0, the store's next seq is %d: %w", next,
+			store.ErrSeq)
+	case want < next:
+		return fmt.Errorf("CommitAt at seq %d: seq %d is already committed, the store's next seq is %d: %w", want,
+			want, next, store.ErrSeq)
+	}
+	return fmt.Errorf("CommitAt at seq %d: seq %d is missing, the store's next seq: %w", want, next, store.ErrSeq)
+}
+
 // commit runs the transaction of Commit, and refuses a transaction whose seq is not want when expect is true. Its
 // deeds get the commit time ms, or the time now when ms is 0. ctx is checked before the first deed and before the
 // state is published; nothing is published on an error.
@@ -256,7 +270,7 @@ func (s *Store) commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome,
 	cur := s.c.state.Load()
 	next := cur.seq + 1
 	if expect && next != want {
-		return 0, fmt.Errorf("the expected seq is %d and the transaction's seq %d: %w", want, next, store.ErrSeq)
+		return 0, seqError(want, next)
 	}
 	at := ms
 	if at == 0 {

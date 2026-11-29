@@ -168,10 +168,12 @@ func tombstones(t *testing.T, open Factory, _ Options) {
 // other seq, and a replay through it keeps eids, seqs, times and the log, as TestCommitAt holds it for SQLite.
 // CommitAt(1) on a new store with the time knownMs commits, and Log yields knownMs; on the store at seq 1, CommitAt of
 // 0, 1, 3 and 9 each answers an error that matches store.ErrSeq and names both seqs, returns 0, answers the deed
-// Unknown and commits nothing; CommitAt(7) of no deed returns 0 and nil; CommitAt(2) with the time 0 commits, and Log
-// yields a time stamped within the call. After a Commit of mixed outcomes at seq 3, and the destroy of an entity at
-// seq 4, a replay of Log(0) into a new store, one CommitAt per seq with the deeds and the time of that seq, answers
-// every deed Committed at its seq, and the new store answers the same seq, log, times, Rows, Scans and Bodies.
+// Unknown and commits nothing, and the error says "no transaction has seq 0" for 0, "seq 1 is already committed" for
+// 1 and "seq 2 is missing" for 3 and 9, the same words in every store; CommitAt(7) of no deed returns 0 and nil;
+// CommitAt(2) with the time 0 commits, and Log yields a time stamped within the call. After a Commit of mixed
+// outcomes at seq 3, and the destroy of an entity at seq 4, a replay of Log(0) into a new store, one CommitAt per seq
+// with the deeds and the time of that seq, answers every deed Committed at its seq, and the new store answers the
+// same seq, log, times, Rows, Scans and Bodies.
 // Violating case: a replay that misses seq 2 is refused at seq 3 with ErrSeq, and its log holds the deed of seq 1
 // alone. Skipped for a store that is not a store.Importer.
 func commitAt(t *testing.T, open Factory, _ Options) {
@@ -191,6 +193,8 @@ func commitAt(t *testing.T, open Factory, _ Options) {
 			len(l), firstMs(l), knownMs)
 	}
 	second := m.deeds(t, ops(spawnOp(b), setOp(b, cidText, text('b', 300))))
+	says := map[uint64]string{0: "no transaction has seq 0", 1: "seq 1 is already committed", 3: "seq 2 is missing",
+		9: "seq 2 is missing"} // what the refusal of each want says on the store at seq 1
 	for _, want := range []uint64{0, 1, 3, 9} {
 		out[0] = ecd.Committed
 		seq, err := im.CommitAt(bg, want, knownMs, second, out)
@@ -200,6 +204,9 @@ func commitAt(t *testing.T, open Factory, _ Options) {
 		}
 		if msg := err.Error(); !strings.Contains(msg, strconv.FormatUint(want, 10)) || !strings.Contains(msg, "2") {
 			t.Fatalf("CommitAt(%d) on a store at seq 1: %q; want an error that names %d and 2", want, msg, want)
+		}
+		if msg := err.Error(); !strings.Contains(msg, says[want]) {
+			t.Fatalf("CommitAt(%d) on a store at seq 1: %q; want an error that says %q", want, msg, says[want])
 		}
 		if l := readLog(t, s, 1); len(l) != 0 {
 			t.Fatalf("after CommitAt(%d) was refused, Log(1) yields %d deeds; want none", want, len(l))
