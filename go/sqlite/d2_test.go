@@ -310,8 +310,9 @@ func d2Reload(t *testing.T, file, wal []byte, want [][]ecd.Deed) uint64 {
 // spans several frames of the -wal, which the default wal_autocheckpoint of 1000 pages leaves uncheckpointed. With the
 // store open, its file and its -wal, not its -shm, are copied, and the copy's -wal is cut half-way through the page of
 // a frame of the last commit: its commit frame (R35-K3) or its first frame (R35-K3b). sqlite.Open of the copy answers
-// the seqs 1 to k, each whole with its deeds byte for byte, and k is d2Cut-1 or d2Cut. Violating case: a seq with a
-// deed missing, a gap in the seqs or a k below d2Cut-1 fails it.
+// the seqs 1 to d2Cut-1, each whole with its deeds byte for byte: the last commit, whose commit frame is incomplete
+// or absent, is not reloaded. The -wal must hold d2Cut commit frames exactly, so a commit frame padded into copies of
+// itself fails it. Violating case: a seq with a deed missing, a gap in the seqs or a seq other than d2Cut-1 fails it.
 func TestD2CutWAL(t *testing.T) {
 	path, s := newStoreOf(t, bodyCatalog())
 	m := &countMinter{}
@@ -335,8 +336,8 @@ func TestD2CutWAL(t *testing.T) {
 	}
 	file := files(t, path)
 	ps, commits := walCommits(t, wal)
-	if len(commits) < d2Cut {
-		t.Fatalf("the -wal holds %d commit frames; want at least %d", len(commits), d2Cut)
+	if len(commits) != d2Cut {
+		t.Fatalf("the -wal holds %d commit frames; want %d, one per commit", len(commits), d2Cut)
 	}
 	last := commits[len(commits)-1]                              // the commit frame of the last commit
 	first := commits[len(commits)-2] + 1                         // the first frame of the last commit
@@ -346,8 +347,8 @@ func TestD2CutWAL(t *testing.T) {
 	t.Run("R35-K3", func(t *testing.T) {
 		k := d2Reload(t, file, wal[:mid(last)], want)
 		t.Logf("cut at %d of %d bytes, inside frame %d, the commit frame: seq %d", mid(last), len(wal), last, k)
-		if k < n-1 || k > n {
-			t.Errorf("the copy cut inside the commit frame reloads the seqs 1 to %d; want 1 to %d or %d", k, n-1, n)
+		if k != n-1 {
+			t.Errorf("the copy cut inside the commit frame reloads the seqs 1 to %d; want 1 to %d", k, n-1)
 		}
 	})
 	t.Run("R35-K3b", func(t *testing.T) {
@@ -357,9 +358,9 @@ func TestD2CutWAL(t *testing.T) {
 		k := d2Reload(t, file, wal[:mid(first)], want)
 		t.Logf("cut at %d of %d bytes, inside frame %d, the first of the frames %d to %d of the last commit: seq %d",
 			mid(first), len(wal), first, first, last, k)
-		if k < n-1 || k >= n+1 {
-			t.Errorf("the copy cut inside the first frame of the last commit reloads the seqs 1 to %d; want 1 to %d or %d",
-				k, n-1, n)
+		if k+1 != n {
+			t.Errorf("the copy cut inside the first frame of the last commit reloads the seqs 1 to %d; want 1 to %d",
+				k, n-1)
 		}
 	})
 }

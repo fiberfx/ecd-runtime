@@ -17,11 +17,12 @@
 #   R35-K2p   plant: each seq must hold 4 deeds, not 5 (sqlite/d2_test.go; R35-K2)
 #   R35-K3    TestD2CutWAL/R35-K3 (go/sqlite): passes: the file and -wal of an open store of 10 commits, copied
 #             without the -shm, the -wal cut half-way through the page of the last commit's commit frame, open with
-#             sqlite.Open to the seqs 1 to k whole, k = 9 or 10
-#   R35-K3p   plant: k must be 10 (sqlite/d2_test.go; R35-K3); KILLED also shows that the cut lost the last commit
+#             sqlite.Open to the seqs 1 to 9 whole, exactly: the -wal holds 10 commit frames, no padded copy
+#   R35-K3p   plant: the reloaded seq must be 10, which a cut inside the last commit cannot give (sqlite/d2_test.go;
+#             R35-K3)
 #   R35-K3b   TestD2CutWAL/R35-K3b (go/sqlite): passes: the same copy, cut half-way through the first of the last
-#             commit's several frames (a body of 28 KiB), opens to the seqs 1 to k whole, k = 9 or 10
-#   R35-K3bp  plant: k must be 10 (sqlite/d2_test.go; R35-K3b)
+#             commit's several frames (a body of 28 KiB), opens to the seqs 1 to 9 whole, exactly
+#   R35-K3bp  plant: the reloaded seq must be 10 (sqlite/d2_test.go; R35-K3b)
 #
 # r35k_plant id expect mod pkg test case file sedexpr: as r34_plant in 9l-r34.sh: copies /w/go, applies the one-line
 # sed to go/<file> in the copy and runs only the named test of package pkg in module directory go/<mod>. KILLED: the
@@ -100,8 +101,8 @@ r35k_plant R35-K2p "TestD2KillMidCommit/R35-K2 fails on the plant" sqlite . Test
   sqlite/d2_test.go 's/reopened, d2Per, /reopened, d2Per-1, /'
 r35k_sub R35-K3 "TestD2CutWAL/R35-K3 passes: a cut in the last commit frame reloads whole seqs" TestD2CutWAL R35-K3
 r35k_plant R35-K3p "TestD2CutWAL/R35-K3 fails on the plant" sqlite . TestD2CutWAL R35-K3 \
-  sqlite/d2_test.go 's/if k < n-1 || k > n {/if k < n || k > n {/'
+  sqlite/d2_test.go 's/if k != n-1 {/if k != n {/'
 r35k_sub R35-K3b "TestD2CutWAL/R35-K3b passes: a cut in an earlier frame of the last commit reloads whole seqs" \
   TestD2CutWAL R35-K3b
 r35k_plant R35-K3bp "TestD2CutWAL/R35-K3b fails on the plant" sqlite . TestD2CutWAL R35-K3b \
-  sqlite/d2_test.go 's/if k < n-1 || k >= n+1 {/if k < n || k >= n+1 {/'
+  sqlite/d2_test.go 's/if k+1 != n {/if k != n {/'
