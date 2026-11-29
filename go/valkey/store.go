@@ -151,30 +151,3 @@ func isNotSent(err error) bool { return errors.Is(err, errNotSent) }
 
 // isDiscarded reports whether err is the error of a send whose EXEC answered Null or EXECABORT: a definite no-op.
 func isDiscarded(err error) bool { return errors.Is(err, errDiscarded) }
-
-// Commit is car C's (rung 37): it answers every deed ecd.Unknown and errNotBuilt.
-func (s *Store) Commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome) (uint64, error) {
-	for i := range out {
-		out[i] = ecd.Unknown
-	}
-	return 0, fmt.Errorf("valkey: commit: car C: %w", errNotBuilt)
-}
-
-// CommitAt is car C's (rung 37): it answers every deed ecd.Unknown and errNotBuilt.
-func (s *Store) CommitAt(ctx context.Context, want uint64, ms int64, deeds []ecd.Deed,
-	out []ecd.Outcome) (uint64, error) {
-	for i := range out {
-		out[i] = ecd.Unknown
-	}
-	return 0, fmt.Errorf("valkey: commit at: car C: %w", errNotBuilt)
-}
-
-// View is car D's (rung 37): it answers errNotBuilt.
-func (s *Store) View(ctx context.Context, f func(v *ecd.View) error) error {
-	return fmt.Errorf("valkey: view: car D: %w", errNotBuilt)
-}
-
-// Hydrate is car D's (rung 37): it answers errNotBuilt.
-func (s *Store) Hydrate(ctx context.Context, e ecd.Engine, cat *ecd.Catalog) (uint64, error) {
-	return 0, fmt.Errorf("valkey: hydrate: car D: %w", errNotBuilt)
-}
