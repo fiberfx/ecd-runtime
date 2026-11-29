@@ -1,8 +1,11 @@
 package gen
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
+
+	eid "github.com/fiberfx/ecd-id/go"
 )
 
 // The sections of a generated file, but its handles (emit_handle.go). Every section starts with a blank line that
@@ -69,23 +72,30 @@ func upperFirst(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
 // lowerFirst returns s with its first letter in lower case: the Go name "Session" gives "session".
 func lowerFirst(s string) string { return strings.ToLower(s[:1]) + s[1:] }
 
-// system writes the System of a registered catalog; a detached catalog has none.
+// codeValue returns the value of the code s, which Parse has accepted, as the literal of a typed constant: "0x" and four
+// hex digits, a code being 15 bits, so that the constants of a block align.
+func codeValue(s string) string {
+	c, _ := eid.ParseCode(s)
+	return fmt.Sprintf("0x%04x", uint64(c))
+}
+
+// system writes the System of a registered catalog as a typed constant; a detached catalog has none.
 func (p *printer) system() {
 	if p.c.Detached {
 		return
 	}
 	p.w("\n")
 	p.cm("System is the system of the catalog.")
-	p.w("var System = ", p.q("eid", "MustCode"), "(", strconv.Quote(p.c.System), ")\n")
+	p.w("const System ", p.q("eid", "Code"), " = ", codeValue(p.c.System), " // ", strconv.Quote(p.c.System), "\n")
 }
 
-// kindCodes writes the code of each kind, in file order.
+// kindCodes writes the code of each kind as a typed constant, in file order.
 func (p *printer) kindCodes() {
 	p.w("\n")
 	p.cm("The codes of the kinds of the catalog.")
-	p.w("var (\n")
+	p.w("const (\n")
 	for _, k := range p.c.Kinds {
-		p.w("\tCode", upperFirst(k.Code), " = ", p.q("eid", "MustCode"), "(", strconv.Quote(k.Code), ")\n")
+		p.w("\tCode", upperFirst(k.Code), " ", p.q("eid", "Code"), " = ", codeValue(k.Code), " // ", strconv.Quote(k.Code), "\n")
 	}
 	p.w(")\n")
 }
@@ -211,8 +221,7 @@ func (p *printer) textType(n int) {
 	p.w("type ", t, " struct {\n\tn uint8\n\tb [", ns, "]byte\n}\n\n")
 	p.cm("New"+t+" returns s as a "+t+". A string of more than "+ns+" bytes is refused with an error that matches",
 		ev+".")
-	p.w("func New", t, "(s string) (", t, ", error) {\n",
-		"\tvar t ", t, "\n",
+	p.w("func New", t, "(s string) (t ", t, ", err error) {\n",
 		"\tif len(s) > len(t.b) {\n",
 		"\t\treturn ", t, "{}, fmt.Errorf(\"%w: ", t, ": %d bytes, at most %d\", ", ev, ", len(s), len(t.b))\n",
 		"\t}\n",

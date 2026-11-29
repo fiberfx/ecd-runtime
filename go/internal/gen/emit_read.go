@@ -39,14 +39,14 @@ func (p *printer) readKind(k Kind, names []string, required int) {
 		" and may repeat. An id of another kind answers an error that matches " + p.q("ecd", "ErrKind") + " before any" +
 		" read; a stored value that does not decode answers an error that matches " + p.q("ecd", "ErrValue") + " and" +
 		" names the entity and the component; every other error of v is returned.")
-	p.w("func Read", K, "(v ", view, ", ", sysArg, "ids []", id, ") (map[", id, "]", ent, ", error) {\n",
+	p.w("func Read", K, "(v ", view, ", ", sysArg, "ids []", id, ") (m map[", id, "]", ent, ", err error) {\n",
 		"\tfor _, id := range ids {\n",
 		"\t\tif ", cond, " {\n",
 		"\t\t\treturn nil, fmt.Errorf(\"", p.c.Package, ": Read", K, ": %v is not of the kind ", k.Code, ": %w\", id, ",
 		p.q("ecd", "ErrKind"), ")\n",
 		"\t\t}\n",
 		"\t}\n",
-		"\tm := make(map[", id, "]", ent, ", len(ids))\n",
+		"\tm = make(map[", id, "]", ent, ", len(ids))\n",
 		"\tif err := readEntities(v, ", kind, ", ids, ", strconv.Itoa(required), ", member", K, ", m); err != nil {\n",
 		"\t\treturn nil, err\n",
 		"\t}\n",
@@ -54,14 +54,14 @@ func (p *printer) readKind(k Kind, names []string, required int) {
 		"}\n\n")
 	p.wrap("Read" + K + "One reads the whole entity id " + kindOf + " from the view v as Read" + K + " does, and returns" +
 		" the entity and true; an entity that is not alive, or not whole, answers the zero " + ent + " and false.")
-	p.w("func Read", K, "One(v ", view, ", ", sysArg, "id ", id, ") (", ent, ", bool, error) {\n",
+	p.w("func Read", K, "One(v ", view, ", ", sysArg, "id ", id, ") (x ", ent, ", ok bool, err error) {\n",
 		"\tm, err := Read", K, "(v, ", sysPass, "[]", id, "{id})\n",
-		"\tx, ok := m[id]\n",
+		"\tx, ok = m[id]\n",
 		"\treturn x, ok, err\n",
 		"}\n\n")
 	p.wrap("member" + K + " decodes the row r into v when r holds a component that the kind " + k.Code + " lists, and" +
 		" reports whether it does and whether that component is required.")
-	p.w("func member", K, "(v *", ent, ", r *", p.q("ecd", "Row"), ") (bool, bool, error) {\n",
+	p.w("func member", K, "(v *", ent, ", r *", p.q("ecd", "Row"), ") (listed, required bool, err error) {\n",
 		"\tswitch r.CID {\n")
 	for i, g := range names {
 		m := k.Components[i]

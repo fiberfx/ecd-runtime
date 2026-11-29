@@ -9,7 +9,7 @@ import (
 )
 
 // TestScanHost holds, on a host that ecr.Open opened over a new owner store, that Turn.Scan of the store yields every
-// cnv that holds a Turn, in eid order, with the value that was flushed, and no arc, while Turn.Iter answers from the
+// cnv that holds a Turn, in eid order, with the value that was flushed, and no arc, while Turn.All answers from the
 // engine, which serves the All kinds cnv and arc: every cnv and arc that holds a Turn, with its flushed value.
 func TestScanHost(t *testing.T) {
 	ownerStore, err := ecr.CreateStore(bg, filepath.Join(t.TempDir(), "llm.db"), Catalog())
@@ -40,15 +40,15 @@ func TestScanHost(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Flush: %v", err)
 	}
-	seq, err := Turn.Iter(h.Engine())
+	seq, err := Turn.All(h.Engine())
 	if err != nil {
-		t.Fatalf("Turn.Iter on the host's engine: %v, want the engine's answer", err)
+		t.Fatalf("Turn.All on the host's engine: %v, want the engine's answer", err)
 	}
 	var iterated []ecr.ID
 	for id, v := range seq {
 		iterated = append(iterated, id)
 		if v.Seq < 10 || v.Seq > 12 || (ecr.KindOf(id) == KindArc) != (v.Seq == 11) {
-			t.Errorf("Turn.Iter yields %v of kind %v with Seq %d, want 10 or 12 for a cnv and 11 for the arc", id,
+			t.Errorf("Turn.All yields %v of kind %v with Seq %d, want 10 or 12 for a cnv and 11 for the arc", id,
 				ecr.KindOf(id).Kind, v.Seq)
 		}
 	}
@@ -67,7 +67,7 @@ func TestScanHost(t *testing.T) {
 	slices.SortFunc(all, ecr.ID.Compare)
 	slices.SortFunc(iterated, ecr.ID.Compare)
 	if !slices.Equal(iterated, all) {
-		t.Errorf("Turn.Iter on the host's engine yields %v, want %v", iterated, all)
+		t.Errorf("Turn.All on the host's engine yields %v, want %v", iterated, all)
 	}
 	var got []ecr.ID
 	if err := h.Store().View(bg, func(v *ecr.View) error {

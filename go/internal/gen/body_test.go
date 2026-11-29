@@ -27,11 +27,11 @@ func TestBodyGen(t *testing.T) {
 		"\tCapFigures = 131072\n",
 		"{CID: CIDText, Name: \"text\", Form: ecd.Body, Size: CapText},",
 		"{CID: CIDFigures, Name: \"figures\", Form: ecd.Body, Size: CapFigures},",
-		"func (textHandle) Set(b *rt.Buffer, r rt.Ref, v []byte) error {",
+		"func (TextHandle) Set(b *rt.Buffer, r rt.Ref, v []byte) error {",
 		"\tif len(v) > CapText {\n\t\treturn errCap(\"text\", len(v), CapText)\n\t}\n\tb.Set(r, CIDText, v)\n",
-		"func (h figuresHandle) SetString(b *rt.Buffer, r rt.Ref, s string) error {",
-		"func (figuresHandle) Get(v *ecd.View, id eid.ID) ([]byte, bool, error) {\n\treturn v.Body(id, CIDFigures, nil)\n}",
-		"func (textHandle) Has(e ecd.Engine, id eid.ID) (bool, error) { return has(e, id, CIDText) }",
+		"func (h FiguresHandle) SetString(b *rt.Buffer, r rt.Ref, s string) error {",
+		"func (FiguresHandle) Get(v *ecd.View, id eid.ID) (b []byte, ok bool, err error) {\n\treturn v.Body(id, CIDFigures, nil)\n}",
+		"func (TextHandle) Has(e ecd.EngineReader, id eid.ID) (ok bool, err error) {\n\treturn has(e, id, CIDText)\n}",
 	} {
 		if !strings.Contains(string(out), want) {
 			// the text is printed with its tabs and newlines as spaces, so that the row's one line holds it

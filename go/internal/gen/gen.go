@@ -122,7 +122,7 @@ type needs struct {
 	binary, math bool // the imports encoding/binary and math
 	component    bool // a component with a value: fmt, sync, errLength, readBuf, readBufs and getValue
 	body         bool // a body: fmt, the Cap constants and errCap
-	query        bool // a marked handle or a declared query: iter, fmt, the QIDs and the helpers of Iter
+	query        bool // a marked handle or a declared query: iter, fmt, the QIDs and the helpers of All
 	anyText      bool // decodeText
 	text         [MaxTextN + 1]bool
 	hasBool      bool // appendBool and decodeBool

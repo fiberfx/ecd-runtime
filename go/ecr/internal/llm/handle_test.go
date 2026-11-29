@@ -210,21 +210,12 @@ func handleSpawn(t *testing.T, open func(*ecr.Catalog) (ecr.Engine, error)) {
 	if v, ok, err := Score.Get(h.eng, id); err != nil || !ok || v != c1 {
 		t.Errorf("Score.Get = %v, %v, %v, want %v, true, nil", v, ok, err, c1)
 	}
-	for name, hasFn := range map[string]func(ecr.Engine, ecr.ID) (bool, error){
+	for name, hasFn := range map[string]func(ecr.EngineReader, ecr.ID) (bool, error){
 		"Session": Session.Has, "Turn": Turn.Has, "Usage": Usage.Has, "Parent": Parent.Has,
 		"Digest": Digest.Has, "Score": Score.Has, "Pinned": Pinned.Has,
 	} {
 		if ok, err := hasFn(h.eng, id); err != nil || !ok {
 			t.Errorf("%s.Has = %v, %v, want true, nil", name, ok, err)
-		}
-	}
-	for name, cid := range map[string][2]ecr.CID{
-		"Session": {Session.CID(), CIDSession}, "Turn": {Turn.CID(), CIDTurn}, "Usage": {Usage.CID(), CIDUsage},
-		"Parent": {Parent.CID(), CIDParent}, "Digest": {Digest.CID(), CIDDigest}, "Score": {Score.CID(), CIDScore},
-		"Pinned": {Pinned.CID(), CIDPinned},
-	} {
-		if cid[0] != cid[1] {
-			t.Errorf("%s.CID() = %d, want %d", name, cid[0], cid[1])
 		}
 	}
 

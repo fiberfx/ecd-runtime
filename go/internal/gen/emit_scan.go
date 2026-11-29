@@ -3,10 +3,10 @@ package gen
 // The scan of a generated file: Scan of a marked handle, which reads the store through an ecd.View, and the helper
 // scanValues that it calls. A catalog with no marked handle writes none of it.
 
-// scanHandle writes Scan of the marked handle k, after its Iter and QID. Scan returns no seq: v.Seq() is the seq at
+// scanHandle writes Scan of the marked handle k, after its All. Scan returns no seq: v.Seq() is the seq at
 // which every value that f receives was read.
 func (p *printer) scanHandle(k *comp) {
-	h := lowerFirst(k.g) + "Handle"
+	h := handleName(k)
 	typ := k.g + "Value"
 	id := p.q("eid", "ID")
 	name := k.c.Name

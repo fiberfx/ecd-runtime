@@ -5,8 +5,9 @@ import (
 	"strings"
 )
 
-// The queries of a generated file: the QIDs, the queries of Catalog, Iter of a marked handle and of a declared query,
-// and the helpers that Iter shares. A catalog with no query and no mark writes none of it.
+// The queries of a generated file: the QIDs, the queries of Catalog, All of a marked handle and of a declared query,
+// and the helpers that All shares. A catalog with no query and no mark writes none of it. The QID of a query is the
+// constant QID; neither a handle nor a query type has a method for it.
 
 // query is a query of the generated file: a marked handle or a declared query. Its QID is its index in printer.queries.
 type query struct {
@@ -77,11 +78,11 @@ func (p *printer) cidField(label string, names []string) {
 	p.w(", ", label, ": []", p.q("ecd", "CID"), "{", strings.Join(cids, ", "), "}")
 }
 
-// iterWidth is the width at which the comment of Iter wraps, the "// " included: wider than commentWidth, as the text of
+// iterWidth is the width at which the comment of All wraps, the "// " included: wider than commentWidth, as the text of
 // q3 is.
 const iterWidth = 118
 
-// iterComment writes the comment of Iter: text wrapped at iterWidth words at a time.
+// iterComment writes the comment of All: text wrapped at iterWidth words at a time.
 func (p *printer) iterComment(text string) {
 	line := "//"
 	for _, word := range strings.Fields(text) {
@@ -94,28 +95,30 @@ func (p *printer) iterComment(text string) {
 	p.w(line, "\n")
 }
 
-// iterDoc is the common ending of the comment of Iter.
+// iterDoc is the common ending of the comment of All.
 func (p *printer) iterDoc() string {
-	return "The query runs before Iter returns, so an error of e, " + p.q("ecd", "ErrCold") + " and " +
+	return "The query runs before All returns, so an error of e, " + p.q("ecd", "ErrCold") + " and " +
 		p.q("ecd", "ErrQuery") + " among them, comes before any yield. A loop body that moves e panics with an *IterError" +
 		" at the next step."
 }
 
-// iterHandle writes Iter and QID of the marked handle k, after its CID method.
+// allFunc writes the line that opens All of the type t: the query's answer as a sequence of each entity and an elem.
+func (p *printer) allFunc(t, elem string) {
+	p.w("func (", t, ") All(e ", p.q("ecd", "EngineReader"), ") (seq iter.Seq2[", p.q("eid", "ID"), ", ", elem, "], err error) {\n")
+}
+
+// iterHandle writes All of the marked handle k, after its write methods.
 func (p *printer) iterHandle(k *comp) {
-	h := lowerFirst(k.g) + "Handle"
 	v := k.g + "Value"
 	qid := "QID" + k.g
 	name := k.c.Name
 	p.w("\n")
-	p.iterComment("Iter runs the query of the handle " + name + ", every entity of an All kind that holds the " + name +
+	p.iterComment("All runs the query of the handle " + name + ", every entity of an All kind that holds the " + name +
 		", and returns its answer as a sequence of each entity and a copy of its " + name +
 		", in the order of the engine's answer. " + p.iterDoc())
-	p.w("func (", h, ") Iter(e ", p.q("ecd", "Engine"), ") (iter.Seq2[", p.q("eid", "ID"), ", ", v, "], error) {\n",
-		"\treturn iterValues[", v, "](e, ", qid, ", CID", k.g, ")\n",
-		"}\n\n")
-	p.cm("QID returns " + qid + ".")
-	p.w("func (", h, ") QID() ", p.q("ecd", "QID"), " { return ", qid, " }\n")
+	p.allFunc(handleName(k), v)
+	p.w("\treturn iterValues[", v, "](e, ", qid, ", CID", k.g, ")\n",
+		"}\n")
 	p.scanHandle(k)
 }
 
@@ -135,10 +138,10 @@ func (p *printer) rowFields(d *Query) []*comp {
 	return out
 }
 
-// query writes a declared query: its var, its type, its row and its Iter and QID.
+// query writes a declared query: its var, its exported type, its row and its All.
 func (p *printer) query(q *query) {
 	d := q.decl
-	t := lowerFirst(q.g) + "Query"
+	t := q.g + "Query"
 	row := q.g + "Row"
 	qid := "QID" + q.g
 	fields := p.rowFields(d)
@@ -158,10 +161,10 @@ func (p *printer) query(q *query) {
 		}
 		p.w("}\n\n")
 	}
-	p.iterComment("Iter runs the query " + d.Name + " and returns its answer as a sequence of each entity and its row, in the" +
+	p.iterComment("All runs the query " + d.Name + " and returns its answer as a sequence of each entity and its row, in the" +
 		" order of the engine's answer. " + p.iterDoc())
-	p.w("func (", t, ") Iter(e ", p.q("ecd", "Engine"), ") (iter.Seq2[", id, ", ", row, "], error) {\n",
-		"\treturn iterRows(e, ", qid, ", func(id ", id, ", r *", row, ") error {\n")
+	p.allFunc(t, row)
+	p.w("\treturn iterRows(e, ", qid, ", func(id ", id, ", r *", row, ") error {\n")
 	for i, f := range fields {
 		call := "readValue(e, id, CID" + f.g + ", &r." + f.g + ")"
 		if i == len(fields)-1 {
@@ -176,12 +179,10 @@ func (p *printer) query(q *query) {
 		p.w("\t\treturn nil\n")
 	}
 	p.w("\t})\n",
-		"}\n\n")
-	p.cm("QID returns " + qid + ".")
-	p.w("func (", t, ") QID() ", p.q("ecd", "QID"), " { return ", qid, " }\n")
+		"}\n")
 }
 
-// iterHelpers writes IterError and the helpers of Iter: iterRows always, iterValues and scanValues when a handle is
+// iterHelpers writes IterError and the helpers of All: iterRows always, iterValues and scanValues when a handle is
 // marked, and decoder and readValue when a handle is marked or a row has a field.
 func (p *printer) iterHelpers() {
 	if len(p.queries) == 0 {
@@ -197,7 +198,7 @@ func (p *printer) iterHelpers() {
 		}
 	}
 	var (
-		eng = p.q("ecd", "Engine")
+		eng = p.q("ecd", "EngineReader")
 		id  = p.q("eid", "ID")
 		qid = p.q("ecd", "QID")
 		cid = p.q("ecd", "CID")
@@ -205,7 +206,7 @@ func (p *printer) iterHelpers() {
 		pkg = p.c.Package
 	)
 	p.w("\n")
-	p.cm("IterError is the panic value of a sequence of Iter whose engine moved or failed during the loop. At is the engine's",
+	p.cm("IterError is the panic value of a sequence of All whose engine moved or failed during the loop. At is the engine's",
 		"At() when the query ran and Now its At() at the failing step; Err is the error of the step's read, or nil when the",
 		"engine moved.")
 	p.w("type IterError struct {\n",
@@ -228,7 +229,7 @@ func (p *printer) iterHelpers() {
 		"query runs before iterRows returns; each step panics with an *IterError when e has moved or read fails. A loop",
 		"declares its row once and zeroes it at each step: read takes its address, so a row declared in the step would",
 		"be allocated at every step.")
-	p.w("func iterRows[R any](e ", eng, ", q ", qid, ", read func(id ", id, ", r *R) error) (iter.Seq2[", id, ", R], error) {\n",
+	p.w("func iterRows[R any](e ", eng, ", q ", qid, ", read func(id ", id, ", r *R) error) (seq iter.Seq2[", id, ", R], err error) {\n",
 		"\tat := e.At()\n",
 		"\tvar a ", ans, "\n",
 		"\tif err := e.Query(q, nil, &a); err != nil {\n",
@@ -261,7 +262,7 @@ func (p *printer) iterHelpers() {
 	if marked {
 		p.w("\n")
 		p.cm("iterValues runs query q on e and returns a sequence of each entity of its answer and a copy of its component c.")
-		p.w("func iterValues[T any, P decoder[T]](e ", eng, ", q ", qid, ", c ", cid, ") (iter.Seq2[", id, ", T], error) {\n",
+		p.w("func iterValues[T any, P decoder[T]](e ", eng, ", q ", qid, ", c ", cid, ") (seq iter.Seq2[", id, ", T], err error) {\n",
 			"\treturn iterRows(e, q, func(id ", id, ", v *T) error { return readValue[T, P](e, id, c, v) })\n",
 			"}\n")
 		p.scanHelper()

@@ -117,14 +117,14 @@ func scanTurns(t *testing.T, s *scanStore, k ecd.Kind, after eid.ID) ([]eid.ID, 
 	return ids, vs
 }
 
-// scanTurn is the subtest turn: Turn.Scan of cnv, then of arc, yields what Turn.Iter yields on the engine that the
+// scanTurn is the subtest turn: Turn.Scan of cnv, then of arc, yields what Turn.All yields on the engine that the
 // same flushes hydrated, kind by kind in eid order, with the same values; the ses and the destroyed cnv are not yielded.
 func scanTurn(t *testing.T, open func(*ecd.Catalog) (ecd.Engine, error)) {
 	h := newHarness(t, open)
 	w := iterSpawn(t, h)
-	seq, err := llm.Turn.Iter(h.eng)
+	seq, err := llm.Turn.All(h.eng)
 	if err != nil {
-		t.Fatalf("Turn.Iter: %v", err)
+		t.Fatalf("Turn.All: %v", err)
 	}
 	want := map[ecd.Kind][]eid.ID{}
 	byID := map[eid.ID]llm.TurnValue{}
@@ -136,11 +136,11 @@ func scanTurn(t *testing.T, open func(*ecd.Catalog) (ecd.Engine, error)) {
 	for _, k := range []ecd.Kind{llm.KindCnv, llm.KindArc} {
 		ids, vs := scanTurns(t, st, k, eid.ID{})
 		if !slices.Equal(ids, want[k]) {
-			t.Errorf("Turn.Scan(%v) yields %v, Turn.Iter %v", k, ids, want[k])
+			t.Errorf("Turn.Scan(%v) yields %v, Turn.All %v", k, ids, want[k])
 		}
 		for i, id := range ids {
 			if vs[i] != byID[id] {
-				t.Errorf("Turn.Scan(%v) yields %v with %+v, Turn.Iter %+v", k, id, vs[i], byID[id])
+				t.Errorf("Turn.Scan(%v) yields %v with %+v, Turn.All %+v", k, id, vs[i], byID[id])
 			}
 		}
 	}
@@ -224,7 +224,7 @@ type failSnapshot struct {
 
 func (s failSnapshot) Scan(ecd.Kind, ecd.CID, eid.ID, func(src ecd.RowSource) error) error { return s.err }
 
-// TestScan runs the generated Turn.Scan over a view of the stored values: it yields what Turn.Iter yields on a
+// TestScan runs the generated Turn.Scan over a view of the stored values: it yields what Turn.All yields on a
 // hydrated engine, model and jacquard; a value of the wrong length answers ecd.ErrValue and stops the scan; an error
 // of f stops it and is returned; an error of the store is returned; a resumed scan starts after its eid.
 func TestScan(t *testing.T) {

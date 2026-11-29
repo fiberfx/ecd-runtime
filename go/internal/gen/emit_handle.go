@@ -9,19 +9,22 @@ import "strconv"
 // a read allocates no copy of the bytes either, and the bytes never leave the handle's Get. has lends one as well,
 // since an engine appends a component's value even when only its presence is asked.
 
-// handle writes the handle of a component or tag: a var of an unexported type whose methods read and write the
-// component through an engine and a Buffer.
+// handleName returns the exported type of the handle of k: its GoName and "Handle".
+func handleName(k *comp) string { return k.g + "Handle" }
+
+// handle writes the handle of a component or tag: a var of an exported type whose methods read and write the
+// component through an engine and a Buffer. Its CID is the constant CID of k; the handle has no method for it.
 func (p *printer) handle(k *comp) {
 	if k.body {
 		p.bodyHandle(k)
 		return
 	}
 	var (
-		eng    = p.q("ecd", "Engine")
+		eng    = p.q("ecd", "EngineReader")
 		id     = p.q("eid", "ID")
 		buf    = "*" + p.q("rt", "Buffer")
 		ref    = p.q("rt", "Ref")
-		h      = lowerFirst(k.g) + "Handle"
+		h      = handleName(k)
 		cid    = "CID" + k.g
 		kindOf = "component"
 	)
@@ -42,8 +45,7 @@ func (p *printer) handle(k *comp) {
 		v := k.g + "Value"
 		p.cm("Get returns a copy of the "+k.c.Name+" of id. An entity or component that e reports absent answers false and nil;",
 			"every other error of e, "+p.q("ecd", "ErrMiss")+" and "+p.q("ecd", "ErrCold")+" among them, is returned with false.")
-		p.w("func (", h, ") Get(e ", eng, ", id ", id, ") (", v, ", bool, error) {\n",
-			"\tvar v ", v, "\n",
+		p.w("func (", h, ") Get(e ", eng, ", id ", id, ") (v ", v, ", ok bool, err error) {\n",
 			"\ta := readBufs.Get().(*readBuf)\n",
 			"\tb, ok, err := getValue(e, id, ", cid, ", a)\n",
 			"\tif ok {\n",
@@ -59,38 +61,45 @@ func (p *printer) handle(k *comp) {
 	} else {
 		p.cm("Has reports whether id holds the " + k.c.Name + ". Absent answers false and nil; every other error of e is returned.")
 	}
-	p.w("func (", h, ") Has(e ", eng, ", id ", id, ") (bool, error) { return has(e, id, ", cid, ") }\n\n")
+	p.w("func (", h, ") Has(e ", eng, ", id ", id, ") (ok bool, err error) {\n",
+		"\treturn has(e, id, ", cid, ")\n",
+		"}\n\n")
 
 	if k.tag {
 		p.cm("Add records in b an add of the tag " + k.c.Name + " to r.")
 		p.w("func (", h, ") Add(b ", buf, ", r ", ref, ") { b.Set(r, ", cid, ", nil) }\n\n")
 		p.cm("Remove records in b a removal of the tag " + k.c.Name + " from r.")
-		p.w("func (", h, ") Remove(b ", buf, ", r ", ref, ") { b.Unset(r, ", cid, ") }\n\n")
+		p.w("func (", h, ") Remove(b ", buf, ", r ", ref, ") { b.Unset(r, ", cid, ") }\n")
 	} else {
 		p.cm("Set records in b a set of the " + k.c.Name + " of r to v.")
 		p.w("func (", h, ") Set(b ", buf, ", r ", ref, ", v ", k.g, "Value) {\n",
 			"\tvar a [Size", k.g, "]byte\n",
 			"\tb.Set(r, ", cid, ", v.Append(a[:0]))\n",
 			"}\n\n")
+		if k.single && k.ft.Base == "eid" {
+			p.cm("SetRef records in b a set of the "+k.c.Name+" of r to the eid of the entity that target names: one that exists,",
+				"or the entity of a placeholder that a Spawn of b returned, whose eid the flush writes once it has minted it.")
+			p.w("func (", h, ") SetRef(b ", buf, ", r ", ref, ", target ", ref, ") {\n",
+				"\tb.SetRef(r, ", cid, ", target)\n",
+				"}\n\n")
+		}
 		p.cm("Unset records in b an unset of the " + k.c.Name + " of r.")
-		p.w("func (", h, ") Unset(b ", buf, ", r ", ref, ") { b.Unset(r, ", cid, ") }\n\n")
+		p.w("func (", h, ") Unset(b ", buf, ", r ", ref, ") { b.Unset(r, ", cid, ") }\n")
 	}
-	p.cm("CID returns " + cid + ".")
-	p.w("func (", h, ") CID() ", p.q("ecd", "CID"), " { return ", cid, " }\n")
 	if k.c.Query {
 		p.iterHandle(k)
 	}
 }
 
-// bodyHandle writes the handle of a body: a var of an unexported type whose Get reads the value from a view, whose
+// bodyHandle writes the handle of a body: a var of an exported type whose Get reads the value from a view, whose
 // Has reads the presence that an engine keeps, and whose Set records a value of at most the body's cap in a Buffer.
 func (p *printer) bodyHandle(k *comp) {
 	var (
-		eng = p.q("ecd", "Engine")
+		eng = p.q("ecd", "EngineReader")
 		id  = p.q("eid", "ID")
 		buf = "*" + p.q("rt", "Buffer")
 		ref = p.q("rt", "Ref")
-		h   = lowerFirst(k.g) + "Handle"
+		h   = handleName(k)
 		cid = "CID" + k.g
 		cp  = "Cap" + k.g
 	)
@@ -102,12 +111,14 @@ func (p *printer) bodyHandle(k *comp) {
 	p.w("type ", h, " struct{}\n\n")
 	p.wrap("Get returns a copy of the " + k.c.Name + " of id, read from the view v at v.Seq(). An entity that holds no " +
 		k.c.Name + " answers nil, false and nil; every other error of v is returned.")
-	p.w("func (", h, ") Get(v *", p.q("ecd", "View"), ", id ", id, ") ([]byte, bool, error) {\n",
+	p.w("func (", h, ") Get(v *", p.q("ecd", "View"), ", id ", id, ") (b []byte, ok bool, err error) {\n",
 		"\treturn v.Body(id, ", cid, ", nil)\n",
 		"}\n\n")
 	p.wrap("Has reports whether id holds the " + k.c.Name + ", from the presence that e keeps. Absent answers false and nil;" +
 		" every other error of e is returned.")
-	p.w("func (", h, ") Has(e ", eng, ", id ", id, ") (bool, error) { return has(e, id, ", cid, ") }\n\n")
+	p.w("func (", h, ") Has(e ", eng, ", id ", id, ") (ok bool, err error) {\n",
+		"\treturn has(e, id, ", cid, ")\n",
+		"}\n\n")
 	p.wrap("Set records in b a set of the " + k.c.Name + " of r to a copy of v. A v of more than " + cp + " bytes is refused" +
 		" with an error that matches " + p.q("ecd", "ErrValue") + ", and nothing is recorded.")
 	p.w("func (", h, ") Set(b ", buf, ", r ", ref, ", v []byte) error {\n",
@@ -120,14 +131,12 @@ func (p *printer) bodyHandle(k *comp) {
 	p.wrap("SetString records in b a set of the " + k.c.Name + " of r to the bytes of s, as Set does.")
 	p.w("func (h ", h, ") SetString(b ", buf, ", r ", ref, ", s string) error { return h.Set(b, r, []byte(s)) }\n\n")
 	p.cm("Unset records in b an unset of the " + k.c.Name + " of r.")
-	p.w("func (", h, ") Unset(b ", buf, ", r ", ref, ") { b.Unset(r, ", cid, ") }\n\n")
-	p.cm("CID returns " + cid + ".")
-	p.w("func (", h, ") CID() ", p.q("ecd", "CID"), " { return ", cid, " }\n")
+	p.w("func (", h, ") Unset(b ", buf, ", r ", ref, ") { b.Unset(r, ", cid, ") }\n")
 }
 
 // getters writes readBuf, readBufs and getValue, when a component has a value to read, and has.
 func (p *printer) getters() {
-	eng := p.q("ecd", "Engine")
+	eng := p.q("ecd", "EngineReader")
 	id := p.q("eid", "ID")
 	cid := p.q("ecd", "CID")
 	absent := p.q("ecd", "ErrAbsent")
@@ -148,8 +157,8 @@ func (p *printer) getters() {
 		p.w("var readBufs = sync.Pool{New: func() any { return new(readBuf) }}\n\n")
 		p.cm("getValue reads the value of component c of id from e into a and returns its codec bytes. An error that matches",
 			absent+" answers nil, false and nil; every other error is returned with false.")
-		p.w("func getValue(e ", eng, ", id ", id, ", c ", cid, ", a *readBuf) ([]byte, bool, error) {\n",
-			"\tb, err := e.Get(id, c, a[:0])\n",
+		p.w("func getValue(e ", eng, ", id ", id, ", c ", cid, ", a *readBuf) (b []byte, ok bool, err error) {\n",
+			"\tb, err = e.Get(id, c, a[:0])\n",
 			"\tif errors.Is(err, ", absent, ") {\n",
 			"\t\treturn nil, false, nil\n",
 			"\t}\n",
@@ -163,15 +172,15 @@ func (p *printer) getters() {
 	if p.need.component {
 		p.cm("has reports whether id holds component, tag or body c. An error that matches "+absent+" answers false and nil.",
 			"The engine copies a component's value into a readBuf, which has lends and takes back.")
-		p.w("func has(e ", eng, ", id ", id, ", c ", cid, ") (bool, error) {\n",
+		p.w("func has(e ", eng, ", id ", id, ", c ", cid, ") (ok bool, err error) {\n",
 			"\ta := readBufs.Get().(*readBuf)\n",
-			"\t_, err := e.Get(id, c, a[:0])\n",
+			"\t_, err = e.Get(id, c, a[:0])\n",
 			"\treadBufs.Put(a)\n")
 	} else {
 		p.cm("has reports whether id holds tag or body c. An error that matches "+absent+" answers false and nil. An engine",
 			"appends nothing for a tag or a body, so the read allocates nothing.")
-		p.w("func has(e ", eng, ", id ", id, ", c ", cid, ") (bool, error) {\n",
-			"\t_, err := e.Get(id, c, nil)\n")
+		p.w("func has(e ", eng, ", id ", id, ", c ", cid, ") (ok bool, err error) {\n",
+			"\t_, err = e.Get(id, c, nil)\n")
 	}
 	p.w("\tswitch {\n",
 		"\tcase err == nil:\n",

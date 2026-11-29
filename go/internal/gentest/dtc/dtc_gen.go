@@ -13,8 +13,8 @@ import (
 )
 
 // The codes of the kinds of the catalog.
-var (
-	CodeJob = eid.MustCode("job")
+const (
+	CodeJob eid.Code = 0x3e87 // "job"
 )
 
 // KindJob returns the kind job of the system sys, Touched.
@@ -59,8 +59,7 @@ type Text64 struct {
 
 // NewText64 returns s as a Text64. A string of more than 64 bytes is refused with an error that matches
 // ecd.ErrValue.
-func NewText64(s string) (Text64, error) {
-	var t Text64
+func NewText64(s string) (t Text64, err error) {
 	if len(s) > len(t.b) {
 		return Text64{}, fmt.Errorf("%w: Text64: %d bytes, at most %d", ecd.ErrValue, len(s), len(t.b))
 	}
@@ -164,15 +163,14 @@ func decodeText(dst []byte, n *uint8, b []byte, name string) error {
 }
 
 // State is the handle of the component state.
-var State stateHandle
+var State StateHandle
 
-// stateHandle reads and writes the component state; its value is StateValue.
-type stateHandle struct{}
+// StateHandle reads and writes the component state; its value is StateValue.
+type StateHandle struct{}
 
 // Get returns a copy of the state of id. An entity or component that e reports absent answers false and nil;
 // every other error of e, ecd.ErrMiss and ecd.ErrCold among them, is returned with false.
-func (stateHandle) Get(e ecd.Engine, id eid.ID) (StateValue, bool, error) {
-	var v StateValue
+func (StateHandle) Get(e ecd.EngineReader, id eid.ID) (v StateValue, ok bool, err error) {
 	a := readBufs.Get().(*readBuf)
 	b, ok, err := getValue(e, id, CIDState, a)
 	if ok {
@@ -184,30 +182,28 @@ func (stateHandle) Get(e ecd.Engine, id eid.ID) (StateValue, bool, error) {
 }
 
 // Has reports whether id holds the state. Absent answers false and nil; every other error of e is returned.
-func (stateHandle) Has(e ecd.Engine, id eid.ID) (bool, error) { return has(e, id, CIDState) }
+func (StateHandle) Has(e ecd.EngineReader, id eid.ID) (ok bool, err error) {
+	return has(e, id, CIDState)
+}
 
 // Set records in b a set of the state of r to v.
-func (stateHandle) Set(b *rt.Buffer, r rt.Ref, v StateValue) {
+func (StateHandle) Set(b *rt.Buffer, r rt.Ref, v StateValue) {
 	var a [SizeState]byte
 	b.Set(r, CIDState, v.Append(a[:0]))
 }
 
 // Unset records in b an unset of the state of r.
-func (stateHandle) Unset(b *rt.Buffer, r rt.Ref) { b.Unset(r, CIDState) }
-
-// CID returns CIDState.
-func (stateHandle) CID() ecd.CID { return CIDState }
+func (StateHandle) Unset(b *rt.Buffer, r rt.Ref) { b.Unset(r, CIDState) }
 
 // Label is the handle of the component label.
-var Label labelHandle
+var Label LabelHandle
 
-// labelHandle reads and writes the component label; its value is LabelValue.
-type labelHandle struct{}
+// LabelHandle reads and writes the component label; its value is LabelValue.
+type LabelHandle struct{}
 
 // Get returns a copy of the label of id. An entity or component that e reports absent answers false and nil;
 // every other error of e, ecd.ErrMiss and ecd.ErrCold among them, is returned with false.
-func (labelHandle) Get(e ecd.Engine, id eid.ID) (LabelValue, bool, error) {
-	var v LabelValue
+func (LabelHandle) Get(e ecd.EngineReader, id eid.ID) (v LabelValue, ok bool, err error) {
 	a := readBufs.Get().(*readBuf)
 	b, ok, err := getValue(e, id, CIDLabel, a)
 	if ok {
@@ -219,30 +215,28 @@ func (labelHandle) Get(e ecd.Engine, id eid.ID) (LabelValue, bool, error) {
 }
 
 // Has reports whether id holds the label. Absent answers false and nil; every other error of e is returned.
-func (labelHandle) Has(e ecd.Engine, id eid.ID) (bool, error) { return has(e, id, CIDLabel) }
+func (LabelHandle) Has(e ecd.EngineReader, id eid.ID) (ok bool, err error) {
+	return has(e, id, CIDLabel)
+}
 
 // Set records in b a set of the label of r to v.
-func (labelHandle) Set(b *rt.Buffer, r rt.Ref, v LabelValue) {
+func (LabelHandle) Set(b *rt.Buffer, r rt.Ref, v LabelValue) {
 	var a [SizeLabel]byte
 	b.Set(r, CIDLabel, v.Append(a[:0]))
 }
 
 // Unset records in b an unset of the label of r.
-func (labelHandle) Unset(b *rt.Buffer, r rt.Ref) { b.Unset(r, CIDLabel) }
-
-// CID returns CIDLabel.
-func (labelHandle) CID() ecd.CID { return CIDLabel }
+func (LabelHandle) Unset(b *rt.Buffer, r rt.Ref) { b.Unset(r, CIDLabel) }
 
 // Ref is the handle of the component ref.
-var Ref refHandle
+var Ref RefHandle
 
-// refHandle reads and writes the component ref; its value is RefValue.
-type refHandle struct{}
+// RefHandle reads and writes the component ref; its value is RefValue.
+type RefHandle struct{}
 
 // Get returns a copy of the ref of id. An entity or component that e reports absent answers false and nil;
 // every other error of e, ecd.ErrMiss and ecd.ErrCold among them, is returned with false.
-func (refHandle) Get(e ecd.Engine, id eid.ID) (RefValue, bool, error) {
-	var v RefValue
+func (RefHandle) Get(e ecd.EngineReader, id eid.ID) (v RefValue, ok bool, err error) {
 	a := readBufs.Get().(*readBuf)
 	b, ok, err := getValue(e, id, CIDRef, a)
 	if ok {
@@ -254,37 +248,41 @@ func (refHandle) Get(e ecd.Engine, id eid.ID) (RefValue, bool, error) {
 }
 
 // Has reports whether id holds the ref. Absent answers false and nil; every other error of e is returned.
-func (refHandle) Has(e ecd.Engine, id eid.ID) (bool, error) { return has(e, id, CIDRef) }
+func (RefHandle) Has(e ecd.EngineReader, id eid.ID) (ok bool, err error) {
+	return has(e, id, CIDRef)
+}
 
 // Set records in b a set of the ref of r to v.
-func (refHandle) Set(b *rt.Buffer, r rt.Ref, v RefValue) {
+func (RefHandle) Set(b *rt.Buffer, r rt.Ref, v RefValue) {
 	var a [SizeRef]byte
 	b.Set(r, CIDRef, v.Append(a[:0]))
 }
 
-// Unset records in b an unset of the ref of r.
-func (refHandle) Unset(b *rt.Buffer, r rt.Ref) { b.Unset(r, CIDRef) }
+// SetRef records in b a set of the ref of r to the eid of the entity that target names: one that exists,
+// or the entity of a placeholder that a Spawn of b returned, whose eid the flush writes once it has minted it.
+func (RefHandle) SetRef(b *rt.Buffer, r rt.Ref, target rt.Ref) {
+	b.SetRef(r, CIDRef, target)
+}
 
-// CID returns CIDRef.
-func (refHandle) CID() ecd.CID { return CIDRef }
+// Unset records in b an unset of the ref of r.
+func (RefHandle) Unset(b *rt.Buffer, r rt.Ref) { b.Unset(r, CIDRef) }
 
 // Done is the handle of the tag done.
-var Done doneHandle
+var Done DoneHandle
 
-// doneHandle reads and writes the tag done.
-type doneHandle struct{}
+// DoneHandle reads and writes the tag done.
+type DoneHandle struct{}
 
 // Has reports whether id holds the tag done. Absent answers false and nil; every other error of e is returned.
-func (doneHandle) Has(e ecd.Engine, id eid.ID) (bool, error) { return has(e, id, CIDDone) }
+func (DoneHandle) Has(e ecd.EngineReader, id eid.ID) (ok bool, err error) {
+	return has(e, id, CIDDone)
+}
 
 // Add records in b an add of the tag done to r.
-func (doneHandle) Add(b *rt.Buffer, r rt.Ref) { b.Set(r, CIDDone, nil) }
+func (DoneHandle) Add(b *rt.Buffer, r rt.Ref) { b.Set(r, CIDDone, nil) }
 
 // Remove records in b a removal of the tag done from r.
-func (doneHandle) Remove(b *rt.Buffer, r rt.Ref) { b.Unset(r, CIDDone) }
-
-// CID returns CIDDone.
-func (doneHandle) CID() ecd.CID { return CIDDone }
+func (DoneHandle) Remove(b *rt.Buffer, r rt.Ref) { b.Unset(r, CIDDone) }
 
 // readBuf holds the largest component value of the catalog, SizeLabel bytes. A read lends one to the engine,
 // which copies a component's value into it, so that the read allocates no copy of its own.
@@ -296,8 +294,8 @@ var readBufs = sync.Pool{New: func() any { return new(readBuf) }}
 
 // getValue reads the value of component c of id from e into a and returns its codec bytes. An error that matches
 // ecd.ErrAbsent answers nil, false and nil; every other error is returned with false.
-func getValue(e ecd.Engine, id eid.ID, c ecd.CID, a *readBuf) ([]byte, bool, error) {
-	b, err := e.Get(id, c, a[:0])
+func getValue(e ecd.EngineReader, id eid.ID, c ecd.CID, a *readBuf) (b []byte, ok bool, err error) {
+	b, err = e.Get(id, c, a[:0])
 	if errors.Is(err, ecd.ErrAbsent) {
 		return nil, false, nil
 	}
@@ -309,9 +307,9 @@ func getValue(e ecd.Engine, id eid.ID, c ecd.CID, a *readBuf) ([]byte, bool, err
 
 // has reports whether id holds component, tag or body c. An error that matches ecd.ErrAbsent answers false and nil.
 // The engine copies a component's value into a readBuf, which has lends and takes back.
-func has(e ecd.Engine, id eid.ID, c ecd.CID) (bool, error) {
+func has(e ecd.EngineReader, id eid.ID, c ecd.CID) (ok bool, err error) {
 	a := readBufs.Get().(*readBuf)
-	_, err := e.Get(id, c, a[:0])
+	_, err = e.Get(id, c, a[:0])
 	readBufs.Put(a)
 	switch {
 	case err == nil:
