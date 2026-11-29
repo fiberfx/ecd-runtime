@@ -3,8 +3,8 @@
 //
 // Inspect parses the eid, reads the catalog file, refuses an eid whose system or kind the catalog does not declare,
 // then opens the store with sqlite.OpenReader, which takes no lock, so it reads beside a live owner and can never
-// change the store. It looks for an entity first, then for a deed of the deed log. The answer is a Report, whose JSON
-// is the command's output with --json.
+// change the store. It reads in one View of the store, so every answer is that of one seq, and looks for an entity
+// first, then for a deed of the deed log. The answer is a Report, whose JSON is the command's output with --json.
 //
 // For an entity, the Report holds its owner (the store, the catalog and the catalog's kind), its state (each
 // component present, decoded by the catalog's field types, from one read transaction at one seq) and its history
@@ -18,6 +18,7 @@
 package inspect
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -29,16 +30,16 @@ import (
 	"github.com/fiberfx/ecd-runtime/go/ecd"
 	"github.com/fiberfx/ecd-runtime/go/internal/gen"
 	"github.com/fiberfx/ecd-runtime/go/sqlite"
+	"github.com/fiberfx/ecd-runtime/go/store"
 )
 
 // The errors of Inspect, each matched by errors.Is; ExitCode maps them to the command's exit codes.
 var (
-	ErrParse      = errors.New("inspect: eid does not parse")                  // exit 2; wraps the eid refusal
-	ErrCatalog    = errors.New("inspect: catalog")                             // exit 2: the file cannot be read or is refused
-	ErrUndeclared = errors.New("inspect: not declared by the catalog")         // exit 2: the eid's system or kind
-	ErrNotFound   = errors.New("inspect: not found")                           // exit 1: neither an entity nor a deed
-	ErrStore      = errors.New("inspect: store")                               // exit 3: the store cannot be opened or read
-	errStop       = errors.New("inspect: the log is past the seq of the read") // ends a log scan early
+	ErrParse      = errors.New("inspect: eid does not parse")          // exit 2; wraps the eid refusal
+	ErrCatalog    = errors.New("inspect: catalog")                     // exit 2: the file cannot be read or is refused
+	ErrUndeclared = errors.New("inspect: not declared by the catalog") // exit 2: the eid's system or kind
+	ErrNotFound   = errors.New("inspect: not found")                   // exit 1: neither an entity nor a deed
+	ErrStore      = errors.New("inspect: store")                       // exit 3: the store cannot be opened or read
 )
 
 // ExitCode is the exit code of the command for an error of Inspect: 0 for nil, 1 for ErrNotFound, 2 for ErrParse,
@@ -208,7 +209,7 @@ type DeedRecord struct {
 	Deed     string     `json:"deed"`    // the deed's eid
 	Outcome  string     `json:"outcome"` // "committed": the log holds no other deed
 	Time     string     `json:"time"`    // the commit time, RFC 3339 in UTC with milliseconds
-	TimeMs   int64      `json:"time_ms"` // the commit time in Unix milliseconds, as LogTime yields it
+	TimeMs   int64      `json:"time_ms"` // the commit time in Unix milliseconds, as a View's Log yields it
 	TraceID  *string    `json:"trace_id"`
 	SpanID   *string    `json:"span_id"`
 	Entities []string   `json:"entities,omitempty"`
@@ -227,6 +228,8 @@ type OpRecord struct {
 // is parsed (ErrParse), the catalog read (ErrCatalog) and the eid's owner found (ErrUndeclared) before the store is
 // opened; a store that cannot be opened or read answers ErrStore, and an eid that names neither an entity nor a deed
 // at the store's seq ErrNotFound. The store is opened with sqlite.OpenReader and closed before Inspect returns.
+// Inspect is the whole of one command's read, so it opens and reads with context.Background(); a caller that bounds
+// the read opens a Reader with its own ctx and calls Read.
 func Inspect(text string, o Options) (*Report, error) {
 	id, err := ParseEID(text)
 	if err != nil {
@@ -239,29 +242,31 @@ func Inspect(text string, o Options) (*Report, error) {
 	if _, err := cat.Owner(id); err != nil {
 		return nil, err
 	}
-	store, err := filepath.Abs(o.Store)
+	path, err := filepath.Abs(o.Store)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrStore, err)
 	}
-	r, err := sqlite.OpenReader(store)
+	ctx := context.Background()
+	r, err := sqlite.OpenReader(ctx, path)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrStore, err)
 	}
 	defer r.Close()
-	rep, err := Read(r, cat, id, o.Body)
+	rep, err := Read(ctx, r, cat, id, o.Body)
 	if rep != nil {
-		rep.Owner.Store = store
+		rep.Owner.Store = path
 	}
 	if errors.Is(err, ErrNotFound) {
-		err = fmt.Errorf("%w in store %s", err, store)
+		err = fmt.Errorf("%w in store %s", err, path)
 	}
 	return rep, err
 }
 
-// Read answers the entity or the deed id from r, by cat, as Inspect does, on a Reader the caller holds: the state from
-// one Rows at the store's seq, then the deeds from one LogTime up to that seq. A read error answers ErrStore. Owner.Store
-// is left empty.
-func Read(r *sqlite.Reader, cat *Catalog, id eid.ID, body bool) (*Report, error) {
+// Read answers the entity or the deed id from r, by cat, as Inspect does, on a store the caller holds, a Reader or an
+// owner's Store: one View of r reads the state with Rows at the view's seq, then the deeds with Log up to that seq,
+// which is the Report's Seq. ctx bounds the start of the view. A read error answers ErrStore. Owner.Store is left
+// empty.
+func Read(ctx context.Context, r store.Viewer, cat *Catalog, id eid.ID, body bool) (*Report, error) {
 	owner, err := cat.Owner(id)
 	if err != nil {
 		return nil, err
@@ -271,59 +276,65 @@ func Read(r *sqlite.Reader, cat *Catalog, id eid.ID, body bool) (*Report, error)
 		v   []byte
 	}
 	var rows []row
-	var seq uint64
-	err = r.Rows(ecd.KindOf(id), []eid.ID{id}, func(at uint64, src ecd.RowSource) error {
-		seq = at
-		var x ecd.Row
-		for {
-			ok, err := src.Next(&x)
-			if err != nil || !ok {
-				return err
-			}
-			rows = append(rows, row{uint16(x.CID), append([]byte(nil), x.Value...)}) // valid only until the next row
-		}
-	})
-	if err != nil {
-		return nil, fmt.Errorf("%w: rows of %v: %w", ErrStore, id, err)
-	}
 	var history []DeedRecord
 	var deed *DeedRecord
+	var seq uint64
 	alive := false
-	err = r.LogTime(0, func(s uint64, ms int64, d ecd.Deed) error {
-		if s > seq {
-			return errStop
-		}
-		if d.ID == id {
-			rec := cat.record(s, ms, &d)
-			for _, op := range d.Ops {
-				rec.Ops = append(rec.Ops, cat.op(op, true))
-				if e := op.Entity.String(); !slices.Contains(rec.Entities, e) {
-					rec.Entities = append(rec.Entities, e)
+	err = r.View(ctx, func(v *ecd.View) error {
+		seq = v.Seq()
+		err := v.Rows(ecd.KindOf(id), []eid.ID{id}, func(src ecd.RowSource) error {
+			var x ecd.Row
+			for {
+				ok, err := src.Next(&x)
+				if err != nil || !ok {
+					return err
 				}
+				rows = append(rows, row{uint16(x.CID), append([]byte(nil), x.Value...)}) // valid until the next row
 			}
-			deed = &rec
+		})
+		if err != nil {
+			return fmt.Errorf("%w: rows of %v: %w", ErrStore, id, err)
 		}
-		var rec *DeedRecord
-		for _, op := range d.Ops {
-			if op.Entity != id {
-				continue
+		err = v.Log(0, func(s uint64, ms int64, d ecd.Deed) error {
+			if d.ID == id {
+				rec := cat.record(s, ms, &d)
+				for _, op := range d.Ops {
+					rec.Ops = append(rec.Ops, cat.op(op, true))
+					if e := op.Entity.String(); !slices.Contains(rec.Entities, e) {
+						rec.Entities = append(rec.Entities, e)
+					}
+				}
+				deed = &rec
 			}
-			switch op.Code {
-			case ecd.OpSpawn:
-				alive = true
-			case ecd.OpDestroy:
-				alive = false
+			var rec *DeedRecord
+			for _, op := range d.Ops {
+				if op.Entity != id {
+					continue
+				}
+				switch op.Code {
+				case ecd.OpSpawn:
+					alive = true
+				case ecd.OpDestroy:
+					alive = false
+				}
+				if rec == nil {
+					history = append(history, cat.record(s, ms, &d))
+					rec = &history[len(history)-1]
+				}
+				rec.Ops = append(rec.Ops, cat.op(op, false))
 			}
-			if rec == nil {
-				history = append(history, cat.record(s, ms, &d))
-				rec = &history[len(history)-1]
-			}
-			rec.Ops = append(rec.Ops, cat.op(op, false))
+			return nil
+		})
+		if err != nil {
+			return fmt.Errorf("%w: log: %w", ErrStore, err)
 		}
 		return nil
 	})
-	if err != nil && !errors.Is(err, errStop) {
-		return nil, fmt.Errorf("%w: log: %w", ErrStore, err)
+	if err != nil {
+		if !errors.Is(err, ErrStore) {
+			err = fmt.Errorf("%w: view: %w", ErrStore, err)
+		}
+		return nil, err
 	}
 	rep := &Report{EID: id.String(), Seq: seq, Owner: owner}
 	switch {

@@ -35,8 +35,9 @@
 #   RD-01p  plant: OpenReader takes the owner's lock (sqlite/reader.go; TestReaderBeside)
 #   RD-02   TestReaderOneSeq (go/sqlite): while the owner commits from inside a read of the reader, Rows, Scan and Log
 #           yield only rows and deeds of the seq they began at, and the next read yields the commit (story 45, A2)
-#   RD-02p  plant: Scan ends its read transaction before it reads (sqlite/scan.go; TestReaderOneSeq)
-#   RD-02q  plant: Scan passes a seq one above that of its rows (sqlite/scan.go; TestReaderOneSeq)
+#   RD-02p  plant: the view ends its read transaction before f reads (sqlite/read.go; TestReaderOneSeq; rung 26
+#           moved the transaction from each read to the view)
+#   RD-02q  plant: the view answers a seq one above that of its rows (sqlite/read.go; TestReaderOneSeq)
 #   RD-03   TestReaderNoWrite (go/sqlite): *Reader has exactly Body, Close, Log, LogTime, Rows and Scan; its connection
 #           reads back query_only 1, busy_timeout 2000 and wal; an INSERT, a CREATE TABLE and a user_version change
 #           through it are refused and the owner's store is unchanged (story 45, A3)
@@ -56,9 +57,7 @@
 #           (sqlite/store.go; TestNested)
 #   NG-01q  plant: the guard is never released, so every read after the first answers ErrNested (sqlite/store.go;
 #           TestNested)
-#   LT-01   TestLogTime (go/sqlite): LogTime yields what Log yields, each deed with the Unix milliseconds of its commit,
-#           between the clock before and after it and shared within a transaction (story 47, A3)
-#   LT-01p  plant: LogTime passes 0 for every time (sqlite/read.go; TestLogTime)
+#   LT-01   retired in rung 26 with LogTime (V26-05 and V26-05p measure the view's Log time); the id stays reserved
 #   CA-01   TestCommitAt (go/sqlite): CommitAt commits at the store's seq plus one and refuses 0, a lower and a higher
 #           seq with ErrSeq naming both, committing nothing; a replay of Log through CommitAt keeps eids and seqs and
 #           one that misses a seq stops there, where Commit shifts the later deeds (story 47, A7)
@@ -131,32 +130,31 @@ go_row RD-01 st44 "TestReaderBeside rc=0" /w/go/sqlite test -run '^TestReaderBes
 st44_plant RD-01p "TestReaderBeside fails on the plant" sqlite . TestReaderBeside sqlite/reader.go \
   's/^\(\t*\)if _, err := os\.Stat(abs); err != nil {$/\1if _, err := lockFile(lockPath(abs)); err != nil \&\& os.ErrNotExist != nil {/'
 go_row RD-02 st44 "TestReaderOneSeq rc=0" /w/go/sqlite test -run '^TestReaderOneSeq$' .
-st44_plant RD-02p "TestReaderOneSeq fails on the plant" sqlite . TestReaderOneSeq sqlite/scan.go \
-  's/^\(\t*\)defer tx\.Rollback() \/\/ the reader writes nothing$/\1tx.Rollback()/'
-st44_plant RD-02q "TestReaderOneSeq fails on the plant" sqlite . TestReaderOneSeq sqlite/scan.go \
-  's/^\(\t*\)return f(seq, rowSource{rows})$/\1return f(seq+1, rowSource{rows})/'
+st44_plant RD-02p "TestReaderOneSeq fails on the plant" sqlite . TestReaderOneSeq sqlite/read.go \
+  's/^\(\t*\)defer tx\.Rollback() \/\/ the reader writes nothing/\1tx.Rollback() \/\/ the reader writes nothing/'
+st44_plant RD-02q "TestReaderOneSeq fails on the plant" sqlite . TestReaderOneSeq sqlite/read.go \
+  's/return ecd\.RunView(&snapshot{tx: tx, seq: seq}, f)/return ecd.RunView(\&snapshot{tx: tx, seq: seq + 1}, f)/'
 go_row RD-03 st44 "TestReaderNoWrite rc=0" /w/go/sqlite test -run '^TestReaderNoWrite$' .
 st44_plant RD-03p "TestReaderNoWrite fails on the plant" sqlite . TestReaderNoWrite sqlite/reader.go \
   's/pool(dsn(abs, "ro", readerPragmas()))/pool(dsn(abs, "rw", nil))/'
 go_row RD-04 st44 "TestReaderBad rc=0" /w/go/sqlite test -run '^TestReaderBad$' .
 st44_plant RD-04p "TestReaderBad fails on the plant" sqlite . TestReaderBad sqlite/reader.go \
-  's/^\(\t*\)if err := check(r, "open reader"); err != nil {$/\1if err := check(r, "open reader"); false \&\& err != nil {/'
+  's/^\(\t*\)if err := check(ctx, r, "open reader"); err != nil {$/\1if err := check(ctx, r, "open reader"); false \&\& err != nil {/'
 st44_plant RD-04q "TestReaderBad fails on the plant" sqlite . TestReaderBad sqlite/reader.go \
   's/^\(\t*\)if _, err := os\.Stat(abs); err != nil {$/\1if _, err := os.Create(abs); err != nil {/'
 go_row RD-05 st44 "TestOpenReader rc=0" /w/go/ecr test -run '^TestOpenReader$' .
 st44_plant RD-05p "TestOpenReader fails on the plant" ecr . TestOpenReader ecr/reader.go \
-  's/^func OpenReader(path string) (\*Reader, error) { return sqlite\.OpenReader(path) }$/func OpenReader(path string) (*Reader, error) { return nil, ErrHeld }/'
+  's/^func OpenReader(ctx context\.Context, path string) (\*Reader, error) { return sqlite\.OpenReader(ctx, path) }$/func OpenReader(ctx context.Context, path string) (*Reader, error) { return nil, ErrHeld }/'
 
 go_row NG-01 st44 "TestNested rc=0" /w/go/sqlite test -run '^TestNested$' .
 st44_plant NG-01p "TestNested fails on the plant" sqlite . TestNested sqlite/store.go \
   's/^\(\t*\)if !s\.busy\.CompareAndSwap(false, true) {$/\1if !s.busy.CompareAndSwap(false, true) \&\& false {/'
 st44_plant NG-01q "TestNested fails on the plant" sqlite . TestNested sqlite/store.go \
   's/^func (s \*Store) leave() { s\.busy\.Store(false) }$/func (s *Store) leave() { s.busy.Store(true) }/'
-go_row LT-01 st44 "TestLogTime rc=0" /w/go/sqlite test -run '^TestLogTime$' .
-st44_plant LT-01p "TestLogTime fails on the plant" sqlite . TestLogTime sqlite/read.go \
-  's/^\(\t*\)if err := f(uint64(seq), at, d); err != nil {$/\1if err := f(uint64(seq), 0, d); err != nil {/'
+# LT-01 retired in rung 26: LogTime moved into the view's Log, whose ms TestLog/V26-05 measures with the same plant
+# (V26-05p, ms passed as 0, in rows/groups/9b-v26.sh).
 go_row CA-01 st44 "TestCommitAt rc=0" /w/go/sqlite test -run '^TestCommitAt$' .
 st44_plant CA-01p "TestCommitAt fails on the plant" sqlite . TestCommitAt sqlite/commit.go \
   's/^\(\t*\)if expect \&\& next != want {$/\1if false {/'
 st44_plant CA-01q "TestCommitAt fails on the plant" sqlite . TestCommitAt sqlite/commit.go \
-  's/^\(\t*\)return s\.commitIf(true, want, deeds, out)$/\1return s.commitIf(false, want, deeds, out)/'
+  's/^\(\t*\)return s\.commitIf(ctx, true, want, deeds, out)$/\1return s.commitIf(ctx, false, want, deeds, out)/'

@@ -2,8 +2,8 @@
 # show that ecd.Deed holds them as ecd.TraceID and ecd.SpanID and that no engine reads them; that a buffer's Span call
 # puts them on the buffer's next deed and the flush that empties the buffer resets them; that the owner store keeps them
 # in deed.trace_id and deed.span_id, NULL for the zero values, and Log returns them; that Open refuses any user version
-# but 2; that Migrate brings a store of user version 1 to 2; and that the nested module go/sqlite requires the main
-# module at v0.10.1 and replaces it by its parent directory.
+# but 2 (Migrate, which brought a store of user version 1 to 2, left in rung 26); and that the nested module go/sqlite
+# requires the main module at v0.10.1 and replaces it by its parent directory.
 # Sourced by the rows harness from /w; the harness supplies say, sel, offline, head_of, count, why_of, go_row and
 # HAVE_GO.
 #
@@ -28,16 +28,10 @@
 #   SP-04    Create writes user version 2, and Open refuses a store of user version 1 (TestCreate)
 #   SP-04p   plant: Open admits user version 1 (sqlite/store.go; TestCreate)
 #   SP-04q   plant: Create writes user version 1 (sqlite/store.go; TestCreate)
-#   SP-05    Migrate brings a store of user version 1 to 2 with its deed intact and the length checks of its trace_id
-#            and span_id columns, leaves a store of version 2 unchanged and refuses other files with ErrSchema and no
-#            change (TestMigrate)
-#   SP-05p   plant: Migrate sets user version 1 (sqlite/migrate.go; TestMigrate, case v1)
-#   SP-05q   plant: Migrate alters a store of user version 2 (sqlite/migrate.go; TestMigrate, case current)
-#   SP-05r   plant: Migrate skips the journal mode check (sqlite/migrate.go; TestMigrate, case refused)
-#   SP-05s   plant: Migrate adds trace_id without its length check (sqlite/migrate.go; TestMigrate, case checks)
+#   SP-05    retired in rung 26 with Migrate, as are SP-05p to SP-05s; the ids stay reserved
 #   SP-06    go/sqlite/go.mod requires github.com/fiberfx/ecd-runtime/go v0.10.1 and replaces it by ../
 #
-# Rows SP-03, SP-04 and SP-05 and their plants load the driver and its modules from the module inputs, as the rows of
+# Rows SP-03 and SP-04 and their plants load the driver and its modules from the module inputs, as the rows of
 # group sq40 do. The replace in go/sqlite/go.mod makes every build of go/sqlite here compile against the main module
 # of the same checkout, so these rows measure the two modules at one revision; the require line is what a consumer
 # outside the repository resolves, and SP-06 reads it.
@@ -158,15 +152,8 @@ sp60_plant SP-04p "TestCreate fails on the plant" sqlite . TestCreate '' sqlite/
 sp60_plant SP-04q "TestCreate fails on the plant" sqlite . TestCreate '' sqlite/store.go \
   's/"PRAGMA user_version = 2"/"PRAGMA user_version = 1"/'
 
-go_row SP-05 sp60 "TestMigrate rc=0" /w/go/sqlite test -run '^TestMigrate$' .
-sp60_plant SP-05p "TestMigrate/v1 fails on the plant" sqlite . TestMigrate v1 sqlite/migrate.go \
-  's/^PRAGMA user_version = 2;`$/PRAGMA user_version = 1;`/'
-sp60_plant SP-05q "TestMigrate/current fails on the plant" sqlite . TestMigrate current sqlite/migrate.go \
-  's/^\tcase v == 2:$/\tcase v == 3:/'
-sp60_plant SP-05r "TestMigrate/refused fails on the plant" sqlite . TestMigrate refused sqlite/migrate.go \
-  's/^\tcase mode != "wal" || v < 1 || v > 2:$/\tcase v < 1 || v > 2:/'
-sp60_plant SP-05s "TestMigrate/checks fails on the plant" sqlite . TestMigrate checks sqlite/migrate.go \
-  's/ADD COLUMN trace_id BLOB CHECK (trace_id IS NULL OR length(trace_id) = 16);$/ADD COLUMN trace_id BLOB;/'
+# SP-05 and its plants SP-05p to SP-05s retired in rung 26: Migrate and sqlite/migrate.go are gone, and TestOpen/V26-06
+# (rows/groups/9b-v26.sh) holds that go/sqlite has no Migrate and that Open refuses user version 1.
 
 if sel SP-06 sp60; then
   sp60_req=$(grep -cE '^[[:space:]]+github\.com/fiberfx/ecd-runtime/go v0\.10\.1$' /w/go/sqlite/go.mod)

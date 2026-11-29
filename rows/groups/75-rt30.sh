@@ -80,7 +80,7 @@ go_row RT-31 rt30 "TestL31 and TestBufferCopy rc=0" /w/go test -run '^(TestL31|T
 rt30_plant RT-31p "TestL31Order fails on the plant" TestL31Order flush.go \
   's/for _, name := range r\.order {/for name := range r.byName {/'
 rt30_plant RT-31q "TestL31Conflict fails on the plant" TestL31Conflict flush.go \
-  's/if out\[i\] == Committed {/if true {/'
+  's/if out\[i\] == ecd\.Committed {/if true {/'
 rt30_plant RT-31r "TestL31Refs fails on the plant" TestL31Refs flush.go \
   's/if rec\.ref\.buf != b || rec\.ref\.epoch != b\.epoch {/if false {/'
 rt30_plant RT-31s "TestBufferCopy fails on the plant" TestBufferCopy buffer.go \

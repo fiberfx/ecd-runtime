@@ -40,4 +40,4 @@ rtp30_plant() {
 
 go_row RT-33 rtp30 "TestL31Replay rc=0" /w/go test -run '^TestL31Replay$' ./rt/
 rtp30_plant RT-33p "TestL31Replay fails on the plant" TestL31Replay flush.go \
-  's/err = r\.engine\.Apply(seq, committed)/err = r.engine.Apply(seq, committed[:len(committed)-1])/'
+  's/return res, r\.engine\.Apply(seq, committed)/return res, r.engine.Apply(seq, committed[:len(committed)-1])/'

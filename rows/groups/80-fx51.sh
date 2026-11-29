@@ -83,7 +83,7 @@ fx51_plant ST-04p "ark TestStartClosed/ark fails on the plant" enginecmp ./ark/ 
 
 go_row SQ-30 fx51 "TestCommitEmptyDeed rc=0" /w/go/sqlite test -run '^TestCommitEmptyDeed$' .
 fx51_plant SQ-30p "TestCommitEmptyDeed fails on the plant" sqlite . TestCommitEmptyDeed '' sqlite/commit.go \
-  's/^\(\t*\)b := make(\[\]byte, 0, n)$/\1b := append([]byte(nil), make([]byte, 0, n)...)/'
+  's/ecd\.AppendOps(\[\]byte{}, d\.Ops)/ecd.AppendOps(nil, d.Ops)/'
 
 fx51_plant SQ-22q "TestHydrateAllOnly fails on the plant" sqlite . TestHydrateAllOnly '' sqlite/read.go \
   's/"sqlite: hydrate: start: %w"/"sqlite: hydrate: %w"/'

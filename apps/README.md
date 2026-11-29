@@ -6,8 +6,8 @@ A host author copies a working shape from here. Each application is a program wr
 not see it. It reaches the runtime through a `replace` of `../go`, `../go/ecr` and `../go/sqlite`, so it builds at
 every commit of the repository; a host of its own writes the plain requirement `github.com/fiberfx/ecd-runtime/go/ecr`
 at a released version instead. Rows AP-01 to AP-08 (`rows/groups/93-ap70.sh`) run it.
-A host outside the repository requires `github.com/fiberfx/ecd-runtime/go/ecr` v0.10.1 or later and needs no `replace`;
-at v0.7.0 chatlog does not build.
+A host outside the repository requires `github.com/fiberfx/ecd-runtime/go/ecr` v0.11.0 or later and needs no `replace`;
+before v0.11.0, whose `Open` takes a context and whose reads go through a `View`, chatlog does not build.
 
 ## chatlog
 
@@ -30,13 +30,15 @@ $C replay                          # each room's total recounted from the commit
 | Part of the surface | Where chatlog uses it |
 |---|---|
 | The catalog file and the generated package | `chatlog/chat/chat.catalog.json`; `go generate ./chatlog/chat/` writes `chat_gen.go` |
-| `ecr.Open`, `ecr.Migrate` | `start`: the first command makes the store, every later one migrates it first |
+| `ecr.Open(ctx, o)` | `start`: the first command makes the store, every later one opens it as it is |
+| `Store.View` and the `View` it hands its callback | `journal`, `replay`, `room` and `show`: each read of the store is one view at one seq |
 | Kinds as typed bundles (`SpawnRom`, `SpawnMsg`, `GetRom`, `GetMsg`) | `open`, `say`, `show` |
 | One deed: a spawn, an eid link, a total | `say`: the message, its `room` component and the room's new `total`, in one flush |
 | `Result.Spawned` | `open` and `say` print the eid minted for their spawn |
-| A read through on `ErrMiss` | `room`: a room not resident is read with `Store.Rows` and made resident with `Engine.Hydrate` |
-| The typed store scan (`Line.Scan`) | `journal` |
-| `Store.Log` | `replay` |
+| A read through on `ErrMiss` | `room`: a room not resident is read with the view's `Rows` and made resident with `Engine.Hydrate` at `v.Seq()` |
+| The typed store scan (`Line.Scan(v, k, after, f)`) | `journal` |
+| The view's `Log` | `replay` |
+| `Flush(ctx)` | `flush`, after each command that writes |
 | Declared queries and `Iter` | `TestIter`, in the host and on the model of `ecrtest` |
 
 ## The All kind msg in the host
@@ -45,12 +47,14 @@ $C replay                          # each room's total recounted from the commit
 kind `msg` is an All kind, so in the host:
 
 - `Line.Iter(h.Engine)` answers every message from the engine; `TestIter` compares its lines with those of `journal`.
-  `journal` lists the messages with the typed store scan `Line.Scan`, which reads the store, not the engine.
+  `journal` lists the messages with the typed store scan `Line.Scan` in one view, which reads the store, not the
+  engine.
 - `GetMsg` and `Pinned.Has` answer from the engine, so `show` of a message reads no store. If `msg` is Cold, because
   its rows exceed its `Budget` when `Open` hydrates it (the kind is then in `h.Cold`), they answer `ecr.ErrCold`, and
-  `show` reads the message from the store with `Store.Rows` and decodes each row with the generated `Decode`. A
+  `show` reads the message from the store with a view's `Rows` and decodes each row with the generated `Decode`. A
   Touched kind has a read through (`room`); an All kind has none, because `Engine.Hydrate` of an All kind takes every
   row of the kind at once.
 - A write to a message, such as `pin`, commits to the store and then reaches the engine through the flush.
 
-The scan's callback runs inside the store's read transaction, so `journal` calls nothing of the store from it.
+The scan's callback runs inside the view's read transaction, so `journal` opens no other view from it: a `View` inside
+a view answers `ecr.ErrNested`. Reads one after another in one view all answer at its seq.

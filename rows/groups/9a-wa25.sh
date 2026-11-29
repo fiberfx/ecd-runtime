@@ -21,12 +21,12 @@
 #   WA-06    TestRun, cases mode and name (go/cmd/gen), A6: an error of package gen is printed with one "gen: "
 #   WA-06p   plant: cmd/gen prefixes an error of ParseMode again (cmd/gen/main.go; TestRun, case mode)
 #   WA-07    FuzzParse (go/internal/gen), A8: the seed corpus (testdata catalogs, the llm catalog, minimal)
-#   WA-08    TestErrorCode (go/sqlite), A6: an error of Hydrate, as of Rows, answers SQLite's result code through
-#            errors.As with interface{ Code() int }, SQLITE_BUSY under an exclusive lock
+#   WA-08    TestErrorCode (go/sqlite), A6, repointed in rung 26: an error of Hydrate, as of a view, under an
+#            exclusive lock matches store.ErrBusy (the contract no longer names Code() int)
 #   WA-08p   plant: an error of an open connection is a fmt error again (sqlite/cconn.go; TestErrorCode)
 #   WA-09    TestHydrateRowAllocs (go/sqlite), A9: a row of a hydration is read at 0 allocations
 #   WA-09p   plant: each row's value is a new copy (sqlite/cconn.go; TestHydrateRowAllocs)
-#   WA-10    FuzzDecodeDeed (go/sqlite), A8: the seed corpus of the deed-body decoder
+#   WA-10    retired in rung 26: FuzzDecodeDeed moved to ecd as FuzzDecodeOps (V26-24); the id stays reserved
 #   WA-11    TestParseTraceparent (go/ecr), A6: a version above 00 reads the first four fields and anything after a
 #            dash that follows the flags
 #   WA-11p   plant: every version is held to exactly four fields (ecr/trace.go; TestParseTraceparent)
@@ -100,7 +100,7 @@ wa25_plant WA-08p "TestErrorCode fails on the plant" sqlite . TestErrorCode "" s
 go_row WA-09 wa25 "TestHydrateRowAllocs rc=0" /w/go/sqlite test -run '^TestHydrateRowAllocs$' .
 wa25_plant WA-09p "TestHydrateRowAllocs fails on the plant" sqlite . TestHydrateRowAllocs "" sqlite/cconn.go \
   's/^\(\t*\)s\.val = append(s\.val\[:0\], s\.c\.blob(s\.stmt, 2)\.\.\.)$/\1s.val = append([]byte(nil), s.c.blob(s.stmt, 2)...)/'
-go_row WA-10 wa25 "FuzzDecodeDeed seeds rc=0" /w/go/sqlite test -run '^FuzzDecodeDeed$' .
+# WA-10 retired in rung 26: FuzzDecodeDeed moved to ecd as FuzzDecodeOps (V26-24)
 go_row WA-11 wa25 "TestParseTraceparent rc=0" /w/go/ecr test -run '^TestParseTraceparent$' .
 wa25_plant WA-11p "TestParseTraceparent fails on the plant" ecr . TestParseTraceparent "" ecr/trace.go \
   's/^\(\t*\)if f\[0\] == "00" && len(f) != 4 {$/\1if len(f) != 4 {/'
