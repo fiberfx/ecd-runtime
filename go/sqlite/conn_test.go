@@ -10,21 +10,21 @@ import (
 	"testing"
 )
 
+// bg is the context of the internal tests' calls that no test cancels.
+var bg = context.Background()
+
 // TestL24Conns holds that the store's two connections carry the settings of the contract's connections table. The
 // writer waits 2000 ms for a lock, enforces foreign keys, syncs in full and journals in WAL; the reader waits 2000
 // ms and is query-only, so a CREATE TABLE through it fails. Each setting is read on the pool's one connection.
 func TestL24Conns(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "owner.db")
-	if err := Create(path); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	s, err := Open(path)
+	s, err := Create(bg, path)
 	if err != nil {
-		t.Fatalf("Open: %v", err)
+		t.Fatalf("Create: %v", err)
 	}
 	defer s.Close()
 
-	ctx := context.Background()
+	ctx := bg
 	for _, p := range []struct {
 		pool   string
 		db     *sql.DB
@@ -62,8 +62,12 @@ func TestL24Conns(t *testing.T) {
 // of a missing path fails and makes no file, as mode=rw never creates one.
 func TestHydrateConn(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "owner.db")
-	if err := Create(path); err != nil {
+	s, err := Create(bg, path)
+	if err != nil {
 		t.Fatalf("Create: %v", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
 	}
 	abs, err := filepath.Abs(path)
 	if err != nil {

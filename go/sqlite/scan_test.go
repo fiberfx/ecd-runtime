@@ -20,7 +20,7 @@ type scanned struct {
 // scanAll runs s.Scan and keeps every row it yields, with a copy of its value.
 func scanAll(s *sqlite.Store, k ecd.Kind, c ecd.CID, after eid.ID) (scanned, error) {
 	var got scanned
-	err := s.Scan(k, c, after, func(at uint64, src ecd.RowSource) error {
+	err := scanAt(s, k, c, after, func(at uint64, src ecd.RowSource) error {
 		got.at = at
 		for {
 			var r ecd.Row
@@ -60,7 +60,7 @@ func TestScan(t *testing.T) {
 	b.Set(two, cidTwo, val(0, 1, 9))
 	other := b.Spawn(kindOther)
 	b.Set(other, cidOne, val(0, 2, 0))
-	res, err := r.Flush()
+	res, err := r.Flush(bg)
 	if err != nil {
 		t.Fatalf("Flush: %v", err)
 	}
@@ -73,8 +73,8 @@ func TestScan(t *testing.T) {
 		ids = append(ids, id)
 	}
 	b.Destroy(rt.Of(ids[2]))
-	res, err = r.Flush()
-	if err != nil || res.Outcomes[0] != rt.Committed {
+	res, err = r.Flush(bg)
+	if err != nil || res.Outcomes[0] != ecd.Committed {
 		t.Fatalf("Flush of the destroy: %v, %v", res.Outcomes, err)
 	}
 	live := []int{0, 1, 3}
@@ -129,7 +129,7 @@ func TestScan(t *testing.T) {
 	})
 	t.Run("after", func(t *testing.T) {
 		called := false
-		err := s.Scan(kindOther, cidOne, ids[0], func(uint64, ecd.RowSource) error { called = true; return nil })
+		err := scanAt(s, kindOther, cidOne, ids[0], func(uint64, ecd.RowSource) error { called = true; return nil })
 		if err == nil || called {
 			t.Errorf("Scan of kind %v after an eid of kind %v answers %v, f called %v; want an error before f",
 				kindOther, kindAll, err, called)

@@ -76,10 +76,9 @@ func (c *cconn) fail(rc int32) error {
 	return &cError{code: int(rc), msg: libc.GoString(sqlite3.Xsqlite3_errmsg(c.tls, c.db))}
 }
 
-// cError is an error of SQLite on a cconn: its result code and SQLite's message. Code answers the code as the Code of
-// modernc.org/sqlite's Error does for an error of the reader or the writer, so one errors.As with a target of type
-// interface{ Code() int } finds the result code of an error of Hydrate as of Rows, Scan, Log, Body or Commit, a
-// busy store's SQLITE_BUSY among them. It wraps no other error.
+// cError is an error of SQLite on a cconn: its result code and SQLite's message. A busy result matches
+// store.ErrBusy (its Is method, in errors.go), as an error of the reader or the writer does, so a busy store answers
+// the same sentinel from Hydrate as from a View or a Commit. It wraps no other error.
 type cError struct {
 	code int
 	msg  string

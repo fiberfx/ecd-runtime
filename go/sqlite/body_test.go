@@ -8,7 +8,6 @@ import (
 
 	eid "github.com/fiberfx/ecd-id/go"
 	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/rt"
 )
 
 // cidText is the body of bodyCatalog.
@@ -59,7 +58,7 @@ func TestHydrateBody(t *testing.T) {
 	cat := bodyCatalog()
 	one := *cat
 	one.Kinds = []ecd.KindDef{{Kind: kindAll, Residency: ecd.All}}
-	committed := []rt.Outcome{rt.Committed}
+	committed := []ecd.Outcome{ecd.Committed}
 	_, s := newStore(t)
 	m := &countMinter{}
 	p, y, x, d := m.must(t, kindAll.Kind), m.must(t, kindAll.Kind), m.must(t, kindAll.Kind), m.must(t, kindTouch.Kind)
@@ -68,7 +67,7 @@ func TestHydrateBody(t *testing.T) {
 		spawnOp(y), setOp(y, cidText, ty), spawnOp(d), setOp(d, cidText, ty))), committed, 1)
 	for _, ec := range engineCases {
 		en := &spyHydrate{Engine: openEngine(t, ec, cat)}
-		if seq, err := s.Hydrate(en, &one); err != nil || seq != 1 {
+		if seq, err := s.Hydrate(bg, en, &one); err != nil || seq != 1 {
 			t.Fatalf("%s: Hydrate of aaa: seq %d, %v; want 1 and nil", ec.name, seq, err)
 		}
 		if en.State(kindAll) != ecd.Warm || entities(en, kindAll) != 2 {
@@ -87,7 +86,7 @@ func TestHydrateBody(t *testing.T) {
 		if _, err := en.Get(y, cidOne, nil); !errors.Is(err, ecd.ErrAbsent) {
 			t.Fatalf("%s: Get(Y, 1): %v; want ErrAbsent", ec.name, err)
 		}
-		err := s.Rows(kindTouch, []eid.ID{d}, func(at uint64, src ecd.RowSource) error {
+		err := rowsAt(s, kindTouch, []eid.ID{d}, func(at uint64, src ecd.RowSource) error {
 			rs := &bodyRows{src: src}
 			if err := en.Hydrate(kindTouch, at, rs); err != nil {
 				return err
@@ -107,7 +106,7 @@ func TestHydrateBody(t *testing.T) {
 	commitWant(t, s, "spawn X with no set", deedsOf(t, m, ops(spawnOp(x))), committed, 2)
 	for _, ec := range engineCases {
 		en := openEngine(t, ec, cat)
-		_, err := s.Hydrate(en, &one)
+		_, err := s.Hydrate(bg, en, &one)
 		if !errors.Is(err, ecd.ErrCold) || !strings.Contains(err.Error(), x.String()) || en.State(kindAll) != ecd.Cold {
 			t.Fatalf("%s: Hydrate of aaa with X: %v, aaa %v; want an error that matches ErrCold and names X %v, aaa Cold",
 				ec.name, err, en.State(kindAll), x)
@@ -119,17 +118,17 @@ func TestHydrateBody(t *testing.T) {
 // answers the store's seq and true; a value stored as NULL, a tag's, appends nothing and answers true; a component that
 // the entity does not hold, an eid that the store has never seen and a destroyed entity answer the seq, dst and false.
 func TestStoreBody(t *testing.T) {
-	committed := []rt.Outcome{rt.Committed}
+	committed := []ecd.Outcome{ecd.Committed}
 	_, s := newStore(t)
 	m := &countMinter{}
 	p, q := m.must(t, kindAll.Kind), m.must(t, kindAll.Kind)
 	tp := bytes.Repeat([]byte("0123456789"), 10_000)
 	commitWant(t, s, "spawn P", deedsOf(t, m, ops(spawnOp(p), setOp(p, cidText, tp), setOp(p, cidMark, nil))), committed, 1)
-	at, got, ok, err := s.Body(p, cidText, []byte("x"))
+	at, got, ok, err := bodyAt(s, p, cidText, []byte("x"))
 	if err != nil || !ok || at != 1 || !bytes.Equal(got, append([]byte("x"), tp...)) {
 		t.Fatalf("Body(P, 9): seq %d, %d bytes, %v, %v; want 1, x and the %d bytes, true", at, len(got), ok, err, len(tp))
 	}
-	if at, got, ok, err := s.Body(p, cidMark, nil); err != nil || !ok || at != 1 || len(got) != 0 {
+	if at, got, ok, err := bodyAt(s, p, cidMark, nil); err != nil || !ok || at != 1 || len(got) != 0 {
 		t.Fatalf("Body(P, 3), the tag: seq %d, %d bytes, %v, %v; want 1, no byte, true", at, len(got), ok, err)
 	}
 	for _, c := range []struct {
@@ -137,12 +136,12 @@ func TestStoreBody(t *testing.T) {
 		id   eid.ID
 		cid  ecd.CID
 	}{{"a component P does not hold", p, cidOne}, {"an eid the store has not seen", q, cidText}} {
-		if at, got, ok, err := s.Body(c.id, c.cid, []byte("x")); err != nil || ok || at != 1 || string(got) != "x" {
+		if at, got, ok, err := bodyAt(s, c.id, c.cid, []byte("x")); err != nil || ok || at != 1 || string(got) != "x" {
 			t.Fatalf("Body of %s: seq %d, %q, %v, %v; want 1, x, false", c.what, at, got, ok, err)
 		}
 	}
 	commitWant(t, s, "destroy P", deedsOf(t, m, ops(destroyOp(p))), committed, 2)
-	if at, got, ok, err := s.Body(p, cidText, nil); err != nil || ok || at != 2 || got != nil {
+	if at, got, ok, err := bodyAt(s, p, cidText, nil); err != nil || ok || at != 2 || got != nil {
 		t.Fatalf("Body(P, 9) after the destroy: seq %d, %d bytes, %v, %v; want 2, nil, false", at, len(got), ok, err)
 	}
 }

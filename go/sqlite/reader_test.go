@@ -11,19 +11,12 @@ import (
 
 	eid "github.com/fiberfx/ecd-id/go"
 	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/rt"
 	"github.com/fiberfx/ecd-runtime/go/sqlite"
+	"github.com/fiberfx/ecd-runtime/go/store"
 )
 
-// typedSource is the method set that the generated typed reads take (rung 24, car T): *Store and *Reader both have
-// it, with the same signatures, which this declaration checks at compile time.
-type typedSource interface {
-	Rows(k ecd.Kind, ids []eid.ID, f func(at uint64, src ecd.RowSource) error) error
-	Scan(k ecd.Kind, c ecd.CID, after eid.ID, f func(at uint64, src ecd.RowSource) error) error
-	Body(id eid.ID, c ecd.CID, dst []byte) (at uint64, b []byte, ok bool, err error)
-}
-
-var _ = []typedSource{(*sqlite.Store)(nil), (*sqlite.Reader)(nil)}
+// The Store and the Reader are both a store.Viewer, the one read path, which this declaration checks at compile time.
+var _ = []store.Viewer{(*sqlite.Store)(nil), (*sqlite.Reader)(nil)}
 
 // files returns the bytes of the file at path, nil when it is absent.
 func files(t *testing.T, path string) []byte {
@@ -38,7 +31,7 @@ func files(t *testing.T, path string) []byte {
 // openReader opens a reader of the store at path, which must succeed. It is closed at the end of the test.
 func openReader(t *testing.T, path string) *sqlite.Reader {
 	t.Helper()
-	r, err := sqlite.OpenReader(path)
+	r, err := sqlite.OpenReader(bg, path)
 	if err != nil {
 		t.Fatalf("OpenReader: %v", err)
 	}
@@ -64,19 +57,19 @@ func readAll(t *testing.T, what string, read func(f func(at uint64, src ecd.RowS
 }
 
 // TestReaderBeside holds criterion A1 of story 45: while an owner holds the store, OpenReader opens it and answers no
-// error, and its Rows, Scan, Log, LogTime and Body read what the owner committed, at the owner's seq; the owner's next
+// error, and Rows, Scan, Log and Body in its views read what the owner committed, at the owner's seq; the owner's next
 // Commit commits, and the reader's next reads are at the new seq. With no owner, after the owner's Close, the reader
 // still reads and a new owner opens beside it. Violating case: the second Open of the same store, unlike the reader,
 // answers ErrHeld.
 func TestReaderBeside(t *testing.T) {
-	committed := []rt.Outcome{rt.Committed}
+	committed := []ecd.Outcome{ecd.Committed}
 	path, s := newStore(t)
 	m := &countMinter{}
 	e := m.must(t, kindAll.Kind)
 	ve := val(1, 0, 1)
 	deeds := deedsOf(t, m, ops(spawnOp(e), setOp(e, cidOne, ve)))
 	commitWant(t, s, "spawn E", deeds, committed, 1)
-	if s2, err := sqlite.Open(path); !errors.Is(err, sqlite.ErrHeld) {
+	if s2, err := sqlite.Open(bg, path); !errors.Is(err, store.ErrHeld) {
 		if err == nil {
 			s2.Close()
 		}
@@ -85,35 +78,35 @@ func TestReaderBeside(t *testing.T) {
 
 	r := openReader(t, path)
 	wantE := []storedRow{{id: e, cid: cidOne, value: ve}}
-	at, rows := readAll(t, "Rows", func(f func(uint64, ecd.RowSource) error) error { return r.Rows(kindAll, []eid.ID{e}, f) })
+	at, rows := readAll(t, "Rows", func(f func(uint64, ecd.RowSource) error) error { return rowsAt(r, kindAll, []eid.ID{e}, f) })
 	if at != 1 || !sameRows(rows, wantE) {
 		t.Errorf("reader Rows(E): seq %d, %v; want 1, E's value", at, rows)
 	}
-	at, rows = readAll(t, "Scan", func(f func(uint64, ecd.RowSource) error) error { return r.Scan(kindAll, cidOne, eid.ID{}, f) })
+	at, rows = readAll(t, "Scan", func(f func(uint64, ecd.RowSource) error) error { return scanAt(r, kindAll, cidOne, eid.ID{}, f) })
 	if at != 1 || !sameRows(rows, wantE) {
 		t.Errorf("reader Scan(aaa, 1): seq %d, %v; want 1, E's value", at, rows)
 	}
 	var log []logged
-	if err := r.Log(0, func(seq uint64, d ecd.Deed) error {
+	if err := logAt(r, 0, func(seq uint64, d ecd.Deed) error {
 		log = append(log, logged{seq: seq, deed: copyDeeds([]ecd.Deed{d})[0]})
 		return nil
 	}); err != nil {
 		t.Fatalf("reader Log(0): %v", err)
 	}
 	sameLog(t, "reader Log(0)", log, []logged{{seq: 1, deed: deeds[0]}})
-	if at, b, ok, err := r.Body(e, cidOne, nil); err != nil || !ok || at != 1 || !bytes.Equal(b, ve) {
+	if at, b, ok, err := bodyAt(r, e, cidOne, nil); err != nil || !ok || at != 1 || !bytes.Equal(b, ve) {
 		t.Errorf("reader Body(E, 1): seq %d, %v, %v, %v; want 1, E's value, true", at, b, ok, err)
 	}
 
 	f := m.must(t, kindAll.Kind)
 	commitWant(t, s, "spawn F beside the reader", deedsOf(t, m, ops(spawnOp(f), setOp(f, cidOne, val(2, 0, 1)))),
 		committed, 2)
-	at, rows = readAll(t, "Scan", func(fn func(uint64, ecd.RowSource) error) error { return r.Scan(kindAll, cidOne, eid.ID{}, fn) })
+	at, rows = readAll(t, "Scan", func(fn func(uint64, ecd.RowSource) error) error { return scanAt(r, kindAll, cidOne, eid.ID{}, fn) })
 	if at != 2 || len(rows) != 2 {
 		t.Errorf("reader Scan after the owner's commit: seq %d, %d rows; want 2, 2", at, len(rows))
 	}
 	n := 0
-	if err := r.LogTime(1, func(seq uint64, ms int64, d ecd.Deed) error {
+	if err := logTime(r, 1, func(seq uint64, ms int64, d ecd.Deed) error {
 		n++
 		if seq != 2 || ms < startMs {
 			t.Errorf("reader LogTime(1): seq %d, ms %d; want 2 and a commit time", seq, ms)
@@ -124,7 +117,7 @@ func TestReaderBeside(t *testing.T) {
 	}
 
 	closeStore(t, s)
-	if at, _, ok, err := r.Body(f, cidOne, nil); err != nil || !ok || at != 2 {
+	if at, _, ok, err := bodyAt(r, f, cidOne, nil); err != nil || !ok || at != 2 {
 		t.Errorf("reader Body(F, 1) with no owner: seq %d, %v, %v; want 2, true", at, ok, err)
 	}
 	s = openStore(t, path)
@@ -149,7 +142,7 @@ func TestReaderOneSeq(t *testing.T) {
 	commitWant(t, s, "spawn A, B and C", deedsOf(t, m,
 		ops(spawnOp(a), setOp(a, cidOne, val(1, 0, 1))),
 		ops(spawnOp(b), setOp(b, cidOne, val(1, 0, 2))),
-		ops(spawnOp(c), setOp(c, cidOne, val(1, 0, 3)))), []rt.Outcome{rt.Committed, rt.Committed, rt.Committed}, 1)
+		ops(spawnOp(c), setOp(c, cidOne, val(1, 0, 3)))), []ecd.Outcome{ecd.Committed, ecd.Committed, ecd.Committed}, 1)
 	r := openReader(t, path)
 	seq := 1
 	var spawned []storedRow // the entities that change spawned, each with its value
@@ -159,7 +152,7 @@ func TestReaderOneSeq(t *testing.T) {
 		d := m.must(t, kindAll.Kind)
 		commitWant(t, s, "a commit inside the read", deedsOf(t, m,
 			ops(setOp(a, cidOne, val(seq, 0, 1)), setOp(b, cidOne, val(seq, 0, 2)), setOp(c, cidOne, val(seq, 0, 3))),
-			ops(spawnOp(d), setOp(d, cidOne, val(seq, 0, 4)))), []rt.Outcome{rt.Committed, rt.Committed}, uint64(seq))
+			ops(spawnOp(d), setOp(d, cidOne, val(seq, 0, 4)))), []ecd.Outcome{ecd.Committed, ecd.Committed}, uint64(seq))
 		spawned = append(spawned, storedRow{d, cidOne, val(seq, 0, 4)})
 	}
 	// at is what a read of the ids, or a scan of every entity when all is true, yields at seq k, with n entities
@@ -176,8 +169,8 @@ func TestReaderOneSeq(t *testing.T) {
 		all  bool
 		read func(f func(uint64, ecd.RowSource) error) error
 	}{
-		{"Rows", false, func(f func(uint64, ecd.RowSource) error) error { return r.Rows(kindAll, []eid.ID{a, b, c}, f) }},
-		{"Scan", true, func(f func(uint64, ecd.RowSource) error) error { return r.Scan(kindAll, cidOne, eid.ID{}, f) }},
+		{"Rows", false, func(f func(uint64, ecd.RowSource) error) error { return rowsAt(r, kindAll, []eid.ID{a, b, c}, f) }},
+		{"Scan", true, func(f func(uint64, ecd.RowSource) error) error { return scanAt(r, kindAll, cidOne, eid.ID{}, f) }},
 	} {
 		begun, n := seq, len(spawned)
 		var got []storedRow
@@ -209,7 +202,7 @@ func TestReaderOneSeq(t *testing.T) {
 	}
 
 	begun, n := seq, 0
-	err := r.Log(0, func(k uint64, d ecd.Deed) error {
+	err := logAt(r, 0, func(k uint64, d ecd.Deed) error {
 		if n == 0 {
 			change()
 		}
@@ -227,7 +220,7 @@ func TestReaderOneSeq(t *testing.T) {
 	}
 	// The violating half: the next Log yields the deeds of the commit.
 	n = 0
-	if err := r.Log(0, func(uint64, ecd.Deed) error { n++; return nil }); err != nil || n != 3+2*(seq-1) {
+	if err := logAt(r, 0, func(uint64, ecd.Deed) error { n++; return nil }); err != nil || n != 3+2*(seq-1) {
 		t.Errorf("reader Log(0) after the commit: %d deeds, %v; want %d", n, err, 3+2*(seq-1))
 	}
 }
@@ -239,7 +232,7 @@ func TestReaderOneSeq(t *testing.T) {
 func TestReaderBad(t *testing.T) {
 	dir := t.TempDir()
 	missing := filepath.Join(dir, "missing.db")
-	if r, err := sqlite.OpenReader(missing); err == nil {
+	if r, err := sqlite.OpenReader(bg, missing); err == nil {
 		r.Close()
 		t.Errorf("OpenReader of a missing path: no error")
 	}
@@ -260,7 +253,7 @@ func TestReaderBad(t *testing.T) {
 		p := filepath.Join(dir, "other"+string(rune('0'+i))+".db")
 		makeFile(t, p, c.wal, c.stmts...)
 		before := files(t, p)
-		r, err := sqlite.OpenReader(p)
+		r, err := sqlite.OpenReader(bg, p)
 		if err == nil {
 			r.Close()
 		}

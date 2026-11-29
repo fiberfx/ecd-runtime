@@ -9,33 +9,29 @@ import (
 
 	eid "github.com/fiberfx/ecd-id/go"
 	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/rt"
 )
 
-// TestReaderNoWrite holds criterion A3 of story 45: a Reader has exactly the methods Body, Close, Log, LogTime, Rows
-// and Scan, so a program that calls its Commit or its Hydrate does not compile; its one connection reads back
+// TestReaderNoWrite holds criterion A3 of story 45: a Reader has exactly the methods Close and View, so a program
+// that calls its Commit or its Hydrate does not compile; its one connection reads back
 // query_only 1, busy_timeout 2000 and journal mode wal; an INSERT, a CREATE TABLE and a change of the user version
 // through that connection are each refused by the database, and the owner's store is unchanged: its seq, its tables
 // and its user version. Violating case: the same INSERT through the owner's writer succeeds.
 func TestReaderNoWrite(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "owner.db")
-	if err := Create(path); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	s, err := Open(path)
+	s, err := Create(bg, path)
 	if err != nil {
-		t.Fatalf("Open: %v", err)
+		t.Fatalf("Create: %v", err)
 	}
 	defer s.Close()
 	sys := eid.MustCode("tst")
 	e, _ := eid.FromParts(sys, eid.MustCode("aaa"), 1795271400000, 1, 0)
 	d, _ := eid.FromParts(sys, eid.MustCode("ded"), 1795271400000, 1, 1)
-	out := make([]rt.Outcome, 1)
-	if seq, err := s.Commit([]ecd.Deed{{ID: d, Ops: []ecd.Op{{Code: ecd.OpSpawn, Entity: e}}}}, out); err != nil ||
+	out := make([]ecd.Outcome, 1)
+	if seq, err := s.Commit(bg, []ecd.Deed{{ID: d, Ops: []ecd.Op{{Code: ecd.OpSpawn, Entity: e}}}}, out); err != nil ||
 		seq != 1 {
 		t.Fatalf("Commit: seq %d, %v; want 1", seq, err)
 	}
-	r, err := OpenReader(path)
+	r, err := OpenReader(bg, path)
 	if err != nil {
 		t.Fatalf("OpenReader: %v", err)
 	}
@@ -46,7 +42,7 @@ func TestReaderNoWrite(t *testing.T) {
 	for i := range ty.NumMethod() {
 		methods = append(methods, ty.Method(i).Name)
 	}
-	if want := []string{"Body", "Close", "Log", "LogTime", "Rows", "Scan"}; !slices.Equal(methods, want) {
+	if want := []string{"Close", "View"}; !slices.Equal(methods, want) {
 		t.Errorf("the methods of *Reader: %v; want %v, with no Commit and no Hydrate", methods, want)
 	}
 

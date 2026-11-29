@@ -1,13 +1,11 @@
 package sqlite
 
 import (
-	"bytes"
+	"context"
 	"database/sql"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -25,8 +23,10 @@ const sqlEntity = `SELECT id, cid, value FROM state WHERE id = ?1 ORDER BY cid`
 // sqlBodyValue reads the stored value of one component of one entity. ?1 is the eid and ?2 the cid.
 const sqlBodyValue = `SELECT value FROM state WHERE id = ?1 AND cid = ?2`
 
+// sqlLog reads the committed deeds whose seq is in (?1, ?2], in seq order, then ord order, with each deed's body and
+// commit time.
 const sqlLog = `SELECT d.seq, d.ord, d.id, d.trace_id, d.span_id, b.body, d.at FROM deed d JOIN deed_body b ON b.id = d.id
-WHERE d.seq > ?1 ORDER BY d.seq, d.ord`
+WHERE d.seq > ?1 AND d.seq <= ?2 ORDER BY d.seq, d.ord`
 
 // Hydrate loads every All kind of cat into e from one read transaction on a connection of its own, with the reader's
 // settings, which Hydrate opens once the reader answers and closes before it returns: it reads the store's seq, then,
@@ -40,12 +40,13 @@ WHERE d.seq > ?1 ORDER BY d.seq, d.ord`
 // A kind that holds a live entity with no component value cannot be hydrated, since no Row can name the entity
 // (decision 21): its rows end with an error that names the entity and matches ecd.ErrCold, which the engine's Hydrate
 // returns with no change to the engine, as for any error of its source (E7), and the kind stays Cold; the host reads
-// it with Rows and Scan. An error stops, rolls the transaction back and is returned wrapped with its kind, or with
-// "start" for e.Start; for a kind with a live entity with no component value it is that refusal. An error of SQLite
-// keeps its result code, as an error of the reader does: errors.As with a target of type interface{ Code() int } finds
-// it, SQLITE_BUSY (5) for a busy store. Hydrate returns the seq. A Hydrate from the callback of Rows, Scan, Log or
-// LogTime answers an error that matches ErrNested at once.
-func (s *Store) Hydrate(e ecd.Engine, cat *ecd.Catalog) (seq uint64, err error) {
+// it through a View. An error stops, rolls the transaction back and is returned wrapped with its kind, or with
+// "start" for e.Start; for a kind with a live entity with no component value it is that refusal. A busy store answers
+// an error that matches store.ErrBusy, as a View and a Commit do. ctx is checked before the transaction begins and
+// between kinds, never inside a kind's rows: a ctx done then stops Hydrate with an error that matches ctx.Err(), and
+// the kinds loaded before stay loaded. Hydrate returns the seq. A Hydrate from the callback of a View answers an error
+// that matches store.ErrNested at once, and one after Close an error that matches store.ErrClosed.
+func (s *Store) Hydrate(ctx context.Context, e ecd.Engine, cat *ecd.Catalog) (seq uint64, err error) {
 	if cat == nil {
 		return 0, errors.New("sqlite: hydrate: catalog is nil")
 	}
@@ -53,8 +54,11 @@ func (s *Store) Hydrate(e ecd.Engine, cat *ecd.Catalog) (seq uint64, err error) 
 		return 0, err
 	}
 	defer s.leave()
-	if err := s.r.Ping(); err != nil { // a closed store refuses, as the reader does
+	if err := ctx.Err(); err != nil {
 		return 0, fmt.Errorf("sqlite: hydrate: %w", err)
+	}
+	if err := s.r.PingContext(ctx); err != nil { // a closed store refuses, as the reader does
+		return 0, fmt.Errorf("sqlite: hydrate: %w", medium(err))
 	}
 	c, err := openC(s.path)
 	if err != nil {
@@ -72,6 +76,11 @@ func (s *Store) Hydrate(e ecd.Engine, cat *ecd.Catalog) (seq uint64, err error) 
 		if k.Residency != ecd.All {
 			continue
 		}
+		if all > 0 {
+			if err := ctx.Err(); err != nil {
+				return 0, fmt.Errorf("sqlite: hydrate before kind %v: %w", k.Kind, err)
+			}
+		}
 		if err := hydrate(c, e, k.Kind, seq, q); err != nil {
 			return 0, fmt.Errorf("sqlite: hydrate kind %v: %w", k.Kind, err)
 		}
@@ -86,83 +95,158 @@ func (s *Store) Hydrate(e ecd.Engine, cat *ecd.Catalog) (seq uint64, err error) 
 	return seq, nil
 }
 
-// Rows calls f once, inside one read transaction on the reader, with the store's seq and a RowSource of the stored
-// values of the entities ids of kind k, in eid order, then CID order. ids may be in any order and may repeat. An
-// eid of another kind than k is an error before f is called. An entity that is not alive in the store, or alive with
-// no component value, yields no row. f runs inside the transaction on the one reader connection: a call of Hydrate,
-// Rows, Scan, Log, LogTime or Body from f answers an error that matches ErrNested at once, and a Commit from f
-// succeeds while the source goes on yielding the values at seq at. The source is valid only until f returns. An error
-// of f is returned unchanged.
-func (s *Store) Rows(k ecd.Kind, ids []eid.ID, f func(at uint64, src ecd.RowSource) error) error {
-	for _, id := range ids {
-		if ecd.KindOf(id) != k {
-			return fmt.Errorf("sqlite: rows: eid %v is of kind %v, not %v", id, ecd.KindOf(id), k)
-		}
-	}
-	ids = slices.Clone(ids)
-	slices.SortFunc(ids, func(a, b eid.ID) int { return bytes.Compare(a[:], b[:]) })
-	ids = slices.Compact(ids)
-	if err := s.enter("rows"); err != nil {
+// View calls f once with an ecd.View of one read transaction on the reader at one seq, the store's seq when the
+// transaction begins, and returns f's error unchanged, never wrapped: the transaction's end never replaces it. ctx
+// bounds the start of the view, the wait for the reader connection, the BEGIN and the read of the seq; the reads
+// inside the view take no context, and a ctx done while f runs changes nothing they answer. Rows, Scan, Log and Body
+// answer the values at v.Seq(), whatever the owner commits while f runs, and a Commit from f runs on the writer and
+// succeeds. One read may run inside the callback of another in the same view, as a Body inside a Scan's callback:
+// both read the one transaction. A View or a Hydrate from f answers an error that matches store.ErrNested at once,
+// since the view holds the one reader connection, and a View after Close an error that matches store.ErrClosed. An
+// error of the store, never of f, matches store.ErrBusy when SQLite answered busy. The view is valid only until f
+// returns; a read after that answers ecd.ErrView. View implements store.Viewer.
+func (s *Store) View(ctx context.Context, f func(v *ecd.View) error) error {
+	if err := s.enter("view"); err != nil {
 		return err
 	}
 	defer s.leave()
-	tx, err := s.r.Begin()
-	if err != nil {
-		return fmt.Errorf("sqlite: rows: %w", err)
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("sqlite: view: %w", err)
 	}
-	defer tx.Rollback() // the reader writes nothing
+	conn, err := s.r.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("sqlite: view: %w", medium(err))
+	}
+	defer conn.Close() // back to the pool, after the transaction ends
+	// The transaction outlives ctx: database/sql would roll back a transaction begun with ctx when ctx is done, under
+	// the reads of the view.
+	tx, err := conn.BeginTx(context.WithoutCancel(ctx), &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return fmt.Errorf("sqlite: view: %w", medium(err))
+	}
+	defer tx.Rollback() // the reader writes nothing; the rollback's error never replaces f's
 	var seq uint64
-	if err := tx.QueryRow(sqlSeq).Scan(&seq); err != nil {
-		return fmt.Errorf("sqlite: rows: %w", err)
+	if err := tx.QueryRowContext(ctx, sqlSeq).Scan(&seq); err != nil { // the first read takes the snapshot
+		return fmt.Errorf("sqlite: view: %w", medium(err))
 	}
-	stmt, err := tx.Prepare(sqlEntity)
+	return ecd.RunView(&snapshot{tx: tx, seq: seq}, f)
+}
+
+// snapshot is the ecd.Snapshot of a View: the read transaction tx on the reader, at seq. Each read runs a query of
+// its own on tx, so a read made inside the callback of another reads the same transaction. Each error of a query
+// passes through medium; an error of a callback is returned as it is.
+type snapshot struct {
+	tx  *sql.Tx
+	seq uint64
+}
+
+var _ ecd.Snapshot = (*snapshot)(nil)
+
+// Seq returns the store's seq at which the snapshot reads.
+func (s *snapshot) Seq() uint64 { return s.seq }
+
+// Rows calls f once with a RowSource of the stored values of the entities ids of kind k, sorted and unique as the
+// View hands them, in eid order, then CID order: one query per entity, on a statement prepared once. An entity that
+// is not alive, or alive with no component value, yields no row. The source is valid only until f returns. An error
+// of f is returned unchanged.
+func (s *snapshot) Rows(k ecd.Kind, ids []eid.ID, f func(src ecd.RowSource) error) error {
+	stmt, err := s.tx.Prepare(sqlEntity)
 	if err != nil {
-		return fmt.Errorf("sqlite: rows: %w", err)
+		return fmt.Errorf("sqlite: rows: %w", medium(err))
 	}
 	defer stmt.Close()
 	src := &entitySource{stmt: stmt, ids: ids}
 	defer src.end()
-	return f(seq, src)
+	return f(src)
 }
 
-// Body appends the stored value of component c of entity id to dst, from one read transaction on the reader, and
-// returns the store's seq, the extended slice and true. An entity that holds no value of c, which includes an entity
-// that is not alive, answers the seq, dst and false; a value stored as NULL, of length 0, appends nothing and answers
-// true. Body reads no catalog: it answers the value of any component, and it is how a host reads a body, the value of
-// any length that the store holds whole and no engine holds. A Body from the callback of Rows, Scan, Log or LogTime
-// answers an error that matches ErrNested at once. Body implements ecd.BodyReader.
-func (s *Store) Body(id eid.ID, c ecd.CID, dst []byte) (at uint64, b []byte, ok bool, err error) {
-	if err := s.enter("body"); err != nil {
-		return 0, dst, false, err
-	}
-	defer s.leave()
-	tx, err := s.r.Begin()
+// Body appends the stored value of component c of entity id to dst and returns the extended slice and true. An
+// entity that holds no value of c, which includes an entity that is not alive, answers dst and false; a value stored
+// as NULL, of length 0, appends nothing and answers true. Body reads no catalog: it answers the value of any
+// component.
+func (s *snapshot) Body(id eid.ID, c ecd.CID, dst []byte) ([]byte, bool, error) {
+	rows, err := s.tx.Query(sqlBodyValue, id[:], int64(c))
 	if err != nil {
-		return 0, dst, false, fmt.Errorf("sqlite: body: %w", err)
-	}
-	defer tx.Rollback() // the reader writes nothing
-	if err := tx.QueryRow(sqlSeq).Scan(&at); err != nil {
-		return 0, dst, false, fmt.Errorf("sqlite: body: %w", err)
-	}
-	rows, err := tx.Query(sqlBodyValue, id[:], int64(c))
-	if err != nil {
-		return 0, dst, false, fmt.Errorf("sqlite: body: %w", err)
+		return dst, false, fmt.Errorf("sqlite: body: %w", medium(err))
 	}
 	defer rows.Close()
 	if !rows.Next() {
 		if err := rows.Err(); err != nil {
-			return 0, dst, false, fmt.Errorf("sqlite: body: %w", err)
+			return dst, false, fmt.Errorf("sqlite: body: %w", medium(err))
 		}
-		return at, dst, false, nil
+		return dst, false, nil
 	}
 	var v sql.RawBytes
 	if err := rows.Scan(&v); err != nil {
-		return 0, dst, false, fmt.Errorf("sqlite: body: %w", err)
+		return dst, false, fmt.Errorf("sqlite: body: %w", medium(err))
 	}
-	return at, append(dst, v...), true, nil
+	return append(dst, v...), true, nil
 }
 
-var _ ecd.BodyReader = (*Store)(nil)
+// Log calls f with each committed deed whose seq is in (after, Seq()], in seq order, then ord order, with the deed's
+// commit time in Unix milliseconds, which Commit stored for every deed of its transaction; a stored time of 0 or NULL
+// is answered 0, unknown. An error of f stops and is returned unchanged. A deed whose body is malformed is an error
+// that matches ecd.ErrDeed and ErrSchema; a malformed eid, ord, trace id or span id one that matches ErrSchema.
+func (s *snapshot) Log(after uint64, f func(seq uint64, ms int64, d ecd.Deed) error) error {
+	if after >= s.seq || after >= math.MaxInt64 {
+		return nil // no stored seq is above after and at most the snapshot's
+	}
+	rows, err := s.tx.Query(sqlLog, int64(after), int64(s.seq))
+	if err != nil {
+		return fmt.Errorf("sqlite: log: %w", medium(err))
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var seq, ord int64
+		var at sql.NullInt64
+		var id, trace, span, body []byte
+		if err := rows.Scan(&seq, &ord, &id, &trace, &span, &body, &at); err != nil {
+			return fmt.Errorf("sqlite: log: %w", medium(err))
+		}
+		d, err := storedDeed(id, ord, trace, span, body)
+		if err != nil {
+			return fmt.Errorf("sqlite: log: seq %d: %w", seq, err)
+		}
+		if err := f(uint64(seq), at.Int64, d); err != nil { // a NULL time scans as 0
+			return err
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("sqlite: log: %w", medium(err))
+	}
+	return nil
+}
+
+// storedDeed rebuilds a deed from its stored eid, its ord, its trace id, its span id and its body, the encoding of
+// ecd.AppendOps, which ecd.DecodeOps decodes. A NULL trace id or span id decodes as the zero value, and a value of
+// length 0 as nil. An eid of another length than 16, an ord out of range, and a trace id or span id that
+// ecd.TraceIDFromBytes or ecd.SpanIDFromBytes refuses each match ErrSchema; a body that ends inside an op or holds a
+// value length past its end matches ErrSchema and ecd.ErrDeed.
+func storedDeed(id []byte, ord int64, trace, span, body []byte) (ecd.Deed, error) {
+	d := ecd.Deed{}
+	var err error
+	if d.ID, err = entity(id); err != nil {
+		return ecd.Deed{}, err
+	}
+	if ord < 0 || ord > math.MaxUint32 {
+		return ecd.Deed{}, fmt.Errorf("sqlite: ord %d: %w", ord, ErrSchema)
+	}
+	d.Ord = uint32(ord)
+	if trace != nil {
+		if d.TraceID, err = ecd.TraceIDFromBytes(trace); err != nil {
+			return ecd.Deed{}, fmt.Errorf("sqlite: trace id: %w: %w", err, ErrSchema)
+		}
+	}
+	if span != nil {
+		if d.SpanID, err = ecd.SpanIDFromBytes(span); err != nil {
+			return ecd.Deed{}, fmt.Errorf("sqlite: span id: %w: %w", err, ErrSchema)
+		}
+	}
+	if d.Ops, err = ecd.DecodeOps(body); err != nil {
+		return ecd.Deed{}, fmt.Errorf("sqlite: deed body: %w: %w", err, ErrSchema)
+	}
+	return d, nil
+}
 
 // entitySource yields the rows of sqlEntity for each of its ids in turn. It holds at most one open rows, which it
 // closes before it queries the next id. An error is kept and answered by every later call.
@@ -183,12 +267,12 @@ func (s *entitySource) Next(r *ecd.Row) (bool, error) {
 			s.ids = s.ids[1:]
 			rows, err := s.stmt.Query(id[:])
 			if err != nil {
-				s.err = fmt.Errorf("sqlite: rows: %w", err)
+				s.err = fmt.Errorf("sqlite: rows: %w", medium(err))
 				break
 			}
 			s.cur = rows
 		}
-		ok, err := rowSource{s.cur}.Next(r)
+		ok, err := rowSource{s.cur}.Next(r) // its error has passed through medium
 		if err != nil {
 			s.err = fmt.Errorf("sqlite: rows: %w", err)
 			break
@@ -255,17 +339,18 @@ func hydrate(c *cconn, e ecd.Engine, k ecd.Kind, seq uint64, q string) error {
 	return err
 }
 
-// rowSource yields the rows of one query of sqlEntity or sqlScan. A NULL value yields a nil Value.
+// rowSource yields the rows of one query of sqlEntity or sqlScan. A NULL value yields a nil Value. An error of the
+// query passes through medium.
 type rowSource struct{ rows *sql.Rows }
 
 func (s rowSource) Next(r *ecd.Row) (bool, error) {
 	if !s.rows.Next() {
-		return false, s.rows.Err()
+		return false, medium(s.rows.Err())
 	}
 	var id, value []byte
 	var cid int64
 	if err := s.rows.Scan(&id, &cid, &value); err != nil {
-		return false, err
+		return false, medium(err)
 	}
 	e, err := entity(id)
 	if err != nil {
@@ -276,105 +361,6 @@ func (s rowSource) Next(r *ecd.Row) (bool, error) {
 	}
 	*r = ecd.Row{Entity: e, CID: ecd.CID(cid), Value: value}
 	return true, nil
-}
-
-// Log calls f with each committed deed whose seq is above after, in seq order, then ord order, from one read
-// transaction on the reader, so a deed committed while Log runs is not yielded. f runs inside that transaction: a
-// call of Hydrate, Rows, Scan, Log, LogTime or Body from f answers an error that matches ErrNested at once, and a
-// Commit from f succeeds. An error of f stops and is returned unchanged; a malformed deed is an error that matches
-// ErrSchema.
-func (s *Store) Log(after uint64, f func(seq uint64, d ecd.Deed) error) error {
-	return s.log("log", after, func(seq uint64, _ int64, d ecd.Deed) error { return f(seq, d) })
-}
-
-// LogTime calls f as Log does, with each deed's commit time as well: the Unix milliseconds that Commit stored for the
-// deed, which every deed of one transaction shares. The time is kept for audit; no read of the store depends on it.
-func (s *Store) LogTime(after uint64, f func(seq uint64, ms int64, d ecd.Deed) error) error {
-	return s.log("log time", after, f)
-}
-
-// log is Log and LogTime, op naming the call in its errors.
-func (s *Store) log(op string, after uint64, f func(seq uint64, ms int64, d ecd.Deed) error) error {
-	if after >= math.MaxInt64 {
-		return nil // no stored seq is above it
-	}
-	if err := s.enter(op); err != nil {
-		return err
-	}
-	defer s.leave()
-	tx, err := s.r.Begin()
-	if err != nil {
-		return fmt.Errorf("sqlite: %s: %w", op, err)
-	}
-	defer tx.Rollback() // the reader writes nothing
-	rows, err := tx.Query(sqlLog, int64(after))
-	if err != nil {
-		return fmt.Errorf("sqlite: %s: %w", op, err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var seq, ord, at int64
-		var id, trace, span, body []byte
-		if err := rows.Scan(&seq, &ord, &id, &trace, &span, &body, &at); err != nil {
-			return fmt.Errorf("sqlite: %s: %w", op, err)
-		}
-		d, err := decodeDeed(id, ord, trace, span, body)
-		if err != nil {
-			return fmt.Errorf("sqlite: %s: seq %d: %w", op, seq, err)
-		}
-		if err := f(uint64(seq), at, d); err != nil {
-			return err
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("sqlite: %s: %w", op, err)
-	}
-	return nil
-}
-
-// decodeDeed rebuilds a deed from its stored eid, its ord, its trace id, its span id and its body, the encoding of
-// encodeBody. A NULL trace id or span id decodes as the zero value, and a value of length 0 as nil. An eid of another
-// length than 16, an ord out of range, a trace id or span id that ecd.TraceIDFromBytes or ecd.SpanIDFromBytes
-// refuses, a body that ends inside an op and a value length past the body's end each match ErrSchema.
-func decodeDeed(id []byte, ord int64, trace, span, body []byte) (ecd.Deed, error) {
-	d := ecd.Deed{}
-	var err error
-	if d.ID, err = entity(id); err != nil {
-		return ecd.Deed{}, err
-	}
-	if ord < 0 || ord > math.MaxUint32 {
-		return ecd.Deed{}, fmt.Errorf("sqlite: ord %d: %w", ord, ErrSchema)
-	}
-	d.Ord = uint32(ord)
-	if trace != nil {
-		if d.TraceID, err = ecd.TraceIDFromBytes(trace); err != nil {
-			return ecd.Deed{}, fmt.Errorf("sqlite: trace id: %w: %w", err, ErrSchema)
-		}
-	}
-	if span != nil {
-		if d.SpanID, err = ecd.SpanIDFromBytes(span); err != nil {
-			return ecd.Deed{}, fmt.Errorf("sqlite: span id: %w: %w", err, ErrSchema)
-		}
-	}
-	for b := body; len(b) > 0; {
-		if len(b) < opHead {
-			return ecd.Deed{}, fmt.Errorf("sqlite: deed body ends inside an op: %w", ErrSchema)
-		}
-		op := ecd.Op{Code: ecd.OpCode(b[0])}
-		copy(op.Entity[:], b[1:17])
-		op.CID = ecd.CID(binary.BigEndian.Uint16(b[17:19]))
-		n := binary.BigEndian.Uint32(b[19:opHead])
-		b = b[opHead:]
-		if uint64(n) > uint64(len(b)) {
-			return ecd.Deed{}, fmt.Errorf("sqlite: deed body value of %d bytes past its end: %w", n, ErrSchema)
-		}
-		if n > 0 {
-			op.Value = b[:n:n]
-		}
-		b = b[n:]
-		d.Ops = append(d.Ops, op)
-	}
-	return d, nil
 }
 
 // entity copies a stored eid into an eid.ID. A length other than 16 is a malformed store.

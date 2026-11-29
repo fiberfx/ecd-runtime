@@ -1,23 +1,38 @@
-// Package sqlite is an owner store of Entity Component Runtime in one SQLite file. A host passes a *Store to the
-// Runtime as its rt.Committer, so that committed deeds outlive the process. After a restart, Hydrate brings a fresh
-// engine to the store's seq with every All kind as it was committed, Log yields the committed deeds for replay, and
-// Rows reads given entities of one kind at the store's seq. One owner holds a store at a time, and a Reader reads it
-// beside the owner and never writes.
+// Package sqlite is an owner store of Entity Component Runtime in one SQLite file: a store.Store, and a
+// store.Importer, of durability class D2. A host passes a *Store to the Runtime as its committer, so that committed
+// deeds outlive the process. After a restart, Hydrate brings a fresh engine to the store's seq with every All kind as
+// it was committed, and a View reads the store at one seq: the stored values of given entities of one kind (Rows), of
+// one component across a kind (Scan), the committed deeds for replay with their commit time (Log), and one value
+// whole (Body). One owner holds a store at a time, and a Reader reads it beside the owner and never writes.
 //
 // # One owner and readers
 //
-// Open and Create take an exclusive flock on the lock file "<path>.lock", beside the store's real path, without
-// waiting; a second Open or Create while another owner holds it, in this process or another, answers an error that
-// matches ErrHeld before any connection is opened. Open holds the lock until Close, which drops it after both
-// connections have closed; the kernel drops it when the process exits or is killed, so the next Open succeeds with no
-// file removed. The lock file stays. A standby that waits for the lock retries Open. OpenReader takes no lock: it opens
-// one connection in mode ro with query_only, which reads the store while its owner holds it, refuses every write and
-// never creates, repairs or migrates a file. Its reads are the Store's Rows, Scan, Log, LogTime and Body.
+// Create and Open take an exclusive flock on the lock file "<path>.lock", beside the store's real path, without
+// waiting; a second Create or Open while another owner holds it, in this process or another, answers an error that
+// matches store.ErrHeld before any connection is opened. Create makes the store and returns it opened and owned, under
+// the lock it took, so no other owner opens it between the two. The owner holds the lock until Close, which drops it
+// after both connections have closed; the kernel drops it when the process exits or is killed, so the next Open
+// succeeds with no file removed. The lock file stays. A standby that waits for the lock retries Open. OpenReader takes
+// no lock: it opens one connection in mode ro with query_only, which reads the store while its owner holds it, refuses
+// every write and never creates, repairs or migrates a file. Its View is the Store's.
 //
-// The reader of a Store, and of a Reader, is one connection, and each read holds it for its read transaction, while
-// its callback runs. A read of the same store made then, from the callback or from another goroutine, answers an
-// error that matches ErrNested at once, where it would wait for the connection forever; a Commit from a callback runs
-// on the writer and succeeds.
+// # Views
+//
+// Every read goes through a view: View calls its callback with an ecd.View of one read transaction on the reader at
+// one seq, v.Seq(), and returns the callback's error unchanged, never wrapped. Rows, Scan, Log and Body inside the
+// view answer the values at that seq, whatever the owner commits meanwhile, and a Commit from the callback runs on
+// the writer and succeeds. A read may run inside the callback of another read of the same view, as a Body inside a
+// Scan's callback, on the one transaction. The reader of a Store, and of a Reader, is one connection, and a view
+// holds it while its callback runs: a View or a Hydrate of the same store made then, from the callback or from another
+// goroutine, answers an error that matches store.ErrNested at once, where it would wait for the connection forever.
+//
+// # Contexts
+//
+// A context bounds each unit of work, never each read: Create, Open and OpenReader take one for the open; View for
+// the start of its transaction (the wait for the reader, the BEGIN and the read of the seq), not for the reads inside;
+// Commit and CommitAt for the transaction up to its COMMIT, so a ctx done before it rolls back, answers every deed
+// ecd.Unknown and an error that matches ctx.Err(), while a Commit whose COMMIT succeeded returns its seq whatever ctx
+// says; Hydrate before its transaction begins and between kinds, never inside a kind's rows.
 //
 // # Tables
 //
@@ -46,10 +61,10 @@
 //     return 0.
 //
 // CommitAt takes the seq the caller expects and refuses, after step 1 and before any deed is written, a transaction
-// whose seq is another, with an error that matches ErrSeq; nothing is committed. A replay of Log through CommitAt
-// keeps every seq, and a missing seq stops it instead of shifting every later deed.
+// whose seq is another, with an error that matches store.ErrSeq; nothing is committed. A replay of a view's Log
+// through CommitAt keeps every seq, and a missing seq stops it instead of shifting every later deed.
 //
-// Each deed is answered one rt.Outcome. Conflict and Refused are read from a statement that changed no row, never
+// Each deed is answered one ecd.Outcome. Conflict and Refused are read from a statement that changed no row, never
 // from the text of an error:
 //
 //   - Committed: every op of the deed is written.
@@ -69,29 +84,30 @@
 // the hydration's only allocation of a value (G6). A row of a body of the catalog is read with a NULL value: it names
 // the body's presence, which the engine keeps as a tag's, and the value stays in the store, where Body reads it. A kind
 // that holds an entity alive with no component value, and no body, is refused with an error that matches
-// ecd.ErrCold, before the engine changes, and stays Cold. Hydrate reads no value of a Touched kind; Rows reads such
-// values back for given entities. Log yields the deeds above a seq, in seq order, then Ord order, from one read
-// transaction, and LogTime yields each with its commit time in Unix milliseconds.
+// ecd.ErrCold, before the engine changes, and stays Cold. Hydrate reads no value of a Touched kind; a view's Rows
+// reads such values back for given entities. A view's Log yields the deeds above a seq up to the view's, in seq
+// order, then Ord order, each with its commit time in Unix milliseconds, 0 for a stored time of 0, unknown.
 //
 // When the catalog has no All kind and the seq is above 0, Hydrate calls the engine's Start at the seq, so that a new
 // engine takes it with no kind loaded. Hydrating an All kind makes the engine serve it from memory. ecr.Open hydrates
 // each All kind with a catalog of that kind alone, so that a kind that Hydrate refuses stays Cold while the others
-// load, and the host reads that kind with Rows and Scan. Rows yields the stored values of given entities of one kind,
-// in eid order, then CID order, with the store's seq, from one read transaction.
+// load, and the host reads that kind through a View. A view's Rows yields the stored values of given entities of one
+// kind, in eid order, then CID order, at the view's seq.
 //
 // # Settings
 //
 // Create refuses a path where anything exists, and a path with no file but a -wal or a -shm file, which it never
 // removes. It sets page_size 4096 and auto_vacuum INCREMENTAL before the first
 // table, then journal_mode WAL, and writes the schema and user_version 2 in one transaction. Open never creates or
-// migrates a file, and refuses a file whose user_version is not 2 or whose journal_mode is not wal. Migrate brings
-// a store of user_version 1, whose deed table has no trace_id and span_id, to user_version 2. The writer is one
+// migrates a file, and refuses a file whose user_version is not 2 or whose journal_mode is not wal, a store of
+// user_version 1, whose deed table has no trace_id and span_id, among them: no migration is kept. The writer is one
 // connection with busy_timeout 2000 ms, foreign_keys on, synchronous FULL and, on darwin, fullfsync and
 // checkpoint_fullfsync; each of its transactions begins BEGIN IMMEDIATE. The reader is one connection with
 // busy_timeout 2000 ms and query_only. Each Hydrate opens a connection of its own with the reader's settings, mode=rw,
 // busy_timeout 2000 ms and query_only, through SQLite's C interface as modernc.org/sqlite compiles it, and closes it
-// before it returns. An error of SQLite keeps its result code on every connection: errors.As with a target of type
-// interface{ Code() int } finds it, from Hydrate as from Rows. wal_autocheckpoint keeps SQLite's default.
+// before it returns. An error of the store whose SQLite result is busy matches store.ErrBusy on every connection, from
+// Hydrate as from a View or a Commit; an error of a view's callback is never wrapped. A call after Close answers an
+// error that matches store.ErrClosed. wal_autocheckpoint keeps SQLite's default.
 //
 // # Limits
 //
@@ -100,14 +116,14 @@
 //     A value is stored whole, whatever its size.
 //   - An entity with no component value is alive in the store, but no hydration can name it: Hydrate refuses an All
 //     kind that holds one, and the kind stays Cold. An entity that holds only bodies is named by their rows.
-//   - Rows yields no row both for an entity that is not alive and for one alive with no component value.
+//   - A view's Rows yields no row both for an entity that is not alive and for one alive with no component value.
 //   - Conflict is answered only for a deed whose eid is committed; the first seq and Ord of that deed are not
 //     returned.
 //   - The lock is a flock of one machine: it does not hold across machines, and two hard links of one file, or a
-//     file on a filesystem that emulates flock, are not measured. Migrate takes no lock. On Windows the lock is
-//     LockFileEx on the first byte of the lock file, built and not measured.
-//   - A Reader opens one connection: it is used by one goroutine at a time, and a goroutine that reads concurrently
-//     opens a Reader of its own. On a store that no owner holds, a Reader makes the -wal and -shm files that a WAL
+//     file on a filesystem that emulates flock, are not measured. On Windows the lock is LockFileEx on the first byte
+//     of the lock file, built and not measured.
+//   - A Reader opens one connection: it is used by one goroutine at a time, one view at a time, and a goroutine that
+//     reads concurrently opens a Reader of its own. On a store that no owner holds, a Reader makes the -wal and -shm files that a WAL
 //     reader needs when they are absent, and leaves them after Close. In a folder it cannot write, with no -shm file,
 //     OpenReader fails (SQLite answers SQLITE_READONLY_DIRECTORY): a read-only mount is not served.
 package sqlite

@@ -3,6 +3,7 @@ package sqlite_test
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"database/sql"
 	"encoding/binary"
 	"errors"
@@ -22,6 +23,7 @@ import (
 	"github.com/fiberfx/ecd-runtime/go/engine/jacquard/model"
 	"github.com/fiberfx/ecd-runtime/go/rt"
 	"github.com/fiberfx/ecd-runtime/go/sqlite"
+	"github.com/fiberfx/ecd-runtime/go/store"
 
 	_ "modernc.org/sqlite"
 )
@@ -116,7 +118,7 @@ func (m *countMinter) must(t testing.TB, kind eid.Code) eid.ID {
 // commitCall is one call of tap.Commit that returned no error: copies of the deeds, the outcomes and the seq.
 type commitCall struct {
 	deeds    []ecd.Deed
-	outcomes []rt.Outcome
+	outcomes []ecd.Outcome
 	seq      uint64
 }
 
@@ -126,8 +128,8 @@ type tap struct {
 	log   []commitCall
 }
 
-func (c *tap) Commit(deeds []ecd.Deed, out []rt.Outcome) (uint64, error) {
-	seq, err := c.store.Commit(deeds, out)
+func (c *tap) Commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome) (uint64, error) {
+	seq, err := c.store.Commit(ctx, deeds, out)
 	if err != nil {
 		return seq, err
 	}
@@ -243,21 +245,33 @@ func emptyEngine(t testing.TB, ec engineCase, cat *ecd.Catalog) ecd.Engine {
 	return en
 }
 
-// newStore creates a store file in a new temporary folder and opens it. It returns the path and the store, which is
-// closed at the end of the test.
+// newStore creates a store in a new temporary folder, which Create returns opened and owned. It returns the path and
+// the store, which is closed at the end of the test.
 func newStore(t testing.TB) (string, *sqlite.Store) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "owner.db")
-	if err := sqlite.Create(path); err != nil {
+	s, err := sqlite.Create(bg, path)
+	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	return path, openStore(t, path)
+	t.Cleanup(func() { s.Close() })
+	return path, s
+}
+
+// create makes a store at path with sqlite.Create and closes it, which drops its lock: the file is made, and no owner
+// holds it, as before Create returned the store.
+func create(path string) error {
+	s, err := sqlite.Create(bg, path)
+	if err != nil {
+		return err
+	}
+	return s.Close()
 }
 
 // openStore opens the store at path, which must succeed. The store is closed at the end of the test.
 func openStore(t testing.TB, path string) *sqlite.Store {
 	t.Helper()
-	s, err := sqlite.Open(path)
+	s, err := sqlite.Open(bg, path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -275,10 +289,10 @@ func closeStore(t *testing.T, s *sqlite.Store) {
 
 // commitWant commits deeds through s and fails the test unless Commit returns no error, the outcomes want and the
 // seq seq.
-func commitWant(t testing.TB, s *sqlite.Store, what string, deeds []ecd.Deed, want []rt.Outcome, seq uint64) {
+func commitWant(t testing.TB, s *sqlite.Store, what string, deeds []ecd.Deed, want []ecd.Outcome, seq uint64) {
 	t.Helper()
-	out := make([]rt.Outcome, len(deeds))
-	got, err := s.Commit(deeds, out)
+	out := make([]ecd.Outcome, len(deeds))
+	got, err := s.Commit(bg, deeds, out)
 	if err != nil {
 		t.Fatalf("%s: Commit: %v", what, err)
 	}
@@ -293,11 +307,11 @@ type logged struct {
 	deed ecd.Deed
 }
 
-// readLog returns copies of the deeds that s.Log(after) yields, in the order it yields them.
-func readLog(t *testing.T, s *sqlite.Store, after uint64) []logged {
+// readLog returns copies of the deeds that a view of s yields from Log(after), in the order it yields them.
+func readLog(t *testing.T, s store.Viewer, after uint64) []logged {
 	t.Helper()
 	var l []logged
-	err := s.Log(after, func(seq uint64, d ecd.Deed) error {
+	err := logAt(s, after, func(seq uint64, d ecd.Deed) error {
 		l = append(l, logged{seq: seq, deed: copyDeeds([]ecd.Deed{d})[0]})
 		return nil
 	})
@@ -313,7 +327,7 @@ func committedLog(c *tap) []logged {
 	var l []logged
 	for _, call := range c.log {
 		for i, d := range call.deeds {
-			if call.outcomes[i] == rt.Committed {
+			if call.outcomes[i] == ecd.Committed {
 				l = append(l, logged{seq: call.seq, deed: d})
 			}
 		}
@@ -585,7 +599,7 @@ func runHistory(t *testing.T, ec engineCase, s *sqlite.Store, seed uint64) *hist
 			active = append(active, sys)
 		}
 		calls := len(h.tap.log)
-		res, err := run.Flush()
+		res, err := run.Flush(bg)
 		if err != nil {
 			t.Fatalf("%s: seed %d flush %d: %v", ec.name, seed, f, err)
 		}
@@ -600,7 +614,7 @@ func runHistory(t *testing.T, ec engineCase, s *sqlite.Store, seed uint64) *hist
 			t.Fatalf("%s: seed %d flush %d: %d deeds; want %d", ec.name, seed, f, len(call.deeds), len(active))
 		}
 		for i, o := range call.outcomes {
-			if o != rt.Committed {
+			if o != ecd.Committed {
 				t.Fatalf("%s: seed %d flush %d: deed %d answered %d; want Committed", ec.name, seed, f, i, o)
 			}
 		}
@@ -652,7 +666,7 @@ func runHistory(t *testing.T, ec engineCase, s *sqlite.Store, seed uint64) *hist
 func TestCreate(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "owner.db")
-	if err := sqlite.Create(path); err != nil {
+	if err := create(path); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 	db, err := sql.Open("sqlite", "file:"+path+"?mode=rw")
@@ -679,16 +693,16 @@ func TestCreate(t *testing.T) {
 	m := &countMinter{}
 	e := m.must(t, kindAll.Kind)
 	deeds := deedsOf(t, m, ops(spawnOp(e), setOp(e, cidOne, val(1, 0, 1))))
-	commitWant(t, s, "spawn E", deeds, []rt.Outcome{rt.Committed}, 1)
+	commitWant(t, s, "spawn E", deeds, []ecd.Outcome{ecd.Committed}, 1)
 	closeStore(t, s)
-	if err := sqlite.Create(path); !errors.Is(err, sqlite.ErrExist) {
+	if err := create(path); !errors.Is(err, store.ErrExist) {
 		t.Fatalf("a second Create: %v; want an error that matches ErrExist", err)
 	}
 	s = openStore(t, path)
 	sameLog(t, "Log(0) after a second Create", readLog(t, s, 0), []logged{{seq: 1, deed: deeds[0]}})
 
 	missing := filepath.Join(dir, "missing.db")
-	if s, err := sqlite.Open(missing); err == nil {
+	if s, err := sqlite.Open(bg, missing); err == nil {
 		s.Close()
 		t.Fatalf("Open of a missing path: no error")
 	}
@@ -709,7 +723,7 @@ func TestCreate(t *testing.T) {
 	} {
 		p := filepath.Join(dir, fmt.Sprintf("other%d.db", i))
 		makeFile(t, p, c.wal, c.stmts...)
-		s, err := sqlite.Open(p)
+		s, err := sqlite.Open(bg, p)
 		if err == nil {
 			s.Close()
 		}
@@ -784,7 +798,7 @@ func TestFlushReopen(t *testing.T) {
 
 			s = openStore(t, path)
 			hyd := openEngine(t, ec, h.cat)
-			seq, err := s.Hydrate(hyd, h.cat)
+			seq, err := s.Hydrate(bg, hyd, h.cat)
 			if err != nil {
 				t.Fatalf("Hydrate: %v", err)
 			}
@@ -804,11 +818,11 @@ func TestFlushReopen(t *testing.T) {
 				t.Fatalf("Register: %v", err)
 			}
 			b.Set(b.Spawn(kindAll), cidOne, val(histSystems, histFlushes, 1))
-			res, err := run.Flush()
+			res, err := run.Flush(bg)
 			if err != nil {
 				t.Fatalf("the flush after the hydration: %v", err)
 			}
-			if res.Seq != h.at+1 || hyd.At() != h.at+1 || !slices.Equal(res.Outcomes, []rt.Outcome{rt.Committed}) {
+			if res.Seq != h.at+1 || hyd.At() != h.at+1 || !slices.Equal(res.Outcomes, []ecd.Outcome{ecd.Committed}) {
 				t.Fatalf("the flush after the hydration: seq %d, At() %d, outcomes %v; want %d, %d, [Committed]",
 					res.Seq, hyd.At(), res.Outcomes, h.at+1, h.at+1)
 			}
@@ -828,7 +842,7 @@ func settle(t *testing.T, ec engineCase, path string, s *sqlite.Store, h *histor
 	}
 	en := openEngine(t, ec, h.cat)
 	k := ecd.KindOf(empty[0])
-	if _, err := s.Hydrate(en, h.cat); !errors.Is(err, ecd.ErrCold) || !strings.Contains(err.Error(), empty[0].String()) ||
+	if _, err := s.Hydrate(bg, en, h.cat); !errors.Is(err, ecd.ErrCold) || !strings.Contains(err.Error(), empty[0].String()) ||
 		en.State(k) != ecd.Cold {
 		t.Fatalf("%s: Hydrate of the history: %v, State(%v) %v; want an error that matches ErrCold and names %v, and "+
 			"Cold", ec.name, err, k, en.State(k), empty[0])
@@ -845,8 +859,8 @@ func settle(t *testing.T, ec engineCase, path string, s *sqlite.Store, h *histor
 	for i, id := range empty {
 		b.Set(rt.Of(id), cidOne, val(histSystems, histFlushes, i))
 	}
-	res, err := run.Flush()
-	if err != nil || res.Seq != h.at+1 || !slices.Equal(res.Outcomes, []rt.Outcome{rt.Committed}) {
+	res, err := run.Flush(bg)
+	if err != nil || res.Seq != h.at+1 || !slices.Equal(res.Outcomes, []ecd.Outcome{ecd.Committed}) {
 		t.Fatalf("%s: the flush that settles %d entities: seq %d, outcomes %v, %v; want %d, [Committed]", ec.name,
 			len(empty), res.Seq, res.Outcomes, err, h.at+1)
 	}
@@ -929,7 +943,7 @@ func TestReplayLog(t *testing.T) {
 			sameLog(t, fmt.Sprintf("Log(%d)", n), readLog(t, s, n), above)
 
 			calls := 0
-			err := s.Log(0, func(uint64, ecd.Deed) error {
+			err := logAt(s, 0, func(uint64, ecd.Deed) error {
 				calls++
 				return errStop
 			})
@@ -968,7 +982,7 @@ func TestHydrateLarge(t *testing.T) {
 			l = append(l, spawnOp(id), setOp(id, cidOne, val(1, tx, i)), setOp(id, cidTwo, val(2, tx, i)))
 		}
 		deeds := deedsOf(t, m, l)
-		commitWant(t, s, fmt.Sprintf("transaction %d", tx), deeds, []rt.Outcome{rt.Committed}, uint64(tx+1))
+		commitWant(t, s, fmt.Sprintf("transaction %d", tx), deeds, []ecd.Outcome{ecd.Committed}, uint64(tx+1))
 		for i, en := range lives {
 			if err := en.Apply(uint64(tx+1), deeds); err != nil {
 				t.Fatalf("%s: Apply(%d): %v", engineCases[i].name, tx+1, err)
@@ -980,7 +994,7 @@ func TestHydrateLarge(t *testing.T) {
 	s = openStore(t, path)
 	for i, ec := range engineCases {
 		live, hyd := lives[i], openEngine(t, ec, cat)
-		seq, err := s.Hydrate(hyd, cat)
+		seq, err := s.Hydrate(bg, hyd, cat)
 		if err != nil || seq != largeTx || hyd.At() != largeTx {
 			t.Fatalf("%s: Hydrate: seq %d, At() %d, %v; want %d", ec.name, seq, hyd.At(), err, largeTx)
 		}
@@ -1032,9 +1046,9 @@ func TestRefused(t *testing.T) {
 	_, s := newStore(t)
 	m := &countMinter{}
 	x, never, y, z := m.must(t, kindAll.Kind), m.must(t, kindAll.Kind), m.must(t, kindAll.Kind), m.must(t, kindAll.Kind)
-	refused, committed := []rt.Outcome{rt.Refused}, []rt.Outcome{rt.Committed}
+	refused, committed := []ecd.Outcome{ecd.Refused}, []ecd.Outcome{ecd.Committed}
 
-	if seq, err := s.Commit(nil, nil); seq != 0 || err != nil {
+	if seq, err := s.Commit(bg, nil, nil); seq != 0 || err != nil {
 		t.Fatalf("a commit of no deed: seq %d, %v; want 0, nil", seq, err)
 	}
 	commitWant(t, s, "a set on a never-spawned eid", deedsOf(t, m, ops(setOp(never, cidOne, val(0, 0, 1)))),
@@ -1043,18 +1057,18 @@ func TestRefused(t *testing.T) {
 	commitWant(t, s, "spawn X", spawnX, committed, 1)
 	commitWant(t, s, "spawn X again", deedsOf(t, m, ops(spawnOp(x))), refused, 0)
 	retry := []ecd.Deed{{ID: spawnX[0].ID, Ops: ops(spawnOp(y), setOp(y, cidOne, val(0, 0, 2)))}}
-	commitWant(t, s, "a deed with the eid of spawn X's deed", retry, []rt.Outcome{rt.Conflict}, 0)
+	commitWant(t, s, "a deed with the eid of spawn X's deed", retry, []ecd.Outcome{ecd.Conflict}, 0)
 	destroyX := deedsOf(t, m, ops(destroyOp(x)))
 	commitWant(t, s, "destroy X", destroyX, committed, 2)
 	commitWant(t, s, "set X after its destroy", deedsOf(t, m, ops(setOp(x, cidOne, val(0, 0, 3)))), refused, 0)
 	commitWant(t, s, "unset X after its destroy", deedsOf(t, m, ops(unsetOp(x, cidOne))), refused, 0)
 	commitWant(t, s, "spawn X after its destroy", deedsOf(t, m, ops(spawnOp(x))), refused, 0)
 	two := deedsOf(t, m, ops(setOp(never, cidTwo, val(0, 0, 4))), ops(setOp(x, cidTwo, val(0, 0, 5))))
-	commitWant(t, s, "two refused deeds", two, []rt.Outcome{rt.Refused, rt.Refused}, 0)
+	commitWant(t, s, "two refused deeds", two, []ecd.Outcome{ecd.Refused, ecd.Refused}, 0)
 	spawnY := deedsOf(t, m, ops(spawnOp(y), setOp(y, cidOne, val(0, 0, 6))))
 	commitWant(t, s, "spawn Y, the Conflict deed's entity", spawnY, committed, 3)
 
-	if _, err := s.Commit(deedsOf(t, m, ops(spawnOp(z))), make([]rt.Outcome, 2)); err == nil {
+	if _, err := s.Commit(bg, deedsOf(t, m, ops(spawnOp(z))), make([]ecd.Outcome, 2)); err == nil {
 		t.Fatalf("a commit of 1 deed with 2 outcomes: no error")
 	}
 	spawnZ := deedsOf(t, m, ops(spawnOp(z)))
@@ -1075,13 +1089,13 @@ func TestRefusedAtomic(t *testing.T) {
 	m := &countMinter{}
 	x, p, q := m.must(t, kindAll.Kind), m.must(t, kindAll.Kind), m.must(t, kindAll.Kind)
 	commitWant(t, s, "spawn X", deedsOf(t, m, ops(spawnOp(x), setOp(x, cidOne, val(0, 0, 1)))),
-		[]rt.Outcome{rt.Committed}, 1)
-	commitWant(t, s, "destroy X", deedsOf(t, m, ops(destroyOp(x))), []rt.Outcome{rt.Committed}, 2)
+		[]ecd.Outcome{ecd.Committed}, 1)
+	commitWant(t, s, "destroy X", deedsOf(t, m, ops(destroyOp(x))), []ecd.Outcome{ecd.Committed}, 2)
 	vp, vq := val(0, 0, 2), val(0, 0, 3)
 	ab := deedsOf(t, m,
 		ops(spawnOp(p), setOp(p, cidOne, vp)),
 		ops(spawnOp(q), setOp(q, cidOne, vq), setOp(x, cidOne, val(0, 0, 4))))
-	commitWant(t, s, "deeds A and B", ab, []rt.Outcome{rt.Committed, rt.Refused}, 3)
+	commitWant(t, s, "deeds A and B", ab, []ecd.Outcome{ecd.Committed, ecd.Refused}, 3)
 	closeStore(t, s)
 
 	s = openStore(t, path)
@@ -1097,7 +1111,7 @@ func TestRefusedAtomic(t *testing.T) {
 
 	for _, ec := range engineCases {
 		hyd := openEngine(t, ec, cat)
-		seq, err := s.Hydrate(hyd, cat)
+		seq, err := s.Hydrate(bg, hyd, cat)
 		if err != nil || seq != 3 {
 			t.Fatalf("%s: Hydrate: seq %d, %v; want 3", ec.name, seq, err)
 		}
@@ -1108,7 +1122,7 @@ func TestRefusedAtomic(t *testing.T) {
 			t.Errorf("%s: Get(Q, 1): %x, %v; want an error that matches ErrAbsent", ec.name, v, err)
 		}
 	}
-	commitWant(t, s, "spawn Q", deedsOf(t, m, ops(spawnOp(q), setOp(q, cidOne, vq))), []rt.Outcome{rt.Committed}, 4)
+	commitWant(t, s, "spawn Q", deedsOf(t, m, ops(spawnOp(q), setOp(q, cidOne, vq))), []ecd.Outcome{ecd.Committed}, 4)
 }
 
 // TestHydrateEmpty holds that Hydrate refuses an All kind that holds an entity alive with no component value, which
@@ -1125,7 +1139,7 @@ func TestHydrateEmpty(t *testing.T) {
 		c.Kinds = []ecd.KindDef{{Kind: k, Residency: ecd.All}}
 		return &c
 	}
-	committed := []rt.Outcome{rt.Committed}
+	committed := []ecd.Outcome{ecd.Committed}
 	_, s := newStore(t)
 	m := &countMinter{}
 	p, z, x, q := m.must(t, kindAll.Kind), m.must(t, kindAll.Kind), m.must(t, kindAll.Kind), m.must(t, kindOther.Kind)
@@ -1136,7 +1150,7 @@ func TestHydrateEmpty(t *testing.T) {
 	hydrated := func(ec engineCase, what string, seq uint64, want ...eid.ID) {
 		t.Helper()
 		en := openEngine(t, ec, cat)
-		if got, err := s.Hydrate(en, one(kindAll)); err != nil || got != seq || entities(en, kindAll) != int64(len(want)) {
+		if got, err := s.Hydrate(bg, en, one(kindAll)); err != nil || got != seq || entities(en, kindAll) != int64(len(want)) {
 			t.Fatalf("%s: %s: Hydrate of aaa: seq %d, %d entities, %v; want %d, %d entities", ec.name, what, got,
 				entities(en, kindAll), err, seq, len(want))
 		}
@@ -1149,7 +1163,7 @@ func TestHydrateEmpty(t *testing.T) {
 	refused := func(ec engineCase, what string) {
 		t.Helper()
 		en := openEngine(t, ec, cat)
-		_, err := s.Hydrate(en, one(kindAll))
+		_, err := s.Hydrate(bg, en, one(kindAll))
 		if !errors.Is(err, ecd.ErrCold) || !strings.HasPrefix(err.Error(), "sqlite: hydrate kind") ||
 			!strings.Contains(err.Error(), x.String()) {
 			t.Fatalf("%s: %s: Hydrate of aaa: %v; want an error that begins %q, matches ErrCold and names X %v",
@@ -1159,7 +1173,7 @@ func TestHydrateEmpty(t *testing.T) {
 			t.Fatalf("%s: %s: after the refusal: At() %d, State(aaa) %v, Get(P, 1) %v; want 0, Cold, ErrCold", ec.name,
 				what, en.At(), en.State(kindAll), gerr)
 		}
-		seq, err := s.Hydrate(en, one(kindOther))
+		seq, err := s.Hydrate(bg, en, one(kindOther))
 		if err != nil || en.State(kindOther) != ecd.Warm || entities(en, kindOther) != 1 {
 			t.Fatalf("%s: %s: Hydrate of ccc after the refusal: seq %d, State(ccc) %v, %v; want Warm with Q", ec.name,
 				what, seq, en.State(kindOther), err)
@@ -1189,7 +1203,7 @@ func TestCommitEmptyDeed(t *testing.T) {
 	_, s := newStore(t)
 	m := &countMinter{}
 	deeds := deedsOf(t, m, ops())
-	commitWant(t, s, "a deed with no op", deeds, []rt.Outcome{rt.Committed}, 1)
+	commitWant(t, s, "a deed with no op", deeds, []ecd.Outcome{ecd.Committed}, 1)
 	sameLog(t, "Log of a deed with no op", readLog(t, s, 0), []logged{{seq: 1, deed: deeds[0]}})
 }
 
@@ -1203,7 +1217,7 @@ func TestHydrateTouchedOnly(t *testing.T) {
 		Components: storeCatalog().Components,
 		Kinds:      []ecd.KindDef{{Kind: kindTouch, Residency: ecd.Touched, Budget: 1 << 20}},
 	}
-	committed := []rt.Outcome{rt.Committed}
+	committed := []ecd.Outcome{ecd.Committed}
 	path, s := newStore(t)
 	m := &countMinter{}
 	a, b, c := m.must(t, kindTouch.Kind), m.must(t, kindTouch.Kind), m.must(t, kindTouch.Kind)
@@ -1215,7 +1229,7 @@ func TestHydrateTouchedOnly(t *testing.T) {
 	ens := make([]ecd.Engine, len(engineCases))
 	for i, ec := range engineCases {
 		ens[i] = openEngine(t, ec, cat)
-		seq, err := s.Hydrate(ens[i], cat)
+		seq, err := s.Hydrate(bg, ens[i], cat)
 		if err != nil || seq != 2 || ens[i].At() != 2 {
 			t.Fatalf("%s: Hydrate: seq %d, At() %d, %v; want 2, 2, nil", ec.name, seq, ens[i].At(), err)
 		}
@@ -1237,7 +1251,7 @@ func TestHydrateTouchedOnly(t *testing.T) {
 		if err := en.Hydrate(kindTouch, 1, emptyRows{}); err != nil || en.At() != 1 {
 			t.Fatalf("%s: Hydrate(bbb, 1) of the engine: At() %d, %v; want 1, nil", ec.name, en.At(), err)
 		}
-		_, err := s.Hydrate(en, cat)
+		_, err := s.Hydrate(bg, en, cat)
 		if !errors.Is(err, ecd.ErrGap) || !strings.HasPrefix(err.Error(), hydrateStart) {
 			t.Fatalf("%s: Hydrate of an engine at seq 1, store at 3: %v; want an error that matches ErrGap and "+
 				"begins with %q", ec.name, err, hydrateStart)
