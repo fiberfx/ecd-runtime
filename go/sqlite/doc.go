@@ -58,8 +58,9 @@
 //     record in CID order, and store.Compare and ecr.Open compare it with the catalog a host declares.
 //   - ecd_history: the store's lineages, one row per lineage: the lineage, its parent (NULL for the first), the seq
 //     at which it forked from the parent (0 for the first) and its cause, one of create, restore, takeover and
-//     rebuild, with the time in Unix milliseconds. Create writes one row, cause create; a rebuild keeps the store id,
-//     draws a new lineage and writes a row with the source's lineage as parent and its last seq as fork.
+//     rebuild, with the time in Unix milliseconds. Create writes one row, cause create; Rebuild keeps the store id,
+//     draws a new lineage and writes the one row of the store it makes, cause rebuild, with the source's lineage as
+//     parent, NULL for a source of version 2, and its last seq as fork.
 //
 // The store's seq is the highest deed.seq, or 0 for a store with no deed. Only a transaction that commits at least
 // one deed advances it, by one.
@@ -109,23 +110,36 @@
 // load, and the host reads that kind through a View. A view's Rows yields the stored values of given entities of one
 // kind, in eid order, then CID order, at the view's seq.
 //
+// # Rebuild
+//
+// Rebuild makes a new store at a path from the deeds of a view's Log, through store.Rebuild, and is the way forward
+// for a store of user_version 2, which Open refuses: a view of OpenReader of the old file is the source, with the
+// zero Identity, so the new store draws a new store id and its history row names no parent. A source of version 3
+// passes Reader.Identity: the new store keeps the store id, draws a new lineage and names the source's as its parent.
+// Each deed keeps its eid, seq, Ord, trace id, span id and commit time; Set and Unset ops of the CIDs dropped are
+// skipped, and an op of a CID that the catalog does not declare is refused. Rebuild takes the path's lock before it
+// looks at the path (store.ErrHeld while an owner holds it, then store.ErrExist when anything is there), writes the
+// store at "<path>.rebuild" under that lock, with no lock of the temporary store's own, and renames it to the path
+// only after the last seq, the history's row, the close and the file's sync; the folder is synced after the rename.
+// A failure or a panic at any step removes the temporary file, and a leftover of a killed Rebuild is removed under
+// the lock by the next. A Store is not rebuilt in place: the host stops, rebuilds into a new path and swaps the files.
+//
 // # Settings
 //
 // Create refuses a nil catalog, and a catalog whose record ecd_component cannot hold, before it makes any file. It
-// refuses a path where anything exists, and a path with no file but a -wal or a -shm file, which it never removes.
-// It sets page_size 4096 and auto_vacuum INCREMENTAL before the first table, then journal_mode WAL, and writes the
-// schema, the identity, the record, the history's first row and user_version 3 in one transaction. Open never
-// creates or migrates a file, and refuses a file whose user_version is not 3 or whose journal_mode is not wal, with
-// an error that matches ErrSchema: no migration is kept. A store of user_version 2 is refused with the text
-// "user_version 2: rebuild with store.Rebuild": keep the file, stop the host, rebuild it into a new path through
-// store.Rebuild, which reads it with OpenReader, and swap the files only after the rebuild finished; the version 2
-// file is never written. A store of user_version 1, whose deed table has no trace_id and span_id, is refused too.
-// Open reads _store and ecd_component once and keeps them: a missing table, a _store that does not hold exactly one
-// row, and a row that the CHECKs refuse or a name held twice answer ErrSchema. OpenReader admits user_version 2 and
-// 3 and reads both through the same views, since their four tables are the same; it answers no record and no
-// identity. The writer is one
-// connection with busy_timeout 2000 ms, foreign_keys on, synchronous FULL and, on darwin, fullfsync and
-// checkpoint_fullfsync; each of its transactions begins BEGIN IMMEDIATE. The reader is one connection with
+// refuses a path where anything exists, and a path with no file but a -wal or a -shm file, which it never removes. It
+// sets page_size 4096 and auto_vacuum INCREMENTAL before the first table, then journal_mode WAL, and writes the schema,
+// the identity, the record, the history's first row and user_version 3 in one transaction. Open never creates or
+// migrates a file, and refuses a file whose user_version is not 3 or whose journal_mode is not wal, with an error that
+// matches ErrSchema: no migration is kept. A store of user_version 2 is refused with the text "user_version 2: rebuild
+// with sqlite.Rebuild": keep the file, stop the host, rebuild it into a new path through Rebuild from a view of an
+// OpenReader of it, and swap the files only after Rebuild returned; the version 2 file is never written. A store of
+// user_version 1, whose deed table has no trace_id and span_id, is refused too. Open reads _store and ecd_component
+// once and keeps them: a missing table, a _store that does not hold exactly one row, and a row that the CHECKs refuse
+// or a name held twice answer ErrSchema. OpenReader admits user_version 2 and 3 and reads both through the same views,
+// since their four tables are the same; it answers no record, and the identity in _store of a store of version 3 only.
+// The writer is one connection with busy_timeout 2000 ms, foreign_keys on, synchronous FULL and, on darwin, fullfsync
+// and checkpoint_fullfsync; each of its transactions begins BEGIN IMMEDIATE. The reader is one connection with
 // busy_timeout 2000 ms and query_only. Each Hydrate opens a connection of its own with the reader's settings, mode=rw,
 // busy_timeout 2000 ms and query_only, through SQLite's C interface as modernc.org/sqlite compiles it, and closes it
 // before it returns. An error of the store whose SQLite result is busy matches store.ErrBusy on every connection, from
@@ -135,7 +149,8 @@
 // # Limits
 //
 //   - No outbox, no intents, no feed, no replication and no lake projection. The identity has no seq token, and
-//     only Create writes a row of ecd_history.
+//     only Create and Rebuild write a row of ecd_history, one each; a rebuilt store keeps no row of its source's
+//     history.
 //   - One state table of opaque values: no typed column, no store-routed query and no index per declared query.
 //     A value is stored whole, whatever its size.
 //   - An entity with no component value is alive in the store, but no hydration can name it: Hydrate refuses an All
@@ -145,7 +160,7 @@
 //     returned.
 //   - The lock is a flock of one machine: it does not hold across machines, and two hard links of one file, or a
 //     file on a filesystem that emulates flock, are not measured. On Windows the lock is LockFileEx on the first byte
-//     of the lock file, built and not measured.
+//     of the lock file, built and not measured. On Windows Rebuild does not sync the folder after its rename.
 //   - A Reader opens one connection: it is used by one goroutine at a time, one view at a time, and a goroutine that
 //     reads concurrently opens a Reader of its own. On a store that no owner holds, a Reader makes the -wal and -shm files that a WAL
 //     reader needs when they are absent, and leaves them after Close. In a folder it cannot write, with no -shm file,

@@ -145,7 +145,7 @@ func TestSchemaV3(t *testing.T) {
 		if err == nil {
 			s.Close()
 		}
-		const rebuild = "user_version 2: rebuild with store.Rebuild"
+		const rebuild = "user_version 2: rebuild with sqlite.Rebuild"
 		if !errors.Is(err, sqlite.ErrSchema) || !strings.Contains(err.Error(), rebuild) {
 			t.Errorf("Open of a store of user_version 2: %v; want an error that matches ErrSchema and says %q", err, rebuild)
 		}

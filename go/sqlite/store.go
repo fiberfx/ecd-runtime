@@ -34,7 +34,7 @@ type Store struct {
 	w      *sql.DB           // the writer: one connection, _txlock=immediate; nil in a Reader
 	r      *sql.DB           // the reader: one connection, query_only(1)
 	path   string            // the absolute path of the file, on which each Hydrate opens its own connection
-	lock   *os.File          // the lock file, flocked from Open to Close; nil in a Reader
+	lock   *os.File          // the lock file, flocked from Open to Close; nil in a Reader and a rebuild's temp store
 	busy   atomic.Bool       // a view or a Hydrate holds r: the guard of store.ErrNested
 	closed atomic.Bool       // Close has run: the guard of store.ErrClosed
 	rec    ecd.CatalogRecord // the catalog's record, read from ecd_component at open; empty in a Reader
@@ -223,14 +223,14 @@ func Create(ctx context.Context, path string, cat *ecd.Catalog) (*Store, error) 
 	return create(ctx, abs, cat, id)
 }
 
-// create is Create's work at the absolute path abs with the identity id, which the caller drew: Create draws both
-// halves, and a rebuild that keeps a store id draws only a new lineage. cat is not nil.
+// create is Create's work at the absolute path abs with the identity id, which Create drew: the lock step, which
+// looks for anything at the path, takes the store's lock and looks again under it, then the build step, whose store
+// takes the lock it holds from then on. cat is not nil.
 func create(ctx context.Context, abs string, cat *ecd.Catalog, id store.Identity) (*Store, error) {
 	if err := valid(ecd.CatalogRecord{Components: cat.Components}); err != nil {
 		return nil, fmt.Errorf("sqlite: create: the catalog: %w", err)
 	}
-	rec := ecd.Record(cat)
-	if err := absent(abs); err != nil {
+	if err := absent("create", abs); err != nil {
 		return nil, err
 	}
 	l, err := lockFile(lockPath(abs))
@@ -238,28 +238,44 @@ func create(ctx context.Context, abs string, cat *ecd.Catalog, id store.Identity
 		return nil, fmt.Errorf("sqlite: create %s: %w", abs, err)
 	}
 	// Look again under the lock: another Create may have made the file between the first look and the lock.
-	if err := absent(abs); err != nil {
+	if err := absent("create", abs); err != nil {
 		l.Close()
 		return nil, err
 	}
-	db, err := pool(dsn(abs, "rwc", []string{"busy_timeout(2000)"}))
+	s, err := build(ctx, abs, cat, id, true)
 	if err != nil {
 		l.Close()
+		return nil, err
+	}
+	s.lock = l
+	return s, nil
+}
+
+// build makes the store file at the absolute path abs, where the caller found nothing under a lock it holds, for the
+// catalog cat, whose record valid admits, with the identity id, and returns it opened and holding no lock of its
+// own, so that its Close cannot drop the caller's: Create's lock, which the store takes over, or the lock of the path
+// a rebuild renames the file to. It sets the page size and incremental auto-vacuum before the first table, switches
+// the file to WAL, and writes in one transaction the schema, the identity in _store, each component of
+// ecd.Record(cat) in ecd_component, when created is true the history's row of a create (the lineage, no parent, fork
+// 0, cause create, the time in Unix milliseconds), and user_version 3; it closes that connection, then opens the
+// writer and the reader. Create passes created true; Rebuild passes false and writes its own row once the replay is
+// done. On a failure after the file is made it removes the file and its -wal and -shm files.
+func build(ctx context.Context, abs string, cat *ecd.Catalog, id store.Identity, created bool) (*Store, error) {
+	db, err := pool(dsn(abs, "rwc", []string{"busy_timeout(2000)"}))
+	if err != nil {
 		return nil, fmt.Errorf("sqlite: create: %w", medium(err))
 	}
-	err = initialize(ctx, db, rec, id, time.Now().UnixMilli())
+	err = initialize(ctx, db, ecd.Record(cat), id, created, time.Now().UnixMilli())
 	if cerr := db.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
 		remove(abs)
-		l.Close()
 		return nil, fmt.Errorf("sqlite: create: %w", medium(err))
 	}
-	s, err := open(ctx, abs, l, "create")
+	s, err := open(ctx, abs, nil, "create")
 	if err != nil {
-		remove(abs) // under the lock still, so no other Create sees a half-made store
-		l.Close()
+		remove(abs) // under the caller's lock still, so no other Create sees a half-made store
 		return nil, err
 	}
 	return s, nil
@@ -273,13 +289,14 @@ func remove(abs string) {
 }
 
 // absent answers nil when nothing is at path, at its -wal file or at its -shm file, an error that matches ErrExist
-// naming the first found, and the error of a Lstat that fails otherwise. A stale -wal or -shm file is never removed.
-func absent(path string) error {
+// naming the first found, and the error of a Lstat that fails otherwise; op names the call in the error. A stale -wal
+// or -shm file is never removed.
+func absent(op, path string) error {
 	for _, p := range []string{path, path + "-wal", path + "-shm"} {
 		if _, err := os.Lstat(p); err == nil {
-			return fmt.Errorf("sqlite: create %s: %w", p, store.ErrExist)
+			return fmt.Errorf("sqlite: %s %s: %w", op, p, store.ErrExist)
 		} else if !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("sqlite: create: %w", err)
+			return fmt.Errorf("sqlite: %s: %w", op, err)
 		}
 	}
 	return nil
@@ -299,9 +316,10 @@ func lockPath(abs string) string {
 }
 
 // initialize writes a new store through db's one connection: the settings, then in one transaction the schema, the
-// identity id, the components of rec, the history's row of a create at the time at, in Unix milliseconds, and
-// user_version 3. ctx bounds each statement.
-func initialize(ctx context.Context, db *sql.DB, rec ecd.CatalogRecord, id store.Identity, at int64) error {
+// identity id, the components of rec, when created is true the history's row of a create at the time at, in Unix
+// milliseconds, and user_version 3. ctx bounds each statement.
+func initialize(ctx context.Context, db *sql.DB, rec ecd.CatalogRecord, id store.Identity, created bool,
+	at int64) error {
 	if _, err := db.ExecContext(ctx, "PRAGMA page_size = 4096"); err != nil {
 		return err
 	}
@@ -336,8 +354,10 @@ func initialize(ctx context.Context, db *sql.DB, rec ecd.CatalogRecord, id store
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, sqlCreated, id.Lineage[:], at); err != nil {
-		return err
+	if created {
+		if _, err := tx.ExecContext(ctx, sqlCreated, id.Lineage[:], at); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", version)); err != nil {
 		return err
@@ -353,7 +373,7 @@ func initialize(ctx context.Context, db *sql.DB, rec ecd.CatalogRecord, id store
 // cannot be opened for writing answers an error that names it and its cause, and opens no connection either. A file
 // whose user version or journal mode is not the store's (3 and wal) is refused with an error that matches ErrSchema:
 // Open never migrates, so a store of user version 2, whose file has no _store, ecd_component or ecd_history, is
-// refused with the text "user_version 2: rebuild with store.Rebuild" and left as it is, and a store of user version
+// refused with the text "user_version 2: rebuild with sqlite.Rebuild" and left as it is, and a store of user version
 // 1, whose deed table has no trace id and span id, is refused too. Open then reads the store's identity from _store
 // and the catalog's record from ecd_component, once, and keeps them: a missing table, a _store that does not hold
 // exactly one row, and a row that the tables' CHECKs refuse or a name held twice in ecd_component are each refused
@@ -386,7 +406,8 @@ func Open(ctx context.Context, path string) (*Store, error) {
 
 // open opens the writer and the reader of the store file at the absolute path abs, whose lock l the caller holds,
 // checks the file's user version and journal mode, reads its identity and its record, and returns the store, which
-// owns l from then on. On an error it closes what it opened, but not l, and the error names the call op.
+// owns l from then on; l is nil for build's store, whose caller holds the lock. On an error it closes what it opened,
+// but not l, and the error names the call op.
 func open(ctx context.Context, abs string, l *os.File, op string) (*Store, error) {
 	w, err := pool(dsn(abs, "rw", writerPragmas()) + "&_txlock=immediate")
 	if err != nil {
@@ -397,7 +418,7 @@ func open(ctx context.Context, abs string, l *os.File, op string) (*Store, error
 		w.Close()
 		return nil, fmt.Errorf("sqlite: %s: %w", op, medium(err))
 	}
-	if err := check(ctx, w, op, false); err != nil {
+	if _, err := check(ctx, w, op, false); err != nil {
 		w.Close()
 		r.Close()
 		return nil, err
@@ -416,77 +437,91 @@ func open(ctx context.Context, abs string, l *os.File, op string) (*Store, error
 	return &Store{w: w, r: r, path: abs, lock: l, rec: rec, id: id}, nil
 }
 
-// check reads the user version and the journal mode through db, and refuses any but the store's, 3 and wal, with an
-// error that matches ErrSchema; a reader, an OpenReader's, admits user version 2 as well, whose four tables are those
-// of version 3. The refusal of version 2 by an owner names the way forward, a rebuild. op names the call in the
-// error; ctx bounds both reads.
-func check(ctx context.Context, db *sql.DB, op string, reader bool) error {
+// check reads the user version and the journal mode through db, refuses any but the store's, 3 and wal, with an
+// error that matches ErrSchema, and answers the user version it admitted; a reader, an OpenReader's, admits user
+// version 2 as well, whose four tables are those of version 3. The refusal of version 2 by an owner names the way
+// forward, sqlite.Rebuild. op names the call in the error; ctx bounds both reads.
+func check(ctx context.Context, db *sql.DB, op string, reader bool) (int64, error) {
 	var v int64
 	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
-		return fmt.Errorf("sqlite: %s: %w", op, medium(err))
+		return 0, fmt.Errorf("sqlite: %s: %w", op, medium(err))
 	}
 	var mode string
 	if err := db.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil {
-		return fmt.Errorf("sqlite: %s: %w", op, medium(err))
+		return 0, fmt.Errorf("sqlite: %s: %w", op, medium(err))
 	}
 	switch {
 	case mode != "wal": // refused below, whatever the version
 	case v == version:
-		return nil
+		return v, nil
 	case v == 2 && reader:
-		return nil
+		return v, nil
 	case v == 2:
-		return fmt.Errorf("sqlite: %s: user_version 2: rebuild with store.Rebuild: %w", op, ErrSchema)
+		return 0, fmt.Errorf("sqlite: %s: user_version 2: rebuild with sqlite.Rebuild: %w", op, ErrSchema)
 	}
-	return fmt.Errorf("sqlite: %s: user_version %d, journal_mode %q: %w", op, v, mode, ErrSchema)
+	return 0, fmt.Errorf("sqlite: %s: user_version %d, journal_mode %q: %w", op, v, mode, ErrSchema)
 }
 
-// identityAndRecord reads the identity of the store from _store and the catalog's record from ecd_component through
-// db, the record in CID order. A missing table of the three, a _store that does not hold exactly one row, and a row
-// that the tables' CHECKs refuse, as one written with ignore_check_constraints, or a name held twice in
-// ecd_component, answer an error that matches ErrSchema. op names the call in the error; ctx bounds the reads.
-func identityAndRecord(ctx context.Context, db *sql.DB, op string) (store.Identity, ecd.CatalogRecord, error) {
+// refusal answers an error of the call op that matches ErrSchema and says what format, formatted with a, names.
+func refusal(op, format string, a ...any) error {
+	return fmt.Errorf("sqlite: %s: %s: %w", op, fmt.Sprintf(format, a...), ErrSchema)
+}
+
+// identity reads the identity of the store from _store through db. A missing table of the three that describe the
+// store, _store, ecd_component and ecd_history, a _store that does not hold exactly one row, and a store id or a
+// lineage that is not 16 bytes, as one written with ignore_check_constraints, answer an error that matches ErrSchema.
+// op names the call in the error; ctx bounds the reads.
+func identity(ctx context.Context, db *sql.DB, op string) (store.Identity, error) {
 	var id store.Identity
-	var rec ecd.CatalogRecord
-	refuse := func(format string, a ...any) error {
-		return fmt.Errorf("sqlite: %s: %s: %w", op, fmt.Sprintf(format, a...), ErrSchema)
-	}
 	var tables int64
 	if err := db.QueryRowContext(ctx, sqlTables).Scan(&tables); err != nil {
-		return id, rec, fmt.Errorf("sqlite: %s: %w", op, medium(err))
+		return id, fmt.Errorf("sqlite: %s: %w", op, medium(err))
 	}
 	if tables != 3 {
-		return id, rec, refuse("%d of the tables _store, ecd_component and ecd_history; want 3", tables)
+		return id, refusal(op, "%d of the tables _store, ecd_component and ecd_history; want 3", tables)
 	}
-
 	rows, err := db.QueryContext(ctx, sqlStoreRow)
 	if err != nil {
-		return id, rec, fmt.Errorf("sqlite: %s: %w", op, medium(err))
+		return id, fmt.Errorf("sqlite: %s: %w", op, medium(err))
 	}
 	count := 0
 	for rows.Next() {
 		var sid, lineage []byte
 		if err := rows.Scan(&sid, &lineage); err != nil {
 			rows.Close()
-			return id, rec, fmt.Errorf("sqlite: %s: %w", op, medium(err))
+			return id, fmt.Errorf("sqlite: %s: %w", op, medium(err))
 		}
 		if len(sid) != 16 || len(lineage) != 16 {
 			rows.Close()
-			return id, rec, refuse("_store holds a store id of %d bytes and a lineage of %d; want 16 each", len(sid),
-				len(lineage))
+			return id, refusal(op, "_store holds a store id of %d bytes and a lineage of %d; want 16 each",
+				len(sid), len(lineage))
 		}
 		copy(id.StoreID[:], sid)
 		copy(id.Lineage[:], lineage)
 		count++
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return id, rec, fmt.Errorf("sqlite: %s: %w", op, medium(err))
+		return id, fmt.Errorf("sqlite: %s: %w", op, medium(err))
 	}
 	if count != 1 {
-		return id, rec, refuse("_store holds %d rows; want 1", count)
+		return id, refusal(op, "_store holds %d rows; want 1", count)
+	}
+	return id, nil
+}
+
+// identityAndRecord reads the identity of the store from _store, as identity does, and the catalog's record from
+// ecd_component through db, the record in CID order. What identity refuses, and a row that ecd_component's CHECKs
+// refuse, as one written with ignore_check_constraints, or a name held twice in ecd_component, answer an error that
+// matches ErrSchema. op names the call in the error; ctx bounds the reads.
+func identityAndRecord(ctx context.Context, db *sql.DB, op string) (store.Identity, ecd.CatalogRecord, error) {
+	var rec ecd.CatalogRecord
+	refuse := func(format string, a ...any) error { return refusal(op, format, a...) }
+	id, err := identity(ctx, db, op)
+	if err != nil {
+		return id, rec, err
 	}
 
-	rows, err = db.QueryContext(ctx, sqlRecord)
+	rows, err := db.QueryContext(ctx, sqlRecord)
 	if err != nil {
 		return id, rec, fmt.Errorf("sqlite: %s: %w", op, medium(err))
 	}
