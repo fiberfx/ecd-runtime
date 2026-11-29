@@ -16,15 +16,22 @@ import (
 // errInjected is the error of the COMMIT that the tests of contract row L08 inject through commitTx.
 var errInjected = errors.New("injected: disk I/O error")
 
+// swapCommit replaces commitTx with f. restore puts back the commitTx it replaced; t's cleanup calls it as well.
+func swapCommit(t *testing.T, f func(tx *sql.Tx) error) (restore func()) {
+	t.Helper()
+	orig := commitTx
+	restore = func() { commitTx = orig }
+	t.Cleanup(restore)
+	commitTx = f
+	return restore
+}
+
 // failCommit replaces commitTx with a COMMIT that fails with errInjected: one that rolls the transaction back, so
 // nothing commits, or, when land is true, one that commits and then fails, so the deeds commit while the store hears
 // an error. restore puts the real COMMIT back; t's cleanup calls it as well.
 func failCommit(t *testing.T, land bool) (restore func()) {
 	t.Helper()
-	orig := commitTx
-	restore = func() { commitTx = orig }
-	t.Cleanup(restore)
-	commitTx = func(tx *sql.Tx) error {
+	return swapCommit(t, func(tx *sql.Tx) error {
 		if land {
 			if err := tx.Commit(); err != nil {
 				return err
@@ -33,8 +40,7 @@ func failCommit(t *testing.T, land bool) (restore func()) {
 			return err
 		}
 		return errInjected
-	}
-	return restore
+	})
 }
 
 // l08Store creates a store for one test and answers its path; t's cleanup closes it.
@@ -93,8 +99,9 @@ func l08Log(t *testing.T, s *Store) map[eid.ID]uint64 {
 // is never reached and the file holds nothing of them (R35-L2). A new Open after Close is not poisoned and commits,
 // and its view settles the deed by its eid: absent when the COMMIT rolled back, in the log at its seq when it
 // committed before the error (R35-L3). Violating case: an error before the COMMIT, a ctx done before BEGIN, a
-// CommitAt at the wrong seq inside the transaction or a statement's error, rolls back and does not poison, so the
-// next Commit commits (R35-L4). The subtests replace commitTx and run one after another, never in parallel.
+// CommitAt at the wrong seq inside the transaction, a ctx done after the last check that database/sql answers from
+// Tx.Commit without sending the COMMIT, or a statement's error, rolls back and does not poison, so the next Commit
+// commits (R35-L4). The subtests replace commitTx and run one after another, never in parallel.
 func TestUnconfirmedCommit(t *testing.T) {
 	t.Run("R35-L1", func(t *testing.T) {
 		_, s := l08Store(t)
@@ -205,6 +212,20 @@ func TestUnconfirmedCommit(t *testing.T) {
 			t.Errorf("CommitAt at the wrong seq: %v; want an error that matches store.ErrSeq and not "+
 				"store.ErrUnconfirmed", err)
 		}
+		// A ctx done after the last check and before the COMMIT: database/sql's Tx.Commit answers ctx's error, or
+		// sql.ErrTxDone once its watcher rolled the transaction back, and sends no COMMIT.
+		late, cancelLate := context.WithCancel(bg)
+		defer cancelLate()
+		restore := swapCommit(t, func(tx *sql.Tx) error {
+			cancelLate()
+			return tx.Commit()
+		})
+		if _, err := s.Commit(late, []ecd.Deed{l08Deed(1)}, out); !errors.Is(err, context.Canceled) ||
+			errors.Is(err, store.ErrUnconfirmed) || out[0] != ecd.Unknown {
+			t.Errorf("Commit with a ctx done before the COMMIT was sent: %v, %v; want unknown and an error that "+
+				"matches context.Canceled and not store.ErrUnconfirmed", out[0], err)
+		}
+		restore()
 		// A statement's error inside the transaction: a TEMP trigger on the writer's one connection refuses the
 		// deed's body.
 		trigger := `CREATE TEMP TRIGGER refuse BEFORE INSERT ON deed_body BEGIN
@@ -219,7 +240,7 @@ SELECT RAISE(ABORT, 'injected: a statement error'); END`
 			t.Fatalf("dropping the trigger: %v", err)
 		}
 		if seq, err := s.Commit(bg, []ecd.Deed{l08Deed(1)}, out); err != nil || seq != 1 || out[0] != ecd.Committed {
-			t.Errorf("Commit after three errors before the COMMIT: seq %d, %v, %v; want seq 1, nil, committed: an "+
+			t.Errorf("Commit after four errors before the COMMIT: seq %d, %v, %v; want seq 1, nil, committed: an "+
 				"error before the COMMIT does not poison", seq, err, out[0])
 		}
 	})
