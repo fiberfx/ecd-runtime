@@ -36,6 +36,10 @@
 //
 // # Tables
 //
+// The schema is user_version 3: the four tables of version 2, entity, state, deed and deed_body, as they were, and
+// three that describe the store, _store, ecd_component and ecd_history, which Create writes in the transaction that
+// makes the schema and which no Commit changes.
+//
 //   - entity: one row per spawned entity, with the seq of its last write and, after a destroy, that seq in gone.
 //     The row of a destroyed entity is a tombstone that is never deleted, so its eid is never spawned again.
 //   - state: one row per component value of a live entity, of every kind, keyed by eid and CID. A value of length
@@ -45,6 +49,17 @@
 //     NULL for its zero value.
 //   - deed_body: the ops of each committed deed, for replay: for each op in list order, its code (1 byte), its
 //     entity (16 bytes), its CID (2 bytes) and its value's length (4 bytes), both big-endian, then the value.
+//   - _store: the store's identity, one row (its key one is 1): the store id and the lineage, 16 bytes each, drawn
+//     from crypto/rand at Create. The store id is opaque, its text 32 hexadecimal characters; the store's seq is not
+//     kept here, since it is the highest deed.seq. Store.Identity answers both.
+//   - ecd_component: the catalog's record, one row per component of ecd.Record of the catalog given to Create: its
+//     CID, from 1, its name, unique, its form as text ('component', 'tag', 'edge' or 'body'), its size and its
+//     pointers flag, 0 or 1. Kinds, residency, budgets and queries are not recorded. Store.Catalog answers the
+//     record in CID order, and store.Compare and ecr.Open compare it with the catalog a host declares.
+//   - ecd_history: the store's lineages, one row per lineage: the lineage, its parent (NULL for the first), the seq
+//     at which it forked from the parent (0 for the first) and its cause, one of create, restore, takeover and
+//     rebuild, with the time in Unix milliseconds. Create writes one row, cause create; a rebuild keeps the store id,
+//     draws a new lineage and writes a row with the source's lineage as parent and its last seq as fork.
 //
 // The store's seq is the highest deed.seq, or 0 for a store with no deed. Only a transaction that commits at least
 // one deed advances it, by one.
@@ -96,11 +111,19 @@
 //
 // # Settings
 //
-// Create refuses a path where anything exists, and a path with no file but a -wal or a -shm file, which it never
-// removes. It sets page_size 4096 and auto_vacuum INCREMENTAL before the first
-// table, then journal_mode WAL, and writes the schema and user_version 2 in one transaction. Open never creates or
-// migrates a file, and refuses a file whose user_version is not 2 or whose journal_mode is not wal, a store of
-// user_version 1, whose deed table has no trace_id and span_id, among them: no migration is kept. The writer is one
+// Create refuses a nil catalog, and a catalog whose record ecd_component cannot hold, before it makes any file. It
+// refuses a path where anything exists, and a path with no file but a -wal or a -shm file, which it never removes.
+// It sets page_size 4096 and auto_vacuum INCREMENTAL before the first table, then journal_mode WAL, and writes the
+// schema, the identity, the record, the history's first row and user_version 3 in one transaction. Open never
+// creates or migrates a file, and refuses a file whose user_version is not 3 or whose journal_mode is not wal, with
+// an error that matches ErrSchema: no migration is kept. A store of user_version 2 is refused with the text
+// "user_version 2: rebuild with store.Rebuild": keep the file, stop the host, rebuild it into a new path through
+// store.Rebuild, which reads it with OpenReader, and swap the files only after the rebuild finished; the version 2
+// file is never written. A store of user_version 1, whose deed table has no trace_id and span_id, is refused too.
+// Open reads _store and ecd_component once and keeps them: a missing table, a _store that does not hold exactly one
+// row, and a row that the CHECKs refuse or a name held twice answer ErrSchema. OpenReader admits user_version 2 and
+// 3 and reads both through the same views, since their four tables are the same; it answers no record and no
+// identity. The writer is one
 // connection with busy_timeout 2000 ms, foreign_keys on, synchronous FULL and, on darwin, fullfsync and
 // checkpoint_fullfsync; each of its transactions begins BEGIN IMMEDIATE. The reader is one connection with
 // busy_timeout 2000 ms and query_only. Each Hydrate opens a connection of its own with the reader's settings, mode=rw,
@@ -111,7 +134,8 @@
 //
 // # Limits
 //
-//   - No outbox, no intents, no feed, no store identity row, no lineage, no replication and no lake projection.
+//   - No outbox, no intents, no feed, no replication and no lake projection. The identity has no seq token, and
+//     only Create writes a row of ecd_history.
 //   - One state table of opaque values: no typed column, no store-routed query and no index per declared query.
 //     A value is stored whole, whatever its size.
 //   - An entity with no component value is alive in the store, but no hydration can name it: Hydrate refuses an All

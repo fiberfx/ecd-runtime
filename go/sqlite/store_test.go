@@ -245,12 +245,18 @@ func emptyEngine(t testing.TB, ec engineCase, cat *ecd.Catalog) ecd.Engine {
 	return en
 }
 
-// newStore creates a store in a new temporary folder, which Create returns opened and owned. It returns the path and
-// the store, which is closed at the end of the test.
+// newStore creates a store of storeCatalog in a new temporary folder, which Create returns opened and owned. It
+// returns the path and the store, which is closed at the end of the test.
 func newStore(t testing.TB) (string, *sqlite.Store) {
 	t.Helper()
+	return newStoreOf(t, storeCatalog())
+}
+
+// newStoreOf is newStore for the catalog cat.
+func newStoreOf(t testing.TB, cat *ecd.Catalog) (string, *sqlite.Store) {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "owner.db")
-	s, err := sqlite.Create(bg, path)
+	s, err := sqlite.Create(bg, path, cat)
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -258,10 +264,10 @@ func newStore(t testing.TB) (string, *sqlite.Store) {
 	return path, s
 }
 
-// create makes a store at path with sqlite.Create and closes it, which drops its lock: the file is made, and no owner
-// holds it, as before Create returned the store.
+// create makes a store of storeCatalog at path with sqlite.Create and closes it, which drops its lock: the file is
+// made, and no owner holds it, as before Create returned the store.
 func create(path string) error {
-	s, err := sqlite.Create(bg, path)
+	s, err := sqlite.Create(bg, path, storeCatalog())
 	if err != nil {
 		return err
 	}
@@ -659,9 +665,9 @@ func runHistory(t *testing.T, ec engineCase, s *sqlite.Store, seed uint64) *hist
 }
 
 // TestCreate holds the settings and the refusals of Create and Open. Create makes a file whose own connection reads
-// journal mode WAL, page size 4096, incremental auto-vacuum and user version 2; a second Create on the path matches
+// journal mode WAL, page size 4096, incremental auto-vacuum and user version 3; a second Create on the path matches
 // ErrExist and leaves the deed committed before it in the log; Open of a missing path fails and makes no file; Open
-// of a SQLite file with user version 0, of a store of user version 1 and of a file with user version 2 and a
+// of a SQLite file with user version 0, of a store of user version 1 and of a file with user version 3 and a
 // rollback journal matches ErrSchema.
 func TestCreate(t *testing.T) {
 	dir := t.TempDir()
@@ -678,7 +684,7 @@ func TestCreate(t *testing.T) {
 		{"journal_mode", "wal"},
 		{"page_size", "4096"},
 		{"auto_vacuum", "2"},
-		{"user_version", "2"},
+		{"user_version", "3"},
 	} {
 		var got string
 		if err := db.QueryRow("PRAGMA " + p.pragma).Scan(&got); err != nil || got != p.want {
@@ -719,7 +725,7 @@ func TestCreate(t *testing.T) {
 	}{
 		{"user_version 0", true, []string{"CREATE TABLE t (a INTEGER)"}},
 		{"user_version 1", true, []string{schemaV1, "PRAGMA user_version = 1"}},
-		{"journal_mode delete", false, []string{"CREATE TABLE t (a INTEGER)", "PRAGMA user_version = 2"}},
+		{"journal_mode delete", false, []string{"CREATE TABLE t (a INTEGER)", "PRAGMA user_version = 3"}},
 	} {
 		p := filepath.Join(dir, fmt.Sprintf("other%d.db", i))
 		makeFile(t, p, c.wal, c.stmts...)

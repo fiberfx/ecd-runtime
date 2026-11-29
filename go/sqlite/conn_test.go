@@ -8,17 +8,24 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/fiberfx/ecd-runtime/go/ecd"
 )
 
 // bg is the context of the internal tests' calls that no test cancels.
 var bg = context.Background()
+
+// oneCatalog is the catalog of the internal tests' stores: component 1 of 8 bytes, and no kind.
+func oneCatalog() *ecd.Catalog {
+	return &ecd.Catalog{Components: []ecd.ComponentDef{{CID: 1, Name: "one", Form: ecd.Component, Size: 8}}}
+}
 
 // TestL24Conns holds that the store's two connections carry the settings of the contract's connections table. The
 // writer waits 2000 ms for a lock, enforces foreign keys, syncs in full and journals in WAL; the reader waits 2000
 // ms and is query-only, so a CREATE TABLE through it fails. Each setting is read on the pool's one connection.
 func TestL24Conns(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "owner.db")
-	s, err := Create(bg, path)
+	s, err := Create(bg, path, oneCatalog())
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -62,7 +69,7 @@ func TestL24Conns(t *testing.T) {
 // of a missing path fails and makes no file, as mode=rw never creates one.
 func TestHydrateConn(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "owner.db")
-	s, err := Create(bg, path)
+	s, err := Create(bg, path, oneCatalog())
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
