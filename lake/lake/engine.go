@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"os"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -40,13 +42,16 @@ type Duck struct {
 	conn  *sql.Conn
 	token string
 	ext   string // the sqlite extension's version, read at Open
+	spill string // DuckDB's temp_directory, made at Open and removed at Close
 }
 
 var _ Engine = (*Duck)(nil)
 
 // Open opens the engine of decision 5: an in-memory DuckDB with threads=1, memory_limit=128MB, autoinstall and
-// autoload off and extDir as its extension directory; then, once and in this order, LOAD sqlite, ATTACH the store
-// READ_ONLY as ecr, SET enable_external_access=false and SET lock_configuration=true. Between LOAD and ATTACH it reads
+// autoload off, extDir as its extension directory and a fresh folder of mode 0700 under os.TempDir() as its
+// temp_directory, so a query over the memory limit spills there, not under the working directory; then, once and in
+// this order, LOAD sqlite, ATTACH the store READ_ONLY as ecr, SET enable_external_access=false and SET
+// lock_configuration=true, which keeps the temp_directory too. Between LOAD and ATTACH it reads
 // the sqlite extension's version from duckdb_extensions(), which scans the extension directory and so cannot run
 // once external access is off; after them it reads the Lake-Tokens value ecr:<store>=<seq> once.
 func Open(storePath, extDir string) (*Duck, error) {
@@ -56,8 +61,14 @@ func Open(storePath, extDir string) (*Duck, error) {
 	v.Set("autoinstall_known_extensions", "false")
 	v.Set("autoload_known_extensions", "false")
 	v.Set("extension_directory", extDir)
+	spill, err := os.MkdirTemp("", "ecr-lake-spill-")
+	if err != nil {
+		return nil, fmt.Errorf("lake: open: the spill folder: %w", err)
+	}
+	v.Set("temp_directory", spill)
 	c, err := duckdb.NewConnector("?"+v.Encode(), nil)
 	if err != nil {
+		os.RemoveAll(spill)
 		return nil, fmt.Errorf("lake: open: %w", err)
 	}
 	db := sql.OpenDB(c)
@@ -65,9 +76,10 @@ func Open(storePath, extDir string) (*Duck, error) {
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		db.Close()
+		os.RemoveAll(spill)
 		return nil, fmt.Errorf("lake: open: %w", err)
 	}
-	d := &Duck{db: db, conn: conn}
+	d := &Duck{db: db, conn: conn, spill: spill}
 	if _, err := conn.ExecContext(ctx, "LOAD sqlite"); err != nil {
 		d.Close()
 		return nil, fmt.Errorf("lake: open: LOAD sqlite: %w", err)
@@ -100,9 +112,9 @@ FROM ecr._store`).Scan(&store, &seq)
 	return d, nil
 }
 
-// Close closes the connection and the database.
+// Close closes the connection and the database, then removes the spill folder.
 func (d *Duck) Close() error {
-	return errors.Join(d.conn.Close(), d.db.Close())
+	return errors.Join(d.conn.Close(), d.db.Close(), os.RemoveAll(d.spill))
 }
 
 // Ping answers "<DuckDB's version> sqlite <the extension's version>", as "v2.0.0 sqlite <ext>", only when a read of
@@ -136,8 +148,12 @@ func (d *Duck) View(ctx context.Context, name string) (Result, error) {
 // whose (*duckdb.Stmt).StatementType is STATEMENT_TYPE_SELECT; anything else is ErrRefused, and nothing ran. A
 // statement that the engine's permissions stop at prepare, as COPY ... TO a file whose bind already fails, is
 // refused too, its DuckDB error kept behind Unwrap; any other prepare error is DuckDB's, so a consumer reads why its
-// SELECT did not bind. More than MaxRows rows answer ErrTooLarge.
+// SELECT did not bind. Before all that, a text that calls a function of noCall is ErrRefused. More than MaxRows
+// rows answer ErrTooLarge.
 func (d *Duck) Query(ctx context.Context, query string) (Result, error) {
+	if noCall.MatchString(query) {
+		return Result{}, ErrRefused
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var res Result
@@ -176,6 +192,15 @@ func (d *Duck) Query(ctx context.Context, query string) (Result, error) {
 	res.Token = d.token
 	return res, nil
 }
+
+// noCall finds a call of a function the door refuses by name, as defence in depth: no DuckDB 2.0 setting disables one
+// function and DROP FUNCTION refuses an internal entry. sqlite_query hands its text to SQLite past DuckDB's binder
+// and sqlite_attach attaches a file through SQLite; query and json_execute_serialized_sql run SQL text they receive,
+// so a name assembled inside them, as 'sqlite_' || 'query', would pass a check of the name alone. A name matches in
+// any letter case, whole, bare, double-quoted or qualified, when after spaces or a closing quote its next character
+// is "(" or the "/" or "-" that opens a comment. The check reads the text, not SQL: it refuses such a name inside a
+// string literal or a comment too, and a column named query before a minus or a division sign; that is accepted.
+var noCall = regexp.MustCompile(`(?i)(?:^|[^a-z0-9_$])"?(?:sqlite_query|sqlite_attach|query|json_execute_serialized_sql)[\s\v"]*[(/-]`)
 
 // refusal is ErrRefused, with its text, for a statement the engine stopped at prepare; Unwrap answers DuckDB's error.
 type refusal struct{ cause error }

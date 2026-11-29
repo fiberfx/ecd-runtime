@@ -26,6 +26,18 @@ path) answer 400 from the engine.
 2.0's sqlite extension scans them as `SELECT ROWID`, and ECR's `WITHOUT ROWID` tables have no ROWID. Use
 `count(<column>)`, e.g. `SELECT count(seq) FROM ecr.deed`. Story 2 keeps the gap.
 
+## Engine guards
+
+Before prepare, the gate refuses with the same 400 any text that calls `sqlite_query`, `sqlite_attach`, `query` or
+`json_execute_serialized_sql`, in any letter case, bare, double-quoted or qualified, with spaces or comments before the
+`(`. This is defence in depth: no DuckDB 2.0 setting disables one function, and `DROP FUNCTION` refuses an internal
+entry. `query` and `json_execute_serialized_sql` run SQL text they receive, so `'sqlite_' || 'query'` would get past a
+check on the name alone. The check reads the text, not the parse, so it also refuses such a call inside a string
+literal or a comment, and a column named `query` followed by `-` or `/`. DuckDB's `temp_directory` is a folder of
+mode 0700 that the engine creates under `os.TempDir()` (`/tmp/ecr-lake-spill-*` in the image) and removes at Close. A
+query over `memory_limit=128MB` spills there, never into the working directory's `.tmp`. `lake/guard_test.go` and
+`rows/guard.rows.sh` (rows G-S1, G-S2) check both.
+
 ## API surface
 
 The Fly application's "/api" (ruling EL-10): the routes above answer again under `/api` (`GET /api/v1/health`,
