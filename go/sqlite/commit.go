@@ -47,9 +47,11 @@ const sqlClear = `DELETE FROM state WHERE id = ?1`
 // it matches otherwise (store.ErrBusy, ctx.Err()): the deeds may have committed, and the store is poisoned. A
 // poisoned store refuses every later Commit and CommitAt before any SQL, answering every deed ecd.Unknown and an error
 // that matches store.ErrUnconfirmed, until it is closed and opened again; a view of the store opened again settles
-// each deed by its eid, in Log at its seq or absent. Commit keeps no deed and no value after it returns. Commit runs
-// on the writer, so a Commit from the callback of a view succeeds, and the view goes on answering the values at its
-// seq.
+// each deed by its eid, in Log at its seq or absent. On ErrUnconfirmed the host closes the store and opens it again,
+// by a new Open, or by ecr.OpenStore and a new ecr.Open over it, and settles each deed through that store's view; an
+// owner loop over the poisoned store restarts to settle. Commit keeps no deed and no value after it returns. Commit
+// runs on the writer, so a Commit from the callback of a view succeeds, and the view goes on answering the values at
+// its seq.
 func (s *Store) Commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome) (seq uint64, err error) {
 	return s.commitIf(ctx, false, 0, 0, deeds, out)
 }
@@ -64,7 +66,8 @@ func (s *Store) Commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome)
 // a view's Log into a new store, one CommitAt per seq with the deeds and the commit time of that seq, keeps each
 // deed's seq and time, and a seq missing from the replay, or a group whose every deed is refused, stops it at the
 // next CommitAt instead of shifting every later deed. An error of its COMMIT matches store.ErrUnconfirmed and poisons
-// the store, and a poisoned store refuses it, as for Commit. CommitAt implements store.Importer.
+// the store, and a poisoned store refuses it, as for Commit; the host then closes the store and opens it again, as
+// Commit says, and settles each deed by its eid before it goes on. CommitAt implements store.Importer.
 func (s *Store) CommitAt(ctx context.Context, want uint64, ms int64, deeds []ecd.Deed,
 	out []ecd.Outcome) (seq uint64, err error) {
 	return s.commitIf(ctx, true, want, ms, deeds, out)

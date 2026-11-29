@@ -30,7 +30,9 @@ var ErrSchema = errors.New("sqlite: not an owner store")
 
 // Store is an owner store in one SQLite file. It holds the store's lock from Create or Open to Close. It is used on
 // the owner goroutine only. Close closes it for every call; a COMMIT that fails poisons it for Commit and CommitAt,
-// which answer an error that matches store.ErrUnconfirmed until Close, and a new Open of the file is not poisoned.
+// which answer an error that matches store.ErrUnconfirmed until Close, and a new Open of the file is not poisoned. On
+// ErrUnconfirmed the host closes the store and opens it again (a new Open, or ecr.OpenStore and a new ecr.Open), whose
+// view settles each deed by its eid; an owner loop over the poisoned store restarts to settle.
 type Store struct {
 	w        *sql.DB           // the writer: one connection, _txlock=immediate; nil in a Reader
 	r        *sql.DB           // the reader: one connection, query_only(1)
