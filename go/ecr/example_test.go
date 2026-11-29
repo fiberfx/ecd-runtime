@@ -123,7 +123,7 @@ func Example_span() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	signup.Span(trace, span) // the next deed of this buffer carries these ids
+	signup.SetSpan(trace, span) // the next deed of this buffer carries these ids
 	signup.Set(signup.Spawn(user), handle, []byte("ada-lace"))
 	if _, err := h.Flush(bg); err != nil {
 		log.Fatal(err)

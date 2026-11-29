@@ -104,6 +104,10 @@ type (
 	Config    = rt.Config
 )
 
+// Held is rt.Held: one buffer that holds records that no flush has taken, as Pending lists it, with the name of its
+// system and its number of records.
+type Held = rt.Held
+
 // Store is the owner store of package sqlite, which CreateStore and OpenStore return. It is a store.Store, so a host
 // passes it as Options.Store.
 type Store = sqlite.Store
@@ -155,7 +159,7 @@ var (
 
 	ErrConfig  = rt.ErrConfig // also every refusal of Options by Open
 	ErrRef     = rt.ErrRef
-	ErrPending = rt.ErrPending // also Close while a buffer holds a record
+	ErrPending = rt.ErrPending // Close while a buffer holds a record, each of which Pending lists
 
 	ErrSchema = sqlite.ErrSchema // OpenStore of a file not an owner store of user version 3; OpenReader reads 2 too
 )
@@ -436,16 +440,14 @@ func withoutAll(cat *Catalog) *Catalog {
 // engine or store is skipped. Jacquard and the stores of the packages sqlite and store/mem answer a second Close with
 // nil, so a second Close of a Host from Open with the default engine and one of those stores returns nil.
 //
-// While a buffer of the Runtime holds a record that no flush has taken, Close closes nothing and returns the error of
-// Pending, wrapped with "ecr: close: ", which matches ErrPending and names each such system with its number of
-// records. Flush the records with Flush(ctx), or Discard each such buffer, and Close then closes the engine and the
-// store. A Flush refused by a done ctx before its commit keeps its records, so Close refuses until a later Flush
-// commits them.
+// While a buffer of the Runtime holds a record that no flush has taken, Close closes nothing and returns an error that
+// matches ErrPending and names, in flush order, each buffer that Pending lists, with its system and its number of
+// records: `ecr: close: system "a" records 2, system "b" records 1: rt: records pending`. Flush the records with
+// Flush(ctx), or Discard each such buffer, and Close then closes the engine and the store. A Flush refused by a done
+// ctx before its commit keeps its records, so Close refuses until a later Flush commits them.
 func (h *Host) Close() error {
-	if h.Runtime != nil {
-		if err := h.Pending(); err != nil {
-			return fmt.Errorf("ecr: close: %w", err)
-		}
+	if h.Runtime != nil && len(h.Pending()) > 0 {
+		return pendingError(h.Pending())
 	}
 	var ee, se error
 	if h.engine != nil {
@@ -455,4 +457,17 @@ func (h *Host) Close() error {
 		se = h.store.Close()
 	}
 	return errors.Join(ee, se)
+}
+
+// pendingError is the error of Close while the buffers of held hold records: it names each buffer's system with its
+// number of records, in the order of held, and matches ErrPending.
+func pendingError(held []Held) error {
+	var list []byte
+	for i, p := range held {
+		if i > 0 {
+			list = append(list, ", "...)
+		}
+		list = fmt.Appendf(list, "system %q records %d", p.System, p.Records)
+	}
+	return fmt.Errorf("ecr: close: %s: %w", list, ErrPending)
 }

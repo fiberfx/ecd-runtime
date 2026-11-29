@@ -181,6 +181,7 @@ func TestAliases(t *testing.T) {
 			{"Residency", reflect.TypeFor[ecr.Residency](), reflect.TypeFor[ecd.Residency]()},
 			{"State", reflect.TypeFor[ecr.State](), reflect.TypeFor[ecd.State]()},
 			{"Engine", reflect.TypeFor[ecr.Engine](), reflect.TypeFor[ecd.Engine]()},
+			{"EngineReader", reflect.TypeFor[ecr.EngineReader](), reflect.TypeFor[ecd.EngineReader]()},
 			{"Minter", reflect.TypeFor[ecr.Minter](), reflect.TypeFor[ecd.Minter]()},
 			{"Answer", reflect.TypeFor[ecr.Answer](), reflect.TypeFor[ecd.Answer]()},
 			{"Row", reflect.TypeFor[ecr.Row](), reflect.TypeFor[ecd.Row]()},
@@ -195,6 +196,7 @@ func TestAliases(t *testing.T) {
 			{"Outcome", reflect.TypeFor[ecr.Outcome](), reflect.TypeFor[ecd.Outcome]()},
 			{"Committer", reflect.TypeFor[ecr.Committer](), reflect.TypeFor[rt.Committer]()},
 			{"Config", reflect.TypeFor[ecr.Config](), reflect.TypeFor[rt.Config]()},
+			{"Held", reflect.TypeFor[ecr.Held](), reflect.TypeFor[rt.Held]()},
 			{"Store", reflect.TypeFor[ecr.Store](), reflect.TypeFor[sqlite.Store]()},
 			{"CatalogError", reflect.TypeFor[ecr.CatalogError](), reflect.TypeFor[store.CatalogError]()},
 		} {
@@ -387,7 +389,7 @@ func TestOpen(t *testing.T) {
 		}
 		e := buf.Spawn(kindAll)
 		buf.Set(e, cidOne, []byte{1, 2, 3, 4, 5, 6, 7, 8})
-		buf.Span(tr, sp)
+		buf.SetSpan(tr, sp)
 		res, err := h.Flush(bg)
 		if err != nil || res.Seq != 1 || len(res.Deeds) != 1 || len(res.Outcomes) != 1 ||
 			res.Outcomes[0] != ecr.Committed {

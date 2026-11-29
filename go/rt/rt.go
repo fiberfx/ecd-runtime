@@ -11,11 +11,11 @@ import (
 )
 
 // The sentinels of the package. Every error of New and Register matches ErrConfig; a flush refused for a record's
-// Ref matches ErrRef; Pending answers ErrPending while a buffer holds a record.
+// Ref matches ErrRef; Close of a Host answers ErrPending while a buffer holds a record, each of which Pending lists.
 var (
 	ErrConfig  = errors.New("rt: config refused")  // New and Register
 	ErrRef     = errors.New("rt: ref refused")     // Flush: a record names no entity of its buffer
-	ErrPending = errors.New("rt: records pending") // Pending: a buffer holds a record that no flush has taken
+	ErrPending = errors.New("rt: records pending") // Close of a Host: a buffer holds a record that no flush has taken
 )
 
 // Committer is the owner store as the flush sees it.
@@ -110,24 +110,23 @@ func (r *Runtime) Register(stage int, name string) (*Buffer, error) {
 	return b, nil
 }
 
-// Pending answers nil when no buffer holds a record, and otherwise an error that matches ErrPending and names, in
-// flush order, each system whose buffer holds a record with the number of its records. A Flush that commits or drops
-// the records, or a Discard of each such buffer, takes them; a Flush refused by its context keeps them. Close of a Host
-// answers Pending's error and closes nothing until then.
-func (r *Runtime) Pending() error {
-	var list []byte
+// Held is one buffer that holds records that no flush has taken, as Pending lists it: the name of its system and
+// its number of records.
+type Held struct {
+	System  string // the name of the buffer's system
+	Records int    // the number of the buffer's records, at least 1
+}
+
+// Pending returns each buffer that holds a record that no flush has taken, in flush order, with the name of its system
+// and its number of records, and nil when no buffer holds one; a buffer with no record is not listed. A Flush that
+// commits or drops the records, or a Discard of each such buffer, takes them; a Flush refused by its context keeps
+// them. Close of a Host answers an error that matches ErrPending and names each of them, and closes nothing until then.
+func (r *Runtime) Pending() []Held {
+	var held []Held
 	for _, name := range r.order {
-		n := r.byName[name].Len()
-		if n == 0 {
-			continue
+		if n := r.byName[name].Len(); n > 0 {
+			held = append(held, Held{System: name, Records: n})
 		}
-		if len(list) > 0 {
-			list = append(list, ", "...)
-		}
-		list = fmt.Appendf(list, "system %q records %d", name, n)
 	}
-	if len(list) == 0 {
-		return nil
-	}
-	return fmt.Errorf("rt: %s: %w", list, ErrPending)
+	return held
 }
