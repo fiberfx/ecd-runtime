@@ -82,7 +82,7 @@ func (p *printer) handle(k *comp) {
 	}
 }
 
-// bodyHandle writes the handle of a body: a var of an unexported type whose Get reads the value from the store, whose
+// bodyHandle writes the handle of a body: a var of an unexported type whose Get reads the value from a view, whose
 // Has reads the presence that an engine keeps, and whose Set records a value of at most the body's cap in a Buffer.
 func (p *printer) bodyHandle(k *comp) {
 	var (
@@ -100,11 +100,10 @@ func (p *printer) bodyHandle(k *comp) {
 	p.wrap(h + " reads and writes the body " + k.c.Name + ": a value of at most " + cp + " bytes, which the store holds whole" +
 		" and no engine holds.")
 	p.w("type ", h, " struct{}\n\n")
-	p.wrap("Get returns a copy of the " + k.c.Name + " of id, read from the store s at one seq. An entity that holds no " +
-		k.c.Name + " answers nil, false and nil; every other error of s is returned with false.")
-	p.w("func (", h, ") Get(s ", p.q("ecd", "BodyReader"), ", id ", id, ") ([]byte, bool, error) {\n",
-		"\t_, b, ok, err := s.Body(id, ", cid, ", nil)\n",
-		"\treturn b, ok, err\n",
+	p.wrap("Get returns a copy of the " + k.c.Name + " of id, read from the view v at v.Seq(). An entity that holds no " +
+		k.c.Name + " answers nil, false and nil; every other error of v is returned.")
+	p.w("func (", h, ") Get(v *", p.q("ecd", "View"), ", id ", id, ") ([]byte, bool, error) {\n",
+		"\treturn v.Body(id, ", cid, ", nil)\n",
 		"}\n\n")
 	p.wrap("Has reports whether id holds the " + k.c.Name + ", from the presence that e keeps. Absent answers false and nil;" +
 		" every other error of e is returned.")
