@@ -21,7 +21,7 @@ a:focus { outline: 2px solid #0b4fa8; }
 <h1>{{.Title}}</h1>
 <p>{{.Summary}}</p>
 <p>{{.Description}}</p>
-<p>Version {{.Version}}, OpenAPI {{.OpenAPI}}. The document: <a href="/api/openapi.json">/api/openapi.json</a>. The same content as Markdown: <a href="/api.md">/api.md</a>.</p>
+<p>Version {{.Version}}, OpenAPI {{.OpenAPI}}. The document: <a href="/api/v1/openapi.json">/api/v1/openapi.json</a>. The same content as Markdown: <a href="/api/v1/docs.md">/api/v1/docs.md</a>.</p>
 <nav aria-label="Operations">
 <ul>
 {{- range .Groups}}{{range .Ops}}
@@ -87,7 +87,7 @@ a:focus { outline: 2px solid #0b4fa8; }
 {{- end}}
 </main>
 <footer>
-<p>This page is rendered on the server from /api/openapi.json and carries no JavaScript, because a JavaScript dependency here must be an mx module, so Swagger UI's JavaScript application is out of scope.</p>
+<p>This page is rendered on the server from /api/v1/openapi.json and carries no JavaScript, because a JavaScript dependency here must be an mx module, so Swagger UI's JavaScript application is out of scope.</p>
 </footer>
 </body>
 </html>

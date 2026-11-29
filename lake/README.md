@@ -28,33 +28,36 @@ path) answer 400 from the engine.
 
 ## API surface
 
-The Fly application's "/api" (ruling EL-10): the routes above answer again under `/api` (`GET /api/v1/health`,
-`GET /api/v1/views/{name}`, `POST /api/v1/sql`) with the same handlers and scopes, beside three documents that need no
-token:
+The lake's part of the Fly application's "/api" (ruling EL-10) is `/api/v1` and nothing else under `/api`: the jonnify
+application owns `/api/openapi.json`, `/api/docs` and the rest, and the lake answers 404 there. The routes above answer
+again under `/api/v1` (`GET /api/v1/health`, `GET /api/v1/views/{name}`, `POST /api/v1/sql`) with the same handlers and
+scopes, beside three documents that need no token:
 
 | Route | Answer |
 |---|---|
-| `GET /api/openapi.json` | the OpenAPI 3.1 document of every `/api` route, `lake/openapi.json`, embedded |
-| `GET /api`, `GET /api/swagger` | the Swagger view: HTML rendered on the server from that document, no JavaScript, no external assets |
-| `GET /api.md` | the same content as Markdown |
+| `GET /api/v1/openapi.json` | the OpenAPI 3.1 document of every `/api/v1` route, `lake/openapi.json`, embedded |
+| `GET /api/v1/docs` | the Swagger view: HTML rendered on the server from that document, no JavaScript, no external assets |
+| `GET /api/v1/docs.md` | the same content as Markdown |
 
 The pages are rendered once at startup from the embedded document, and `apiRoutes` in `lake/http.go` is the one list
 the handler registers and `TestAPIDrift` compares with it both ways. Swagger UI's JavaScript application is out of
-scope: a JavaScript dependency must be an mx module. `rows/api.rows.sh` holds rows A1 to A4 and plant A-P1, run as
+scope: a JavaScript dependency must be an mx module. `rows/api.rows.sh` holds rows A1 to A6 and plant A-P1, run as
 `rows/rung1.rows.sh` is. The line for mx-team's llms.txt:
 
 ```markdown
-- [ECR lake API](/api.md): the read-only DuckDB door over an ECR store copy; OpenAPI at /api/openapi.json
+- [ECR lake API](/api/v1/docs.md): the read-only DuckDB door over an ECR store copy; OpenAPI at /api/v1/openapi.json
 ```
 
 ## Run
 
 ```sh
-ecr-lake serve                    # PORT (8080), LAKE_STORE (/srv/lake/store.db), LAKE_EXTENSIONS (/srv/lake/extensions)
+ecr-lake serve                    # LAKE_HOST (empty), PORT (8080), LAKE_STORE (/srv/lake/store.db), LAKE_EXTENSIONS (/srv/lake/extensions)
 ecr-lake install-extensions DIR   # at image build only: INSTALL and LOAD sqlite into DIR (needs the network)
 ```
 
-`serve` reads the access table from exactly one of `LAKE_ACCESS` (its text) or `LAKE_ACCESS_FILE` (its path). It
+`serve` listens on `LAKE_HOST:PORT`: every interface while `LAKE_HOST` is empty or unset, loopback only with
+`LAKE_HOST=127.0.0.1` (under Fibervisor); a `LAKE_HOST` it cannot bind exits 2 and names it. It reads the access table
+from exactly one of `LAKE_ACCESS` (its text) or `LAKE_ACCESS_FILE` (its path). It
 exits 2 and names the variable, the line or the path when the table is missing or malformed, or when `LAKE_STORE` is
 not a SQLite file of user_version 3. On SIGTERM it drains for up to 10 s.
 

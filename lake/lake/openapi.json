@@ -4,7 +4,7 @@
     "title": "ECR lake API",
     "version": "1",
     "summary": "The read-only DuckDB door over an ECR store copy.",
-    "description": "ecr-lake answers JSON from DuckDB 2.0, which attaches a read-only copy of an ECR SQLite owner store as ecr, with external access off and its configuration locked. Every answer carries Cache-Control: no-store. A result names what it read in the Lake-Tokens header, as ecr:<store>=<seq>. The door's routes answer also without the /api prefix (/v1/health, /v1/views/{name}, /v1/sql, and /healthz for health). An unknown path answers the router's 404 and a known path with another method its 405, both in plain text."
+    "description": "ecr-lake answers JSON from DuckDB 2.0, which attaches a read-only copy of an ECR SQLite owner store as ecr, with external access off and its configuration locked. Every answer carries Cache-Control: no-store. A result names what it read in the Lake-Tokens header, as ecr:<store>=<seq>. The door's routes answer also without the /api prefix (/v1/health, /v1/views/{name}, /v1/sql, and /healthz for health). The lake serves nothing under /api outside /api/v1. An unknown path answers the router's 404 and a known path with another method its 405, both in plain text."
   },
   "tags": [
     {
@@ -208,7 +208,7 @@
         }
       }
     },
-    "/api/openapi.json": {
+    "/api/v1/openapi.json": {
       "get": {
         "tags": ["documents"],
         "operationId": "openapi",
@@ -226,10 +226,10 @@
         }
       }
     },
-    "/api": {
+    "/api/v1/docs": {
       "get": {
         "tags": ["documents"],
-        "operationId": "swagger",
+        "operationId": "docs",
         "summary": "This document as a page.",
         "description": "Server-rendered HTML from this document, with no JavaScript and no external assets.",
         "security": [],
@@ -245,30 +245,12 @@
         }
       }
     },
-    "/api/swagger": {
-      "get": {
-        "tags": ["documents"],
-        "operationId": "swaggerAlias",
-        "summary": "The same page as GET /api.",
-        "security": [],
-        "responses": {
-          "200": {
-            "description": "The page.",
-            "content": {
-              "text/html": {
-                "schema": { "type": "string" }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api.md": {
+    "/api/v1/docs.md": {
       "get": {
         "tags": ["documents"],
         "operationId": "markdown",
         "summary": "This document as Markdown.",
-        "description": "The same content as GET /api, for agents and llms.txt.",
+        "description": "The same content as GET /api/v1/docs, for agents and llms.txt.",
         "security": [],
         "responses": {
           "200": {

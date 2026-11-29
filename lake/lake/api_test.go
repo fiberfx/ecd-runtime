@@ -87,7 +87,8 @@ func TestOpenAPIDocument(t *testing.T) {
 	}
 }
 
-// TestAPIDrift: every route served under /api is in openapi.json, and every operation there is served.
+// TestAPIDrift: every route served under /api is in openapi.json, and every operation there is served; all of them
+// are under /api/v1, the lake's part of the jonnify application's /api.
 func TestAPIDrift(t *testing.T) {
 	drift, err := apiDrift(openapiJSON, servedAPI())
 	if err != nil {
@@ -97,8 +98,8 @@ func TestAPIDrift(t *testing.T) {
 		t.Error(d)
 	}
 	for _, rt := range apiRoutes {
-		if !strings.HasPrefix(rt.path, "/api") {
-			t.Errorf("%s %s is in apiRoutes but not under /api", rt.method, rt.path)
+		if !strings.HasPrefix(rt.path, "/api/v1/") {
+			t.Errorf("%s %s is in apiRoutes but not under /api/v1/", rt.method, rt.path)
 		}
 	}
 
@@ -155,15 +156,14 @@ func TestAPIPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := s.do("GET", "/api/openapi.json", "", "")
+	w := s.do("GET", "/api/v1/openapi.json", "", "")
 	if w.Code != 200 || w.Header().Get("Content-Type") != "application/json" || w.Body.String() != string(openapiJSON) {
-		t.Errorf("GET /api/openapi.json = %d %q, body equal %v", w.Code, w.Header().Get("Content-Type"), w.Body.String() == string(openapiJSON))
+		t.Errorf("GET /api/v1/openapi.json = %d %q, body equal %v", w.Code, w.Header().Get("Content-Type"), w.Body.String() == string(openapiJSON))
 	}
 	pages := map[string]string{}
 	for _, c := range []struct{ path, contentType string }{
-		{"/api", "text/html; charset=utf-8"},
-		{"/api/swagger", "text/html; charset=utf-8"},
-		{"/api.md", "text/markdown; charset=utf-8"},
+		{"/api/v1/docs", "text/html; charset=utf-8"},
+		{"/api/v1/docs.md", "text/markdown; charset=utf-8"},
 	} {
 		w := s.do("GET", c.path, "", "")
 		body := w.Body.String()
@@ -179,24 +179,36 @@ func TestAPIPages(t *testing.T) {
 		}
 		for _, o := range ops {
 			want := "### " + o.method + " " + o.path + "\n"
-			if c.path != "/api.md" {
+			if c.path != "/api/v1/docs.md" {
 				want = `<h3 id="` + anchor(o.method+" "+o.path) + `-title"><span class="method">` + o.method + `</span> <code>` + o.path + `</code></h3>`
 			}
 			if !strings.Contains(body, want) {
 				t.Errorf("GET %s lacks the operation %s %s", c.path, o.method, o.path)
 			}
 		}
-		for _, want := range []string{"/api/openapi.json", "bearer token with scope views", "bearer token with scope sql", "mx module"} {
+		for _, want := range []string{"/api/v1/openapi.json", "bearer token with scope views", "bearer token with scope sql", "mx module"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("GET %s lacks %q", c.path, want)
 			}
 		}
 	}
-	if pages["/api"] != pages["/api/swagger"] {
-		t.Error("GET /api and GET /api/swagger differ")
+	if !strings.Contains(pages["/api/v1/docs"], `href="/api/v1/docs.md"`) || !strings.Contains(pages["/api/v1/docs"], `href="/api/v1/openapi.json"`) {
+		t.Error("GET /api/v1/docs does not link /api/v1/docs.md and /api/v1/openapi.json")
 	}
-	if !strings.Contains(pages["/api"], `href="/api.md"`) {
-		t.Error("GET /api does not link /api.md")
+}
+
+// TestAPINotServed: the jonnify application owns /api outside /api/v1, so the lake answers the router's 404 there,
+// with any token.
+func TestAPINotServed(t *testing.T) {
+	s := newStand(t)
+	for _, path := range []string{"/api/openapi.json", "/api/docs", "/api/docs.md", "/api", "/api/", "/api/swagger",
+		"/api.md", "/api/eid/x", "/api/v2/health"} {
+		for _, tok := range []string{"", s.both} {
+			w := s.do("GET", path, tok, "")
+			if w.Code != 404 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain") {
+				t.Errorf("GET %s = %d %q, want the router's 404", path, w.Code, w.Header().Get("Content-Type"))
+			}
+		}
 	}
 }
 
@@ -227,7 +239,7 @@ func TestAPIParity(t *testing.T) {
 	check(t, s.do("POST", "/api/v1/sql", s.sql, q), 200)
 }
 
-// TestAPIStatuses: the statuses the door answers on each /api operation, over every cause http.go has, are exactly
+// TestAPIStatuses: the statuses the door answers on each /api/v1 operation, over every cause http.go has, are exactly
 // the statuses openapi.json documents for it.
 func TestAPIStatuses(t *testing.T) {
 	big := `{"sql":"SELECT 1"` + strings.Repeat(" ", MaxBody) + "}"
@@ -257,6 +269,9 @@ func TestAPIStatuses(t *testing.T) {
 		{"POST /api/v1/sql", "/api/v1/sql", "sql", sqlBody("SELECT 'nan'::DOUBLE"), func(s *stand) {
 			s.e.query = func(string) (Result, error) { return Result{Columns: []string{"x"}, Rows: [][]any{{math.NaN()}}}, nil }
 		}},
+		{"GET /api/v1/openapi.json", "/api/v1/openapi.json", "", "", nil},
+		{"GET /api/v1/docs", "/api/v1/docs", "", "", nil},
+		{"GET /api/v1/docs.md", "/api/v1/docs.md", "", "", nil},
 	}
 	answered := map[string]map[string]bool{}
 	for _, c := range causes {
@@ -267,7 +282,9 @@ func TestAPIStatuses(t *testing.T) {
 		tok := map[string]string{"": "", "views": s.views, "sql": s.sql}[c.who]
 		method, _, _ := strings.Cut(c.op, " ")
 		w := s.do(method, c.path, tok, c.body)
-		check(t, w, w.Code)
+		if w.Header().Get("Content-Type") == "application/json" {
+			check(t, w, w.Code)
+		}
 		if answered[c.op] == nil {
 			answered[c.op] = map[string]bool{}
 		}
@@ -279,9 +296,6 @@ func TestAPIStatuses(t *testing.T) {
 	}
 	for _, o := range ops {
 		op := o.method + " " + o.path
-		if !strings.HasPrefix(o.path, "/api/v1/") {
-			continue
-		}
 		documented := map[string]bool{}
 		for status := range o.op.Responses {
 			documented[status] = true

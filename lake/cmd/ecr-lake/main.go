@@ -22,7 +22,8 @@ import (
 )
 
 const usage = `usage:
-  ecr-lake serve                    answer on PORT (default 8080) over LAKE_STORE behind LAKE_ACCESS or LAKE_ACCESS_FILE
+  ecr-lake serve                    answer on LAKE_HOST:PORT (all interfaces and 8080 by default; LAKE_HOST=127.0.0.1
+                                    for loopback only) over LAKE_STORE behind LAKE_ACCESS or LAKE_ACCESS_FILE
   ecr-lake install-extensions DIR   install DuckDB's sqlite extension into DIR (needs the network)`
 
 // The image's paths (rung 1, decision 5), the defaults of LAKE_STORE and LAKE_EXTENSIONS.
@@ -82,6 +83,7 @@ func serve() error {
 	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
 		return startf("PORT %q is not a port", port)
 	}
+	addr := net.JoinHostPort(env("LAKE_HOST", ""), port) // an empty LAKE_HOST listens on every interface
 	store := env("LAKE_STORE", defaultStore)
 	if err := checkStore(store); err != nil {
 		return err
@@ -105,13 +107,13 @@ func serve() error {
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
-	ln, err := net.Listen("tcp", ":"+port)
+	ln, err := net.Listen("tcp", addr)
 	if err != nil {
-		return startf("PORT %s: %v", port, err)
+		return startf("LAKE_HOST and PORT %s: %v", addr, err)
 	}
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
-	log.Printf("serving %s on :%s", store, port)
+	log.Printf("serving %s on %s", store, ln.Addr())
 
 	select {
 	case err := <-served:

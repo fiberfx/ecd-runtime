@@ -4,7 +4,7 @@
 
 {{.Description}}
 
-Version {{.Version}}, OpenAPI {{.OpenAPI}}. The document: [/api/openapi.json](/api/openapi.json). The same content as HTML: [/api](/api).
+Version {{.Version}}, OpenAPI {{.OpenAPI}}. The document: [/api/v1/openapi.json](/api/v1/openapi.json). The same content as HTML: [/api/v1/docs](/api/v1/docs).
 {{range .Groups}}
 ## {{.Name}}
 
@@ -57,5 +57,5 @@ Responses:
 {{.Text}}
 ```
 {{end}}
-This content is generated on the server from /api/openapi.json; the HTML page at /api carries no JavaScript, because a JavaScript dependency here must be an mx module.
+This content is generated on the server from /api/v1/openapi.json; the HTML page at /api/v1/docs carries no JavaScript, because a JavaScript dependency here must be an mx module.
 {{define "media"}}`{{.Type}}` {{if .Ref}}{{.Schema}}{{else}}`{{cell .Schema}}`{{end}}{{with .Example}}, example `{{cell .}}`{{end}}{{end}}

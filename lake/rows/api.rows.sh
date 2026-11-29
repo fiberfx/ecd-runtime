@@ -1,11 +1,12 @@
 #!/bin/sh
-# ecr-lake rung 1, car A: the rows of the /api surface, run INSIDE the image as rung1.rows.sh is:
+# ecr-lake rung 1, car A: the rows of the /api/v1 surface and LAKE_HOST, run INSIDE the image as rung1.rows.sh is:
 #   docker run --rm -i --network none --memory 256m --cpus 1 --entrypoint sh IMAGE -s < rows/api.rows.sh
 # It mints one sql token into /tmp/access.tsv (serve needs a consumer), starts `ecr-lake serve`, and prints one
 # `ROW <id> | expect | observed | PASS|FAIL|CNM` line per row and an END line with the counts; it exits 0 only if
 # every row passes. The body is one function, called on the last line with stdin from /dev/null, so `sh -s` has
 # read the whole script before any command runs. A1 checks the JSON with a grammar in perl-base's regex engine,
-# because the image holds perl but neither jq nor python; without perl A1 is CNM.
+# because the image holds perl but neither jq nor python; without perl A1 is CNM. A6 reads the listening sockets
+# from /proc/net/tcp and tcp6, the kernel's own record of the address a socket is bound to.
 # Plant A-P1, in the form of rows/plant.sh (a one-line sed on a copy of HEAD:lake): the sql path leaves the document.
 # Built with LAKE_TESTS=skip, A3 must FAIL (the JSON stays valid, so A1 passes); built without, go test's
 # TestAPIDrift fails the build first.
@@ -45,6 +46,12 @@ finish() {
 	exit 0
 }
 
+# listeners PORT_HEX: the local addresses of the LISTEN sockets on that port, as /proc/net writes them.
+listeners() {
+	cat /proc/net/tcp /proc/net/tcp6 2> /dev/null |
+		awk -v p=":$1" '$4 == "0A" && substr($2, length($2) - 4) == p { print $2 }' | paste -sd' ' -
+}
+
 # get PATH | post PATH BODY, without a token: the status on stdout, the body in $W/body, the headers in $W/hdr.
 get() { curl -s -o "$W/body" -D "$W/hdr" -w '%{http_code}' "$BASE$1"; }
 post() {
@@ -76,7 +83,7 @@ main() {
 	fi
 
 	# A1: the document is one JSON value, by a grammar outside the door, and declares openapi 3.1.x.
-	c=$(get /api/openapi.json)
+	c=$(get /api/v1/openapi.json)
 	ct=$(header Content-Type)
 	ver=$(grep -o '"openapi": *"[^"]*"' "$W/body" | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/')
 	valid=unmeasured
@@ -90,15 +97,15 @@ main() {
 	row A1 '200 application/json, valid JSON, openapi 3.1.x' "$c $ct, valid $valid, openapi $ver" "$v"
 
 	# A2: the Swagger view is HTML without a script, and links the document.
-	c=$(get /api)
+	c=$(get /api/v1/docs)
 	ct=$(header Content-Type)
 	n=$(grep -ci '<script' "$W/body")
 	ok=0
-	[ "$c" = 200 ] && [ "$n" = 0 ] && grep -qF 'href="/api/openapi.json"' "$W/body" && ok=1
-	row A2 '200 text/html, 0 lines with <script, links /api/openapi.json' "$c $ct, $n lines with <script" "$(verdict $ok)"
+	[ "$c" = 200 ] && [ "$n" = 0 ] && grep -qF 'href="/api/v1/openapi.json"' "$W/body" && ok=1
+	row A2 '200 text/html, 0 lines with <script, links /api/v1/openapi.json' "$c $ct, $n lines with <script" "$(verdict $ok)"
 
 	# A3: the Markdown lists POST /api/v1/sql as its own heading.
-	c=$(get /api.md)
+	c=$(get /api/v1/docs.md)
 	ct=$(header Content-Type)
 	ok=0
 	[ "$c" = 200 ] && grep -qx '### POST /api/v1/sql' "$W/body" && ok=1
@@ -111,8 +118,41 @@ main() {
 	[ "$c" = 401 ] && [ "$wa" = Bearer ] && ! grep -q '"rows"' "$W/body" && ok=1
 	row A4 '401, WWW-Authenticate Bearer, no rows' "$c $(short), WWW-Authenticate $wa" "$(verdict $ok)"
 
+	# A5: the jonnify application owns /api outside /api/v1; the lake answers 404 there.
+	obs="" ok=1
+	for p in /api/openapi.json /api/docs /api /api.md /api/swagger /api/eid/x; do
+		c=$(get "$p")
+		obs="$obs $c"
+		[ "$c" = 404 ] || ok=0
+	done
+	row A5 '404 x6 (/api/openapi.json /api/docs /api /api.md /api/swagger /api/eid/x)' "$obs" "$(verdict $ok)"
+
+	# A6: without LAKE_HOST the door listens on every interface; LAKE_HOST=127.0.0.1 binds loopback only and still
+	# answers there; a LAKE_HOST no interface holds exits 2 naming LAKE_HOST.
+	all=$(listeners 1F90)
 	kill -TERM $PID
 	wait $PID
+	env -u LAKE_ACCESS LAKE_ACCESS_FILE="$ACCESS" LAKE_HOST=127.0.0.1 PORT=8092 ecr-lake serve > "$W/serve.log" 2>&1 &
+	PID=$!
+	i=0 c=000
+	while [ $i -lt 150 ]; do
+		c=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8092/healthz) && [ "$c" = 200 ] && break
+		kill -0 $PID 2>/dev/null || break
+		sleep 0.2
+		i=$((i + 1))
+	done
+	lo=$(listeners 1F9C)
+	kill -TERM $PID
+	wait $PID
+	out=$(env -u LAKE_ACCESS LAKE_ACCESS_FILE="$ACCESS" LAKE_HOST=203.0.113.9 PORT=8093 timeout 30 ecr-lake serve 2>&1)
+	rc=$?
+	ok=0
+	case " $all " in *' 00000000:1F90 '* | *' 00000000000000000000000000000000:1F90 '*) ok=1 ;; esac
+	[ "$c" = 200 ] && [ "$lo" = 0100007F:1F9C ] || ok=0
+	[ $rc = 2 ] && case $out in *LAKE_HOST*203.0.113.9*) ;; *) false ;; esac || ok=0
+	row A6 'unset: listens on 0.0.0.0 or ::; 127.0.0.1: 200 and only 0100007F:1F9C; 203.0.113.9: exit 2 naming LAKE_HOST' \
+		"unset: $all; 127.0.0.1: $c, $lo; 203.0.113.9: exit $rc (${out#*ecr-lake: })" "$(verdict $ok)"
+
 	finish
 }
 

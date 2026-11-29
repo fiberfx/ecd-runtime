@@ -11,7 +11,7 @@ import (
 	texttemplate "text/template"
 )
 
-// openapiJSON is the OpenAPI 3.1 document of every route under /api, answered as is at GET /api/openapi.json.
+// openapiJSON is the OpenAPI 3.1 document of every route under /api/v1, answered as is at GET /api/v1/openapi.json.
 //
 //go:embed openapi.json
 var openapiJSON []byte
@@ -22,7 +22,7 @@ var apiHTMLTemplate string
 //go:embed api.md.tmpl
 var apiMDTemplate string
 
-// apiDocs are the pages of GET /api and GET /api.md, rendered once at startup from openapiJSON, so they cannot
+// apiDocs are the pages of GET /api/v1/docs and GET /api/v1/docs.md, rendered once at startup from openapiJSON, so they cannot
 // drift from it. An embedded document that does not parse stops the door at startup, as template.Must does.
 var apiDocs = mustRenderDocs(openapiJSON)
 

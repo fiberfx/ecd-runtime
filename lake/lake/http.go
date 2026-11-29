@@ -18,7 +18,8 @@ const MaxBody = 64 << 10
 // NewHandler is the door: GET /healthz and GET /v1/health answer without a token; GET /v1/views/{name}
 // needs a token with scope views and POST /v1/sql (body {"sql":...}, at most MaxBody bytes) one with
 // scope sql. Answers are JSON with Cache-Control: no-store; a result carries Lake-Tokens from its Token.
-// The same routes answer under /api, beside the documents of apiRoutes, which need no token.
+// The same routes answer under /api/v1, beside the documents of apiRoutes, which need no token. The lake serves
+// nothing else under /api: the jonnify application owns /api/openapi.json, /api/docs and the rest.
 // A nil a admits no token.
 func NewHandler(e Engine, a *Access) http.Handler {
 	if a == nil {
@@ -39,8 +40,8 @@ func NewHandler(e Engine, a *Access) http.Handler {
 	})
 }
 
-// apiRoutes are every route under /api, the Fly application's API surface: NewHandler registers exactly these,
-// and openapi.json describes exactly these (api_test.go reads this list against it).
+// apiRoutes are every route the lake serves under /api, all of them under /api/v1: NewHandler registers exactly
+// these, and openapi.json describes exactly these (api_test.go reads this list against it).
 var apiRoutes = []struct {
 	method, path string
 	serve        func(*door, http.ResponseWriter, *http.Request)
@@ -48,10 +49,9 @@ var apiRoutes = []struct {
 	{"GET", "/api/v1/health", (*door).health},
 	{"GET", "/api/v1/views/{name}", (*door).view},
 	{"POST", "/api/v1/sql", (*door).sql},
-	{"GET", "/api/openapi.json", (*door).openapi},
-	{"GET", "/api", (*door).swagger},
-	{"GET", "/api/swagger", (*door).swagger},
-	{"GET", "/api.md", (*door).markdown},
+	{"GET", "/api/v1/openapi.json", (*door).openapi},
+	{"GET", "/api/v1/docs", (*door).docs},
+	{"GET", "/api/v1/docs.md", (*door).markdown},
 }
 
 type door struct {
@@ -59,12 +59,12 @@ type door struct {
 	a *Access
 }
 
-// openapi, swagger and markdown answer the documents: openapi.json as embedded, and the pages rendered from it.
+// openapi, docs and markdown answer the documents: openapi.json as embedded, and the pages rendered from it.
 func (d *door) openapi(w http.ResponseWriter, r *http.Request) {
 	writeDoc(w, "application/json", openapiJSON)
 }
 
-func (d *door) swagger(w http.ResponseWriter, r *http.Request) {
+func (d *door) docs(w http.ResponseWriter, r *http.Request) {
 	writeDoc(w, "text/html; charset=utf-8", apiDocs.html)
 }
 
