@@ -29,16 +29,18 @@ import (
 var ErrSchema = errors.New("sqlite: not an owner store")
 
 // Store is an owner store in one SQLite file. It holds the store's lock from Create or Open to Close. It is used on
-// the owner goroutine only.
+// the owner goroutine only. Close closes it for every call; a COMMIT that fails poisons it for Commit and CommitAt,
+// which answer an error that matches store.ErrUnconfirmed until Close, and a new Open of the file is not poisoned.
 type Store struct {
-	w      *sql.DB           // the writer: one connection, _txlock=immediate; nil in a Reader
-	r      *sql.DB           // the reader: one connection, query_only(1)
-	path   string            // the absolute path of the file, on which each Hydrate opens its own connection
-	lock   *os.File          // the lock file, flocked from Open to Close; nil in a Reader and a rebuild's temp store
-	busy   atomic.Bool       // a view or a Hydrate holds r: the guard of store.ErrNested
-	closed atomic.Bool       // Close has run: the guard of store.ErrClosed
-	rec    ecd.CatalogRecord // the catalog's record, read from ecd_component at open; empty in a Reader
-	id     store.Identity    // the store's identity, read from _store at open; zero in a Reader
+	w        *sql.DB           // the writer: one connection, _txlock=immediate; nil in a Reader
+	r        *sql.DB           // the reader: one connection, query_only(1)
+	path     string            // the absolute path of the file, on which each Hydrate opens its own connection
+	lock     *os.File          // the lock file, flocked from Open to Close; nil in a Reader and a rebuild's temp store
+	busy     atomic.Bool       // a view or a Hydrate holds r: the guard of store.ErrNested
+	closed   atomic.Bool       // Close has run: the guard of store.ErrClosed
+	poisoned atomic.Bool       // a COMMIT failed: the guard of store.ErrUnconfirmed until a new Open
+	rec      ecd.CatalogRecord // the catalog's record, read from ecd_component at open; empty in a Reader
+	id       store.Identity    // the store's identity, read from _store at open; zero in a Reader
 }
 
 // The Store is a store of package store that commits at a named seq and answers its identity; its durability class
@@ -579,7 +581,9 @@ func (s *Store) Close() error {
 }
 
 // Class answers store.D2: a deed that Commit answered ecd.Committed is synced to the host's storage, by synchronous
-// FULL on the writer and, on darwin, fullfsync, so it survives a power loss and is lost with that storage.
+// FULL on the writer and, on darwin, fullfsync, so it survives a power loss and is lost with that storage. Commit
+// answers Committed only after the COMMIT succeeded on the writer's one connection; a COMMIT that failed answers
+// ecd.Unknown and poisons the store.
 func (s *Store) Class() store.Class { return store.D2 }
 
 // enter claims the reader for one view or one Hydrate, which op names. It answers an error that matches
