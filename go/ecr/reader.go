@@ -26,6 +26,7 @@ var (
 	ErrHeld   = store.ErrHeld   // OpenStore and CreateStore of a store that another owner holds
 	ErrNested = store.ErrNested // a View or a Hydrate from the callback of a View of the same store
 	ErrSeq    = store.ErrSeq    // Store.CommitAt at a seq other than the store's seq plus one
+	ErrReplay = store.ErrReplay // ecr.Rebuild of a deed that the new store answered other than Committed
 	ErrExist  = store.ErrExist  // CreateStore of a path at which anything exists
 	ErrClosed = store.ErrClosed // a call of a Store or a Reader after its Close
 	ErrBusy   = store.ErrBusy   // a call that SQLite answered busy under another connection's lock

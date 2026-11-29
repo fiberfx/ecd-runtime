@@ -20,6 +20,8 @@ var (
 	ErrNested = errors.New("store: nested in a running view of the same store")
 	// ErrSeq is matched by CommitAt when the seq the caller expects is not the seq of the transaction.
 	ErrSeq = errors.New("store: commit at a seq other than the expected one")
+	// ErrReplay is matched by Rebuild when the destination answers a replayed deed other than ecd.Committed.
+	ErrReplay = errors.New("store: rebuild: a deed did not replay as Committed")
 	// ErrExist is matched by the create of a store where a store, or anything else, already is.
 	ErrExist = errors.New("store: store exists")
 	// ErrClosed is matched by a call of a store or a reader after its Close.
@@ -136,9 +138,10 @@ type Identified interface {
 type Importer interface {
 	// CommitAt commits as Commit does, only at the seq want and with the commit time ms, in Unix milliseconds, which
 	// Log then yields for every deed of the transaction; an ms of 0 means now, the time Commit stamps, and any other
-	// value is kept as given. A store whose seq plus one is not want refuses with an error that matches ErrSeq and
-	// names both seqs, commits nothing and answers every deed ecd.Unknown. A want of 0, which no transaction has, is
-	// always refused. With no deed it returns 0 and nil and claims no seq.
+	// value is kept as given. A store whose seq plus one is not want refuses with an error that matches ErrSeq,
+	// commits nothing and answers every deed ecd.Unknown; the error names want and the store's next seq, and says
+	// which seq is missing when want is above it, that want is already committed when it is below it, or that no
+	// transaction has seq 0. A want of 0 is always refused. With no deed it returns 0 and nil and claims no seq.
 	CommitAt(ctx context.Context, want uint64, ms int64, deeds []ecd.Deed, out []ecd.Outcome) (uint64, error)
 }
 

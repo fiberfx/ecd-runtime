@@ -358,8 +358,9 @@ func TestTombstone(t *testing.T) {
 }
 
 // TestCommitAtSeq holds row M27-04: CommitAt commits only at the seq it names. At any other seq, 0 included, it
-// answers an error that matches store.ErrSeq and names both seqs, answers every deed Unknown and commits nothing;
-// with no deed it returns 0 and nil at any want.
+// answers an error that matches store.ErrSeq and says which seq is missing, that the seq is already committed, or that
+// no transaction has seq 0, answers every deed Unknown and commits nothing; with no deed it returns 0 and nil at any
+// want.
 func TestCommitAtSeq(t *testing.T) {
 	s := mem.New(catalog())
 	defer s.Close()
@@ -369,13 +370,14 @@ func TestCommitAtSeq(t *testing.T) {
 		want uint64
 		err  bool
 		seq  uint64 // the store's seq after the call
+		says string // what the refusal says
 	}{
-		{"M27-04 want 0 is refused", 0, true, 0},
-		{"M27-04 want 2 on an empty store is refused", 2, true, 0},
-		{"M27-04 want 1 on an empty store commits at 1", 1, false, 1},
-		{"M27-04 want 1 again is refused", 1, true, 1},
-		{"M27-04 want 3 at seq 1 is refused", 3, true, 1},
-		{"M27-04 want 2 at seq 1 commits at 2", 2, false, 2},
+		{"M27-04 want 0 is refused", 0, true, 0, "no transaction has seq 0"},
+		{"M27-04 want 2 on an empty store is refused", 2, true, 0, "seq 1 is missing"},
+		{"M27-04 want 1 on an empty store commits at 1", 1, false, 1, ""},
+		{"M27-04 want 1 again is refused", 1, true, 1, "seq 1 is already committed"},
+		{"M27-04 want 3 at seq 1 is refused", 3, true, 1, "seq 2 is missing"},
+		{"M27-04 want 2 at seq 1 commits at 2", 2, false, 2, ""},
 	} {
 		t.Run(r.name, func(t *testing.T) {
 			deeds := []ecd.Deed{deed(t, m, 0, spawn(m.id(t, kindAll.Kind)))}
@@ -383,10 +385,9 @@ func TestCommitAtSeq(t *testing.T) {
 			seq, err := s.CommitAt(bg, r.want, 0, deeds, out)
 			switch {
 			case r.err && (!errors.Is(err, store.ErrSeq) || seq != 0 || out[0] != ecd.Unknown ||
-				!strings.Contains(err.Error(), fmt.Sprintf("expected seq is %d and the transaction's seq %d", r.want,
-					r.seq+1))):
-				t.Fatalf("CommitAt(%d): seq %d, outcome %v, %v; want 0, unknown and ErrSeq naming %d and %d", r.want,
-					seq, out[0], err, r.want, r.seq+1)
+				!strings.Contains(err.Error(), r.says)):
+				t.Fatalf("CommitAt(%d): seq %d, outcome %v, %v; want 0, unknown and ErrSeq saying %q", r.want, seq,
+					out[0], err, r.says)
 			case !r.err && (err != nil || seq != r.want || out[0] != ecd.Committed):
 				t.Fatalf("CommitAt(%d): seq %d, outcome %v, %v; want %d, committed", r.want, seq, out[0], err, r.want)
 			}

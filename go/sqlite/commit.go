@@ -52,12 +52,13 @@ func (s *Store) Commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome)
 // CommitAt commits as Commit does, only at the seq want and with the commit time ms, in Unix milliseconds, which
 // deed.at keeps and Log yields for every deed of the transaction: an ms of 0 means now, the time Commit stamps, and
 // any other value is stored as given. Inside the transaction, before any deed is written, a store whose seq plus one
-// is not want refuses with an error that matches store.ErrSeq and names both seqs, rolls back and commits nothing,
-// and every deed is answered ecd.Unknown, as on any error of Commit. A want of 0, which no transaction has, is always
-// refused. With no deed CommitAt returns 0 and nil, as Commit does, and claims no seq. So a replay of a view's Log
-// into a new store, one CommitAt per seq with the deeds and the commit time of that seq, keeps each deed's seq and
-// time, and a seq missing from the replay, or a group whose every deed is refused, stops it at the next CommitAt
-// instead of shifting every later deed. CommitAt implements store.Importer.
+// is not want refuses with an error that matches store.ErrSeq, rolls back and commits nothing, and every deed is
+// answered ecd.Unknown, as on any error of Commit; the error names want and the store's next seq, and says which seq
+// is missing, that want is already committed, or that no transaction has seq 0, in the words of go/store/mem. A want
+// of 0 is always refused. With no deed CommitAt returns 0 and nil, as Commit does, and claims no seq. So a replay of
+// a view's Log into a new store, one CommitAt per seq with the deeds and the commit time of that seq, keeps each
+// deed's seq and time, and a seq missing from the replay, or a group whose every deed is refused, stops it at the
+// next CommitAt instead of shifting every later deed. CommitAt implements store.Importer.
 func (s *Store) CommitAt(ctx context.Context, want uint64, ms int64, deeds []ecd.Deed,
 	out []ecd.Outcome) (seq uint64, err error) {
 	return s.commitIf(ctx, true, want, ms, deeds, out)
@@ -96,6 +97,20 @@ func unknown(out []ecd.Outcome) {
 	}
 }
 
+// seqError is the refusal of CommitAt at the seq want by a store whose next seq is next, a seq other than want: it
+// matches store.ErrSeq and names want, the store's next seq and the seq that is missing, already committed or 0.
+func seqError(want, next uint64) error {
+	switch {
+	case want == 0:
+		return fmt.Errorf("CommitAt at seq 0: no transaction has seq 0, the store's next seq is %d: %w", next,
+			store.ErrSeq)
+	case want < next:
+		return fmt.Errorf("CommitAt at seq %d: seq %d is already committed, the store's next seq is %d: %w", want,
+			want, next, store.ErrSeq)
+	}
+	return fmt.Errorf("CommitAt at seq %d: seq %d is missing, the store's next seq: %w", want, next, store.ErrSeq)
+}
+
 // commit runs the transaction of Commit, and refuses a transaction whose seq is not want when expect is true. Its
 // deeds get the commit time ms, or the time now when ms is 0. Every error it returns but that refusal and ctx's is a
 // SQL error, and the transaction is rolled back. ctx is checked before BEGIN and before the COMMIT, and the
@@ -116,7 +131,7 @@ func (s *Store) commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome,
 	}
 	next := prev + 1
 	if expect && next != want {
-		return 0, fmt.Errorf("the expected seq is %d and the transaction's seq %d: %w", want, next, store.ErrSeq)
+		return 0, seqError(want, next)
 	}
 	at := ms
 	if at == 0 {

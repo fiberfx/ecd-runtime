@@ -124,8 +124,9 @@ func groups(t *testing.T, s *sqlite.Store) []group {
 }
 
 // TestCommitAt holds criterion A7 of story 47: CommitAt commits at the seq it expects, the store's seq plus one, and
-// refuses any other seq, lower, higher or 0, with an error that matches ErrSeq and names both seqs: it commits nothing,
-// so the seq, the log and the state are unchanged, and answers every deed Unknown. With no deed it returns 0 and nil.
+// refuses any other seq, lower, higher or 0, with an error that matches ErrSeq and says which seq is missing, that the
+// seq is already committed, or that no transaction has seq 0: it commits nothing, so the seq, the log and the state
+// are unchanged, and answers every deed Unknown. With no deed it returns 0 and nil.
 // A replay of a store's Log into a new store, one CommitAt per seq, keeps every eid and seq; a replay that misses a
 // seq is refused at the next one, with nothing of it committed. Violating case: the same replay through Commit
 // commits the later deeds at shifted seqs, today's silent shift.
@@ -139,13 +140,15 @@ func TestCommitAt(t *testing.T) {
 		t.Fatalf("CommitAt(1) on a new store: seq %d, %v, %v; want 1, Committed", seq, out, err)
 	}
 	second := deedsOf(t, m, ops(spawnOp(b), setOp(b, cidOne, val(2, 0, 1))))
+	says := map[uint64]string{0: "no transaction has seq 0", 1: "seq 1 is already committed", 3: "seq 2 is missing",
+		9: "seq 2 is missing"} // what the refusal of each want says on the store at seq 1
 	for _, want := range []uint64{0, 1, 3, 9} {
 		out[0] = ecd.Committed
 		seq, err := s.CommitAt(bg, want, 0, second, out)
 		if !errors.Is(err, store.ErrSeq) || seq != 0 || out[0] != ecd.Unknown ||
-			!strings.Contains(fmt.Sprint(err), fmt.Sprintf("expected seq is %d and the transaction's seq 2", want)) {
-			t.Errorf("CommitAt(%d) on a store at seq 1: seq %d, %v, %v; want 0, Unknown and an error that names "+
-				"both seqs and matches ErrSeq", want, seq, out, err)
+			!strings.Contains(fmt.Sprint(err), says[want]) {
+			t.Errorf("CommitAt(%d) on a store at seq 1: seq %d, %v, %v; want 0, Unknown and an error that matches "+
+				"ErrSeq and says %q", want, seq, out, err, says[want])
 		}
 		if l := readLog(t, s, 1); len(l) != 0 {
 			t.Errorf("after CommitAt(%d) was refused, Log(1) yields %d deeds; want none", want, len(l))
