@@ -1,6 +1,23 @@
-// Package valkey is the Valkey store of Entity Component Runtime, under construction. This edition, rung 33, holds
-// the store's client layer only, over valkey-go v1.0.78, the version trafeq pins; the store over it, with its
-// constructors, comes in a later rung (V3), and its exported API is the store's.
+// Package valkey is the Valkey store of Entity Component Runtime, under construction (rung 37, V3): an owner store on
+// one Valkey server, 9.2.0 or later, behind the seam of package store. Create(ctx, addr, name, cat, opts) makes a
+// store and Open(ctx, addr, name, opts) opens one; *Store implements store.Store, store.Importer and
+// store.Identified. Its client layer, over valkey-go v1.0.78, the version trafeq pins, is rung 33's.
+//
+// Every key of a store is under the prefix "ecr:{<inst>}:", whose hash tag keeps them in one slot (no cluster is
+// claimed); <inst> is drawn at Create, and the name pointer "ecr:name:<name>" holds it. keys.go names every key:
+// meta (format ecr-valkey/1), id, hist, cat (the catalog record), own (the owner lease), seq, vgen, views, viewx,
+// log, deeds, and per entity e:, v: and o:, per kind k: and x:, per seq g:.
+//
+// One owner holds a store, from Create or Open to Close: its token is in own, set by SET NX PX with a lease of 10 s
+// by default and renewed every third of a lease, so that a second Create or Open, in this process or another,
+// answers an error that matches store.ErrHeld, and the next Open after an owner died succeeds within one lease. A
+// commit's EXEC is guarded by IFEQ own, so an owner that lost its lease writes nothing; a lost lease poisons the store.
+//
+// Its class is D2: a commit is answered Committed only when WAITAOF 1 0 on the owner's connection answers local 1,
+// so the store requires AOF, and is fastest under appendfsync always. Create and Open refuse a server below 9.2.0,
+// whose EXEC takes no conditions, and one without AOF, with an error that matches ErrServer; Open refuses a meta
+// format other than ecr-valkey/1 and a catalog record or an identity it cannot read, with an error that matches
+// ErrFormat. Open creates, repairs and migrates nothing.
 //
 // The client is opened as trafeq opens its own: valkey-go retries nothing, caches nothing on the client side and
 // speaks to one standalone server. The writer dedicates one connection of the client for its life, so that the reads
