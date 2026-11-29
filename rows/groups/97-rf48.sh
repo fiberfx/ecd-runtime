@@ -30,12 +30,12 @@
 #   RF-04    TestSetRefBad/type (go/rt): a SetRef of a component of 8 bytes, of a tag or of an undeclared CID refuses
 #            the flush with ErrRef naming the component (story 48, bad input, proposed)
 #   RF-04p   plant: every declared component is eid-typed (rt/link.go; TestSetRefBad/type)
-#   RF-05    TestHydrateDoc (go/ecr): the doc of ecr.Engine and the README's "Reading after a restart" state that
+#   RF-05    TestHydrateDoc (go/ecr): [retired in rung 31] the doc of ecr.Engine and the README's "Reading after a restart" state that
 #            Hydrate of an All kind replaces every entity of that kind and that after Open a host does not call it, and
 #            on the engine of Open a Hydrate of the rows of one entity leaves the other answering ErrAbsent (story 47,
 #            A2)
-#   RF-05p   plant: the doc of ecr.Engine says Hydrate of an All kind adds the entities (ecr/ecr.go; TestHydrateDoc)
-#   RF-05q   plant: the README says Hydrate of an All kind adds the entities (README.md; TestHydrateDoc)
+#   RF-05p   plant: [retired in rung 31] the doc of ecr.Engine says Hydrate of an All kind adds the entities (ecr/ecr.go; TestHydrateDoc)
+#   RF-05q   plant: [retired in rung 31] the README says Hydrate of an All kind adds the entities (README.md; TestHydrateDoc)
 #   RF-06    TestParseTraceparent (go/ecr): the ids of ParseTraceID and ParseSpanID for the fields of a traceparent;
 #            a wrong field count, version ff, bad flags and a refused id answer the zero ids and ErrTraceID or ErrSpanID
 #            (story 47, A4)
@@ -56,11 +56,11 @@
 #   RF-09    TestClosePending (go/ecr): Host.Close with records in a buffer answers ErrPending naming the system and
 #            closes neither the engine nor the store; after a Flush, or a Discard, Close answers nil and closes both,
 #            and discarded records are not committed (story 44, A3)
-#   RF-09p   plant: Close ignores Pending (ecr/ecr.go; TestClosePending/flush)
+#   RF-09p   plant: [retired in rung 31] Close ignores Pending (ecr/ecr.go; TestClosePending/flush)
 #   RF-09q   plant: Discard keeps the records (rt/buffer.go; TestClosePending/discard)
 #   RF-09r   TestPending and TestDiscard (go/rt): Pending names each system with records in flush order, with their
 #            number, and Discard drops a buffer's records, refuses its placeholders and resets its ids (story 44, A3)
-#   RF-09rp  plant: Pending counts 1 record for each system (rt/rt.go; TestPending)
+#   RF-09rp  plant: [retired in rung 31] Pending counts 1 record for each system (rt/rt.go; TestPending)
 #
 # rf48_plant id expect mod pkg test case tags file sedexpr: copies /w/go and /w/README.md to a temporary directory,
 # applies the one-line sed to <file> there (a path from the root of the tree, such as go/rt/flush.go or README.md) and
@@ -126,11 +126,8 @@ rf48_plant RF-03p "TestSetRefBad/destroyed fails on the plant" . ./rt/ TestSetRe
 go_row RF-04 rf48 "TestSetRefBad/type rc=0" /w/go test -run '^TestSetRefBad$/^type$' ./rt/
 rf48_plant RF-04p "TestSetRefBad/type fails on the plant" . ./rt/ TestSetRefBad type - go/rt/link.go \
   's/^\(\t*\)return (def\.Form == ecd\.Component || def\.Form == ecd\.Edge) && .*$/\1return true/'
-go_row RF-05 rf48 "TestHydrateDoc rc=0" /w/go/ecr test -run '^TestHydrateDoc$' .
-rf48_plant RF-05p "TestHydrateDoc fails on the plant" ecr . TestHydrateDoc - - go/ecr/ecr.go \
-  's/^\(\/\/ Engine is the seam of an engine\. Hydrate of an All kind\) replaces every entity of that kind/\1 adds the entities/'
-rf48_plant RF-05q "TestHydrateDoc fails on the plant" ecr . TestHydrateDoc - - README.md \
-  's/^\(Do not read an All kind through in the same way\. `Hydrate` of an All kind\) replaces every entity of that kind/\1 adds the entities/'
+# RF-05 and its plants RF-05p and RF-05q retired in rung 31: Host.Engine() returns EngineReader, so a host can no
+# longer call Hydrate on an All kind, and TestHydrateDoc went with the doc it held (rows/groups/9k-r31d.sh, R31-12).
 go_row RF-06 rf48 "TestParseTraceparent rc=0" /w/go/ecr test -run '^TestParseTraceparent$' .
 rf48_plant RF-06p "TestParseTraceparent fails on the plant" ecr . TestParseTraceparent - - go/ecr/trace.go \
   's/^\(\t*\)if !hex2(f\[0\]) || f\[0\] == "ff" {$/\1if !hex2(f[0]) {/'
@@ -147,10 +144,8 @@ go_row RF-08o rf48 "TestOwnerOff rc=0" /w/go test -run '^TestOwnerOff$' ./rt/
 rf48_plant RF-08op "TestOwnerOff fails on the plant" . ./rt/ TestOwnerOff - - go/rt/owner.go \
   's/^func (\*owner) claim(string) error { return nil }$/func (*owner) claim(string) error { return ErrRef }/'
 go_row RF-09 rf48 "TestClosePending rc=0" /w/go/ecr test -run '^TestClosePending$' .
-rf48_plant RF-09p "TestClosePending/flush fails on the plant" ecr . TestClosePending flush - go/ecr/ecr.go \
-  's/^\(\t*\)if err := h\.Pending(); err != nil {$/\1if err := h.Pending(); false \&\& err != nil {/'
+# RF-09p retired in rung 31: Close builds its error from Pending() []Held (R31-15p in rows/groups/9k-r31d.sh).
 rf48_plant RF-09q "TestClosePending/discard fails on the plant" ecr . TestClosePending discard - go/rt/buffer.go \
   's/^func (b \*Buffer) Discard() { b\.empty() }$/func (b *Buffer) Discard() {}/'
 go_row RF-09r rf48 "TestPending and TestDiscard rc=0" /w/go test -run '^(TestPending|TestDiscard)$' ./rt/
-rf48_plant RF-09rp "TestPending fails on the plant" . ./rt/ TestPending - - go/rt/rt.go \
-  's/^\(\t*\)list = fmt\.Appendf(list, "system %q records %d", name, n)$/\1list = fmt.Appendf(list, "system %q records %d", name, 1)/'
+# RF-09rp retired in rung 31: Pending returns []Held (R31-14p in rows/groups/9k-r31d.sh).

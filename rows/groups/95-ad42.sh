@@ -47,7 +47,7 @@
 #                   (bad input)
 #   AD-07p          plant: the hydration reads no live entity with no component value, so the kind loads without x and
 #                   the Set makes the engine Stale (sqlite/read.go; TestEmptyHost)
-#   AD-07q          plant: Open leaves only a kind over its Budget Cold, so the refusal of x fails Open (ecr.go;
+#   AD-07q          plant: [retired in rung 31] Open leaves only a kind over its Budget Cold, so the refusal of x fails Open (ecr.go;
 #                   TestEmptyHost)
 #   AD-07s          TestHydrateEmpty (go/sqlite): Store.Hydrate refuses aaa, while it holds an entity spawned with no set
 #                   or with its last component unset, with an error that matches ErrCold and names it, and the engine
@@ -142,8 +142,8 @@ ad42_plant AD-06p "TestPeakHost fails on the plant" ecr . TestPeakHost sqlite/cc
 unset ECDRT_GATES
 go_row AD-07 ad42 "TestEmptyHost rc=0" /w/go/ecr test -run '^TestEmptyHost$' .
 ad42_plant AD-07p "TestEmptyHost fails on the plant" ecr . TestEmptyHost sqlite/read.go "$ad42_join"
-ad42_plant AD-07q "TestEmptyHost fails on the plant" ecr . TestEmptyHost ecr/ecr.go \
-  "s/$ad42_budget/\1case errors.Is(err, ErrBudget):/"
+# AD-07q retired in rung 31: with S4 no hydration answers ErrCold for an entity with no component, so its mutant is
+# equivalent (TestEmptyHost now holds the presence row; R31-05 to R31-07).
 go_row AD-07s ad42 "TestHydrateEmpty rc=0" /w/go/sqlite test -run '^TestHydrateEmpty$' .
 ad42_plant AD-07sp "TestHydrateEmpty fails on the plant" sqlite . TestHydrateEmpty sqlite/read.go "$ad42_join"
 go_row L11-jacquard ad42 "TestL11Host rc=0" /w/go/ecr test -run '^TestL11Host$' .
