@@ -21,7 +21,7 @@ type Reader = sqlite.Reader
 func OpenReader(ctx context.Context, path string) (*Reader, error) { return sqlite.OpenReader(ctx, path) }
 
 // The sentinels of package store, which every store matches: of its lock, its views, its commit at an expected seq,
-// its Close and its medium. Each holds the error of package store.
+// a rebuild, its Close and its medium. Each holds the error of package store.
 var (
 	ErrHeld   = store.ErrHeld   // OpenStore and CreateStore of a store that another owner holds
 	ErrNested = store.ErrNested // a View or a Hydrate from the callback of a View of the same store

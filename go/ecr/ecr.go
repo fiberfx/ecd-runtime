@@ -316,7 +316,10 @@ type Identity = store.Identity
 // components in drops. It keeps from's store id and draws a new lineage, recorded in the store's history with from's
 // lineage as its parent; a zero from, as a store of user version 2 has, draws a new store id. It takes the lock of
 // path first (ErrHeld), refuses a path at which anything exists (ErrExist), and leaves no store at path unless it
-// finished. A store of user version 2 moves forward this way: read it with OpenReader and pass one view's Log.
+// finished. A hole in the seqs of src answers an error that matches ErrSeq and says `seq N is missing`, and a deed
+// that the new store answers other than Committed one that matches ErrReplay and names the seq, the deed and the
+// outcome; either stops the rebuild, which then leaves no store at path. A store of user version 2 moves forward this
+// way: read it with OpenReader and pass one view's Log.
 func Rebuild(ctx context.Context, path string, cat *Catalog, src DeedSource, from Identity,
 	drops []CID) (uint64, error) {
 	return sqlite.Rebuild(ctx, path, cat, src, from, drops)
