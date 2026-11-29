@@ -556,11 +556,16 @@ func TestOpen(t *testing.T) {
 		} {
 			o := withStore(t, options(t))
 			c.edit(&o)
+			built := 0 // the options are refused before an engine is built
+			o.Engine = func(*ecr.Catalog) (ecr.Engine, error) { built++; return nil, errors.New("engine built") }
 			if h, err := ecr.Open(bg, o); !errors.Is(err, ecr.ErrConfig) {
 				if err == nil {
 					h.Close()
 				}
 				t.Errorf("Open with %s: %v; want an error that matches ErrConfig", c.name, err)
+			}
+			if built != 0 {
+				t.Errorf("Open with %s built %d engines; want none: the options are refused first", c.name, built)
 			}
 		}
 		// The violating half: the Options with all four open.
