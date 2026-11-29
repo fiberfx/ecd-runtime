@@ -227,7 +227,7 @@ func TestReaderOneSeq(t *testing.T) {
 
 // TestReaderBad holds the bad input of story 45: OpenReader of a missing path answers an error and makes no file,
 // not even a lock file; OpenReader of a SQLite file of user version 0, of a store of user version 1 and of a file of
-// user version 2 with a rollback journal answers an error that matches ErrSchema, and leaves the file as it was: the
+// user version 3 with a rollback journal answers an error that matches ErrSchema, and leaves the file as it was: the
 // same bytes, and the store of user version 1 not migrated. Violating case: OpenReader of an owner store opens it.
 func TestReaderBad(t *testing.T) {
 	dir := t.TempDir()
@@ -248,7 +248,7 @@ func TestReaderBad(t *testing.T) {
 	}{
 		{"user_version 0", true, []string{"CREATE TABLE t (a INTEGER)"}},
 		{"user_version 1", true, []string{schemaV1, "PRAGMA user_version = 1"}},
-		{"journal_mode delete", false, []string{"CREATE TABLE t (a INTEGER)", "PRAGMA user_version = 2"}},
+		{"journal_mode delete", false, []string{"CREATE TABLE t (a INTEGER)", "PRAGMA user_version = 3"}},
 	} {
 		p := filepath.Join(dir, "other"+string(rune('0'+i))+".db")
 		makeFile(t, p, c.wal, c.stmts...)

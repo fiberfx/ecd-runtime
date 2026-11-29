@@ -18,7 +18,7 @@ import (
 // and its user version. Violating case: the same INSERT through the owner's writer succeeds.
 func TestReaderNoWrite(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "owner.db")
-	s, err := Create(bg, path)
+	s, err := Create(bg, path, oneCatalog())
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -58,7 +58,7 @@ func TestReaderNoWrite(t *testing.T) {
 		}
 	}
 	insert := "INSERT INTO entity (id, seq) VALUES (x'00000000000000000000000000000001', 9)"
-	for _, q := range []string{insert, "CREATE TABLE probe (a INTEGER)", "PRAGMA user_version = 3"} {
+	for _, q := range []string{insert, "CREATE TABLE probe (a INTEGER)", "PRAGMA user_version = 4"} {
 		if _, err := c.ExecContext(ctx, q); err == nil {
 			t.Errorf("%s through the reader: no error; want the database's refusal", q)
 		}
@@ -73,8 +73,8 @@ func TestReaderNoWrite(t *testing.T) {
 	if err := s.w.QueryRow("SELECT count(*) FROM sqlite_schema WHERE name = 'probe'").Scan(&n); err != nil || n != 0 {
 		t.Errorf("the owner's store after the refused writes: %d tables named probe, %v; want 0", n, err)
 	}
-	if err := s.w.QueryRow("PRAGMA user_version").Scan(&v); err != nil || v != 2 {
-		t.Errorf("the owner's user_version after the refused writes: %d, %v; want 2", v, err)
+	if err := s.w.QueryRow("PRAGMA user_version").Scan(&v); err != nil || v != 3 {
+		t.Errorf("the owner's user_version after the refused writes: %d, %v; want 3", v, err)
 	}
 	// The violating half: the owner's writer takes the same INSERT.
 	if _, err := s.w.Exec(insert); err != nil {

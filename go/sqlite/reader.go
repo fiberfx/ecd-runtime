@@ -24,10 +24,13 @@ var _ store.Reader = (*Reader)(nil)
 // OpenReader opens the store at path to read only: one connection in mode ro, with busy_timeout 2000 ms and
 // query_only, which the database refuses any write through. It takes no lock, so it opens while an owner holds the
 // store, and it never creates, repairs or migrates a file: a missing path is an error that makes no file, and a file
-// whose user version or journal mode is not the store's (2 and wal) is refused with an error that matches ErrSchema
-// and left as it is. The connection is open when OpenReader returns. ctx bounds the open's work. On a store that no
-// owner holds, SQLite makes the -wal and -shm files that a WAL reader needs when they are absent, and leaves them
-// after Close; in a folder it cannot write, with no -shm file, OpenReader fails.
+// whose journal mode is not wal, or whose user version is neither the store's, 3, nor 2, is refused with an error
+// that matches ErrSchema and left as it is. A store of user version 2, which Open refuses, is read as one of version
+// 3: its entity, state, deed and deed_body tables are those of version 3, so a view answers Log, Rows, Scan and Body
+// on both, and a rebuild reads a store of version 2 through it. The Reader answers no record and no identity. The
+// connection is open when OpenReader returns. ctx bounds the open's work. On a store that no owner holds, SQLite
+// makes the -wal and -shm files that a WAL reader needs when they are absent, and leaves them after Close; in a
+// folder it cannot write, with no -shm file, OpenReader fails.
 func OpenReader(ctx context.Context, path string) (*Reader, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("sqlite: open reader: %w", err)
@@ -43,7 +46,7 @@ func OpenReader(ctx context.Context, path string) (*Reader, error) {
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: open reader: %w", medium(err))
 	}
-	if err := check(ctx, r, "open reader"); err != nil {
+	if err := check(ctx, r, "open reader", true); err != nil {
 		r.Close()
 		return nil, err
 	}

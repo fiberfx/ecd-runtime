@@ -1,0 +1,70 @@
+user_version 3
+page_size 4096
+auto_vacuum 2
+journal_mode wal
+
+table _store _store
+CREATE TABLE _store (
+  one      INTEGER NOT NULL PRIMARY KEY CHECK (one = 1),
+  store_id BLOB    NOT NULL CHECK (length(store_id) = 16),
+  lineage  BLOB    NOT NULL CHECK (length(lineage) = 16)
+) STRICT
+
+table deed deed
+CREATE TABLE deed (
+  id       BLOB    NOT NULL PRIMARY KEY CHECK (length(id) = 16),
+  seq      INTEGER NOT NULL,
+  ord      INTEGER NOT NULL,
+  at       INTEGER NOT NULL,
+  trace_id BLOB    CHECK (trace_id IS NULL OR length(trace_id) = 16),
+  span_id  BLOB    CHECK (span_id IS NULL OR length(span_id) = 8)
+) STRICT, WITHOUT ROWID
+
+table deed_body deed_body
+CREATE TABLE deed_body (
+  id   BLOB NOT NULL UNIQUE CHECK (length(id) = 16),
+  body BLOB NOT NULL
+) STRICT
+
+index deed_order deed
+CREATE UNIQUE INDEX deed_order ON deed (seq, ord)
+
+table ecd_component ecd_component
+CREATE TABLE ecd_component (
+  cid      INTEGER NOT NULL PRIMARY KEY CHECK (cid BETWEEN 1 AND 65535),
+  name     TEXT    NOT NULL UNIQUE,
+  form     TEXT    NOT NULL CHECK (form IN ('component', 'tag', 'edge', 'body')),
+  size     INTEGER NOT NULL CHECK (size >= 0),
+  pointers INTEGER NOT NULL CHECK (pointers IN (0, 1))
+) STRICT
+
+table ecd_history ecd_history
+CREATE TABLE ecd_history (
+  lineage BLOB    NOT NULL PRIMARY KEY CHECK (length(lineage) = 16),
+  parent  BLOB    CHECK (parent IS NULL OR length(parent) = 16),
+  fork    INTEGER NOT NULL,
+  cause   TEXT    NOT NULL CHECK (cause IN ('create', 'restore', 'takeover', 'rebuild')),
+  at      INTEGER NOT NULL
+) STRICT, WITHOUT ROWID
+
+table entity entity
+CREATE TABLE entity (
+  id   BLOB    NOT NULL PRIMARY KEY CHECK (length(id) = 16),
+  seq  INTEGER NOT NULL,
+  gone INTEGER
+) STRICT, WITHOUT ROWID
+
+index sqlite_autoindex_deed_body_1 deed_body
+NULL
+
+index sqlite_autoindex_ecd_component_1 ecd_component
+NULL
+
+table state state
+CREATE TABLE state (
+  id    BLOB    NOT NULL REFERENCES entity (id) CHECK (length(id) = 16),
+  cid   INTEGER NOT NULL,
+  value BLOB,
+  seq   INTEGER NOT NULL,
+  PRIMARY KEY (id, cid)
+) STRICT, WITHOUT ROWID

@@ -16,7 +16,7 @@ import (
 func TestHydrateRowAllocs(t *testing.T) {
 	const n, runs = 256, 200
 	path := filepath.Join(t.TempDir(), "owner.db")
-	s, err := Create(bg, path)
+	s, err := Create(bg, path, oneCatalog())
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}

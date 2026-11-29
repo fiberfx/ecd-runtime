@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/fiberfx/ecd-runtime/go/ecd"
 	"github.com/fiberfx/ecd-runtime/go/sqlite"
 	"github.com/fiberfx/ecd-runtime/go/store"
 	"github.com/fiberfx/ecd-runtime/go/store/mem"
@@ -14,9 +15,9 @@ import (
 var differentialSeeds = []int64{1, 2, 3, 4, 5, 6, 7, 8}
 
 // sqliteSuite returns the Factory and the Options of the conformance suite for SQLite: the Factory creates a store
-// with sqlite.Create in a new temporary folder of the test, and Options.Reopen closes a store it made and opens the
-// same file again with sqlite.Open. Each store is closed at the end of the test that opened it. The paths are kept in
-// a map of the pair's own, since the rows run one after another.
+// of the row's catalog with sqlite.Create in a new temporary folder of the test, and Options.Reopen closes a store it
+// made and opens the same file again with sqlite.Open. Each store is closed at the end of the test that opened it.
+// The paths are kept in a map of the pair's own, since the rows run one after another.
 func sqliteSuite() (storetest.Factory, storetest.Options) {
 	paths := map[store.Store]string{}
 	keep := func(t *testing.T, s *sqlite.Store, path string) store.Store {
@@ -27,10 +28,10 @@ func sqliteSuite() (storetest.Factory, storetest.Options) {
 		paths[s] = path
 		return s
 	}
-	open := func(t *testing.T) store.Store {
+	open := func(t *testing.T, cat *ecd.Catalog) store.Store {
 		t.Helper()
 		path := filepath.Join(t.TempDir(), "conformance.db")
-		s, err := sqlite.Create(bg, path)
+		s, err := sqlite.Create(bg, path, cat)
 		if err != nil {
 			t.Fatalf("Create: %v", err)
 		}
@@ -54,9 +55,9 @@ func sqliteSuite() (storetest.Factory, storetest.Options) {
 	return open, storetest.Options{Reopen: reopen}
 }
 
-// memFactory returns a new store of package mem, closed at the end of the test.
-func memFactory(t *testing.T) store.Store {
-	s := mem.New()
+// memFactory returns a new store of package mem for the catalog cat, closed at the end of the test.
+func memFactory(t *testing.T, cat *ecd.Catalog) store.Store {
+	s := mem.New(cat)
 	t.Cleanup(func() { s.Close() })
 	return s
 }

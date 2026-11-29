@@ -34,7 +34,7 @@ func takeLock(t *testing.T, ctx context.Context, c *sql.Conn) {
 func TestErrorCode(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "owner.db")
-	s, err := Create(ctx, path)
+	s, err := Create(ctx, path, &ecd.Catalog{})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestBusy(t *testing.T) {
 		// and does not match store.ErrBusy; after the lock is dropped the same three calls succeed.
 		ctx := context.Background()
 		path := filepath.Join(t.TempDir(), "owner.db")
-		s, err := Create(ctx, path)
+		s, err := Create(ctx, path, &ecd.Catalog{})
 		if err != nil {
 			t.Fatalf("Create: %v", err)
 		}

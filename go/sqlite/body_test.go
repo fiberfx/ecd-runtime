@@ -59,7 +59,7 @@ func TestHydrateBody(t *testing.T) {
 	one := *cat
 	one.Kinds = []ecd.KindDef{{Kind: kindAll, Residency: ecd.All}}
 	committed := []ecd.Outcome{ecd.Committed}
-	_, s := newStore(t)
+	_, s := newStoreOf(t, cat)
 	m := &countMinter{}
 	p, y, x, d := m.must(t, kindAll.Kind), m.must(t, kindAll.Kind), m.must(t, kindAll.Kind), m.must(t, kindTouch.Kind)
 	tp, ty := bytes.Repeat([]byte("p"), 100_000), bytes.Repeat([]byte("y"), 50_000)
@@ -119,7 +119,7 @@ func TestHydrateBody(t *testing.T) {
 // the entity does not hold, an eid that the store has never seen and a destroyed entity answer the seq, dst and false.
 func TestStoreBody(t *testing.T) {
 	committed := []ecd.Outcome{ecd.Committed}
-	_, s := newStore(t)
+	_, s := newStoreOf(t, bodyCatalog())
 	m := &countMinter{}
 	p, q := m.must(t, kindAll.Kind), m.must(t, kindAll.Kind)
 	tp := bytes.Repeat([]byte("0123456789"), 10_000)
