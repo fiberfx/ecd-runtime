@@ -15,7 +15,7 @@ type Result struct {
 	Deeds    []eid.ID      // the eid of each deed, in ord order
 	Outcomes []ecd.Outcome // the outcome of each deed, in ord order
 	// Committed holds the deeds answered Committed, in ord order, each with its ord, its trace id, its span id and its
-	// ops, as the store keeps them: what Store.Log of the store of package sqlite returns for Seq. It holds no deed
+	// ops, as the store keeps them: what the Log of a view of the store returns for Seq. It holds no deed
 	// answered Conflict, Refused or Unknown, and it is nil when Seq is 0. The deeds are those that the flush applied to
 	// the engine, and the Runtime keeps none of them, so the host owns them.
 	Committed []ecd.Deed
