@@ -665,6 +665,18 @@ it:
 - A store of user_version 2 is refused by `Open`: rebuild it into a new file (rung 30's Rebuild); `OpenReader` still
   reads it. Keep the version 2 file until the rebuild has finished, and never write it.
 
+Rung 30 gives every store the forward path, a rebuild from a deed log:
+
+- `s.CommitAt(ctx, q, deeds, out)` → `s.CommitAt(ctx, q, ms, deeds, out)`: the commit time in Unix milliseconds, 0 for
+  now; a replay keeps every known time.
+- A store's own rebuild (the learning system's `store/rebuild.go`) → `ecr.Rebuild(ctx, path, cat, src, from, drops)`,
+  whose `src` is an `ecr.DeedSource` (a view's `Log`, or a shipped target adapted to it with ms 0); a missing seq answers
+  `ErrSeq`.
+- A store of user_version 2: `r, _ := ecr.OpenReader(ctx, old)`; `r.View(ctx, func(v *ecr.View) error { _, err :=
+  ecr.Rebuild(ctx, new, cat, v.Log, ecr.Identity{}, nil); return err })`; then swap the files. A version 3 source passes
+  its identity (`r.Identity()`), so the rebuilt store keeps its store id with a new lineage.
+- `store.Rebuild(ctx, src, dst, drops)` replays into any store that has `CommitAt`, an in-memory one included.
+
 ## Reference
 
 The sections below are the detailed rules of each package, as before this README was reorganised.
@@ -883,11 +895,11 @@ own.
 - `Store.Commit(ctx, deeds, out)` is the `rt.Committer`. It commits the deeds of one flush in one SQLite transaction and
   writes one `ecd.Outcome` per deed into `out`. A ctx done before the transaction commits rolls it back, answers every
   deed `Unknown` and returns an error that matches `ctx.Err()`.
-- `Store.CommitAt(ctx, seq, deeds, out)` commits as `Commit` does, only at the seq `seq` the caller expects: a store
+- `Store.CommitAt(ctx, seq, ms, deeds, out)` commits as `Commit` does, only at the seq `seq` the caller expects: a store
   whose seq plus one is another refuses with an error that matches `store.ErrSeq` and names both seqs, commits nothing
   and answers every deed `Unknown`. A replay of a view's `Log` into a new store, one `CommitAt` per seq, keeps every eid
-  and seq, and a missing seq stops it instead of shifting every later deed. A replayed deed's commit time is not
-  restored.
+  and seq, and a missing seq stops it instead of shifting every later deed. Its ms is the commit time in Unix
+  milliseconds that the transaction keeps, 0 meaning now, so a replay keeps every known time.
 - `Store.Hydrate(ctx, e, cat)` loads every kind of residency `All` of the catalog into a fresh engine and returns the
   seq. When the catalog has no All kind and the seq is above 0, it calls the engine's `Start` with the seq. ctx is
   checked before the transaction begins and between kinds, never inside a kind's rows.

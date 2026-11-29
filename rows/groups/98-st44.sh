@@ -157,4 +157,4 @@ go_row CA-01 st44 "TestCommitAt rc=0" /w/go/sqlite test -run '^TestCommitAt$' .
 st44_plant CA-01p "TestCommitAt fails on the plant" sqlite . TestCommitAt sqlite/commit.go \
   's/^\(\t*\)if expect \&\& next != want {$/\1if false {/'
 st44_plant CA-01q "TestCommitAt fails on the plant" sqlite . TestCommitAt sqlite/commit.go \
-  's/^\(\t*\)return s\.commitIf(ctx, true, want, deeds, out)$/\1return s.commitIf(ctx, false, want, deeds, out)/'
+  's/^\(\t*\)return s\.commitIf(ctx, true, want, ms, deeds, out)$/\1return s.commitIf(ctx, false, want, ms, deeds, out)/'

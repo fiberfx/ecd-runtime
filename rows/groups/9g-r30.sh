@@ -141,5 +141,37 @@ r30_plant CF-SQ30r "TestConformance/ST-10 of go/sqlite fails on the plant" sqlit
   sqlite/commit.go 's/^\tif at == 0 {$/\tif at < 0 {/'
 
 # car B's rows follow
+#   R30-05   TestRebuild/R30-05 (go/sqlite): a store of user version 2 rebuilt into version 3 through one view's Log
+#   R30-05p  plant: the parent is written as 16 zero bytes, not NULL, for a zero from (sqlite/rebuild.go)
+#   R30-06   TestRebuild/R30-06: a source that fails or panics leaves nothing at the path and no temp file
+#   R30-06p  plant: the temp store is written at the path itself (sqlite/rebuild.go)
+#   R30-06q  plant: the temp file is not removed, so a leftover makes the next Rebuild fail (sqlite/rebuild.go)
+#   R30-07   TestRebuild/R30-07: ErrHeld while an owner holds the path, ErrExist after its Close
+#   R30-07p  plant: the path is checked before the lock, so the held case answers ErrExist (sqlite/rebuild.go)
+#   R30-08   TestRebuild/R30-08: a version 3 source keeps its store id with a new lineage and a history row of cause rebuild
+#   R30-08p  plant: the history row is written with cause create (sqlite/rebuild.go)
+#   R30-09s  TestRebuild/R30-09s: SQLite to mem and mem to SQLite equal
+#   R30-09sp plant: the Log of a view shifts every commit time by 1 ms (sqlite/read.go)
+for r30_n in 05 06 07 08 09s; do
+  go_row R30-$r30_n r30 "TestRebuild/R30-$r30_n of go/sqlite rc=0" /w/go/sqlite test -run "^TestRebuild\$/^R30-$r30_n\$" .
+done
+r30_plant R30-05p "TestRebuild/R30-05 fails on the plant" sqlite . TestRebuild R30-05 sqlite/rebuild.go \
+  's/^\tif from\.Lineage != (\[16\]byte{}) {$/\tif true {/'
+r30_plant R30-06p "TestRebuild/R30-06 fails on the plant" sqlite . TestRebuild R30-06 sqlite/rebuild.go \
+  's/^\ttmp := abs + "\.rebuild"$/\ttmp := abs/'
+r30_plant R30-06q "TestRebuild/R30-06 fails on the plant" sqlite . TestRebuild R30-06 sqlite/rebuild.go \
+  's/^\tremove(tmp)$/\t_ = tmp/'
+r30_plant R30-07p "TestRebuild/R30-07 fails on the plant" sqlite . TestRebuild R30-07 sqlite/rebuild.go \
+  's/^\tl, err := lockFile(lockPath(abs))$/\tl, err := lockFile(lockPath(abs)); if e := absent("rebuild", abs); e != nil { err = e }/'
+r30_plant R30-08p "TestRebuild/R30-08 fails on the plant" sqlite . TestRebuild R30-08 sqlite/rebuild.go \
+  "s/VALUES (?, ?, ?, 'rebuild', ?)/VALUES (?, ?, ?, 'create', ?)/"
+r30_plant R30-09sp "TestRebuild/R30-09s fails on the plant" sqlite . TestRebuild R30-09s sqlite/read.go \
+  's/^\t\tif err := f(uint64(seq), at\.Int64, d); err != nil {/\t\tif err := f(uint64(seq), at.Int64+1, d); err != nil {/'
 
 # car C's rows follow
+#   R30-10   TestRebuildFacade/R30-10 (go/ecr): ecr.Rebuild is SQLite's: a nil catalog refused, an empty source opened, a
+#            store at the path refused with ErrExist
+#   R30-10p  plant: the facade's Rebuild answers 0 and nil without rebuilding (ecr/ecr.go)
+go_row R30-10 r30 "TestRebuildFacade/R30-10 rc=0" /w/go/ecr test -run '^TestRebuildFacade$/^R30-10$' .
+r30_plant R30-10p "TestRebuildFacade/R30-10 fails on the plant" ecr . TestRebuildFacade R30-10 ecr/ecr.go \
+  's/^\treturn sqlite\.Rebuild(ctx, path, cat, src, from, drops)$/\treturn 0, nil/'

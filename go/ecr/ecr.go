@@ -237,6 +237,24 @@ func CreateStore(ctx context.Context, path string, cat *Catalog) (*Store, error)
 // Open returns a Host over it.
 func OpenStore(ctx context.Context, path string) (*Store, error) { return sqlite.Open(ctx, path) }
 
+// DeedSource is store.DeedSource: a deed log read from the seq after on, in seq then ord order, with each deed's
+// commit time in Unix milliseconds (0 when unknown), as the Log of a view reads it. Rebuild replays one.
+type DeedSource = store.DeedSource
+
+// Identity is store.Identity: a store's id and its lineage, 16 bytes each.
+type Identity = store.Identity
+
+// Rebuild is sqlite.Rebuild: it builds a new SQLite store at path, with the catalog cat, from the deeds of src in seq
+// order, keeping each deed's eid, seq, ord, trace and span ids and known commit time, and skipping the values of the
+// components in drops. It keeps from's store id and draws a new lineage, recorded in the store's history with from's
+// lineage as its parent; a zero from, as a store of user version 2 has, draws a new store id. It takes the lock of
+// path first (ErrHeld), refuses a path at which anything exists (ErrExist), and leaves no store at path unless it
+// finished. A store of user version 2 moves forward this way: read it with OpenReader and pass one view's Log.
+func Rebuild(ctx context.Context, path string, cat *Catalog, src DeedSource, from Identity,
+	drops []CID) (uint64, error) {
+	return sqlite.Rebuild(ctx, path, cat, src, from, drops)
+}
+
 // Options is what Open needs. Store, Catalog and Minter are required, and DeedKind must be a kind.
 //
 // Store replaces the Path and Create of go/v0.10 (RUL-0434 item 1), with no form kept beside it (RUL-0425, RUL-0427):
