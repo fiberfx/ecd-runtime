@@ -300,9 +300,29 @@ func CreateStore(ctx context.Context, path string, cat *Catalog) (*Store, error)
 // lock, so a store that another owner holds answers an error that matches ErrHeld, and never makes the store file: a
 // missing path is an error. A file that is not an owner store of user version 3 is refused with an error that matches
 // ErrSchema; OpenStore never migrates, so a store of user version 2 or 1 is refused too: a store of user version 2 is
-// rebuilt into a new file, and OpenReader still reads it. ctx bounds the open. The caller closes the store until an
-// Open returns a Host over it.
+// moved forward by UpgradeStore, and OpenReader still reads it. ctx bounds the open. The caller closes the store until
+// an Open returns a Host over it.
 func OpenStore(ctx context.Context, path string) (*Store, error) { return sqlite.Open(ctx, path) }
+
+// Upgraded is sqlite.Upgraded: what UpgradeStore did. From is the user version it found, 3 (opened as it was) or 2
+// (rebuilt); Seq is the last seq rebuilt and Backup the path the file of version 2 now has, 0 and "" when nothing was
+// rebuilt.
+type Upgraded = sqlite.Upgraded
+
+// UpgradeStore is sqlite.Upgrade: a host calls it in place of OpenStore when the store at path may be of user version
+// 2, as go/v0.10.x wrote it. It opens the store owned, for Options.Store, and moves a store of user version 2 to
+// user version 3 first, under one hold of the store's lock from the read of the old file to the return of the owned
+// store, so a second owner, in this process or another, answers ErrHeld at every step. A store of user version 3 opens
+// as it is. A store of user version 2 is rebuilt with the catalog cat, as Rebuild does from one view's Log of
+// OpenReader, keeping each deed's eid, seq, ord, trace and span ids and commit time and skipping the values of the
+// components in drops; the old file is kept whole at "<path>.v2.bak" and the new store takes the path. The store id
+// changes once, at that move: a store of version 2 keeps none, so the new store draws a new store id and lineage. It
+// refuses a backup already there (ErrExist) and a file that is neither version (ErrSchema), and renames nothing; a move
+// that a crash stopped after the backup's rename is finished by the next UpgradeStore. ctx bounds the rebuild and the
+// open. The caller closes the store until an Open returns a Host over it.
+func UpgradeStore(ctx context.Context, path string, cat *Catalog, drops []CID) (*Store, Upgraded, error) {
+	return sqlite.Upgrade(ctx, path, cat, drops)
+}
 
 // DeedSource is store.DeedSource: a deed log read from the seq after on, in seq then ord order, with each deed's
 // commit time in Unix milliseconds (0 when unknown), as the Log of a view reads it. Rebuild replays one.
@@ -318,8 +338,8 @@ type Identity = store.Identity
 // path first (ErrHeld), refuses a path at which anything exists (ErrExist), and leaves no store at path unless it
 // finished. A hole in the seqs of src answers an error that matches ErrSeq and says `seq N is missing`, and a deed
 // that the new store answers other than Committed one that matches ErrReplay and names the seq, the deed and the
-// outcome; either stops the rebuild, which then leaves no store at path. A store of user version 2 moves forward this
-// way: read it with OpenReader and pass one view's Log.
+// outcome; either stops the rebuild, which then leaves no store at path. A store of user version 2 moves forward in
+// place, under its lock, with UpgradeStore.
 func Rebuild(ctx context.Context, path string, cat *Catalog, src DeedSource, from Identity,
 	drops []CID) (uint64, error) {
 	return sqlite.Rebuild(ctx, path, cat, src, from, drops)
