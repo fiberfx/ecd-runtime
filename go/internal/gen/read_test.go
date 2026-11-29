@@ -22,13 +22,13 @@ func TestReadGen(t *testing.T) {
 		want      []string
 	}{
 		{"core", marked, gen.ModeCore, []string{
-			"func ReadAaa(v *ecd.View, ids []eid.ID) (map[eid.ID]AaaEntity, error) {",
+			"func ReadAaa(v *ecd.View, ids []eid.ID) (m map[eid.ID]AaaEntity, err error) {",
 			"\t\tif id.System() != System || id.Kind() != CodeAaa {\n\t\t\treturn nil, fmt.Errorf(\"tst: ReadAaa: %v is not of the kind aaa: %w\", id, ecd.ErrKind)\n",
 			"\tif err := readEntities(v, KindAaa, ids, 1, memberAaa, m); err != nil {\n\t\treturn nil, err\n\t}\n\treturn m, nil\n",
-			"func ReadAaaOne(v *ecd.View, id eid.ID) (AaaEntity, bool, error) {\n\tm, err := ReadAaa(v, []eid.ID{id})\n",
+			"func ReadAaaOne(v *ecd.View, id eid.ID) (x AaaEntity, ok bool, err error) {\n\tm, err := ReadAaa(v, []eid.ID{id})\n\tx, ok = m[id]\n",
 			"\tcase CIDOne:\n\t\treturn true, true, decodeMember(&v.One, r.Value, \"one\")\n",
 			"func readEntities[T any](v *ecd.View, k ecd.Kind, ids []eid.ID, required int, member func(x *T, r *ecd.Row) (bool, bool, error), m map[eid.ID]T) error {\n\treturn v.Rows(k, ids, func(src ecd.RowSource) error {\n",
-			"func (oneHandle) Scan(v *ecd.View, k ecd.Kind, after eid.ID, f func(id eid.ID, val OneValue) error) error {\n\treturn scanValues[OneValue](v, k, CIDOne, after, f)\n}",
+			"func (OneHandle) Scan(v *ecd.View, k ecd.Kind, after eid.ID, f func(id eid.ID, val OneValue) error) error {\n\treturn scanValues[OneValue](v, k, CIDOne, after, f)\n}",
 			"func scanValues[T any, P decoder[T]](v *ecd.View, k ecd.Kind, c ecd.CID, after eid.ID, f func(id eid.ID, val T) error) error {\n\treturn v.Scan(k, c, after, func(src ecd.RowSource) error {\n",
 		}},
 		{"optional", rep(t, kbase, `"components": [{"name": "one"}]`, `"components": [{"name": "one", "optional": true}]`),
@@ -37,16 +37,16 @@ func TestReadGen(t *testing.T) {
 				"\tcase CIDOne:\n\t\tv.HasOne = true\n\t\treturn true, false, decodeMember(&v.One, r.Value, \"one\")\n",
 			}},
 		{"ecr", kbase, gen.ModeECR, []string{
-			"func ReadAaa(v *ecr.View, ids []ecr.ID) (map[ecr.ID]AaaEntity, error) {",
-			"func ReadAaaOne(v *ecr.View, id ecr.ID) (AaaEntity, bool, error) {",
+			"func ReadAaa(v *ecr.View, ids []ecr.ID) (m map[ecr.ID]AaaEntity, err error) {",
+			"func ReadAaaOne(v *ecr.View, id ecr.ID) (x AaaEntity, ok bool, err error) {",
 			"func readEntities[T any](v *ecr.View, k ecr.Kind, ids []ecr.ID, required int, member func(x *T, r *ecr.Row) (bool, bool, error), m map[ecr.ID]T) error {",
-			"func memberAaa(v *AaaEntity, r *ecr.Row) (bool, bool, error) {",
+			"func memberAaa(v *AaaEntity, r *ecr.Row) (listed, required bool, err error) {",
 		}},
 		{"detached", strings.Replace(kbase, `"system": "tst"`, `"detached": true`, 1), gen.ModeCore, []string{
-			"func ReadAaa(v *ecd.View, sys eid.Code, ids []eid.ID) (map[eid.ID]AaaEntity, error) {",
+			"func ReadAaa(v *ecd.View, sys eid.Code, ids []eid.ID) (m map[eid.ID]AaaEntity, err error) {",
 			"\t\tif id.System() != sys || id.Kind() != CodeAaa {\n",
 			"\tif err := readEntities(v, KindAaa(sys), ids, 1, memberAaa, m); err != nil {\n",
-			"func ReadAaaOne(v *ecd.View, sys eid.Code, id eid.ID) (AaaEntity, bool, error) {\n\tm, err := ReadAaa(v, sys, []eid.ID{id})\n",
+			"func ReadAaaOne(v *ecd.View, sys eid.Code, id eid.ID) (x AaaEntity, ok bool, err error) {\n\tm, err := ReadAaa(v, sys, []eid.ID{id})\n",
 		}},
 	}
 	for _, c := range cases {

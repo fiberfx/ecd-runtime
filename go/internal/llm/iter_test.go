@@ -58,7 +58,7 @@ func iterSorted(ids []eid.ID, idx ...int) []eid.ID {
 	return out
 }
 
-// iterTurn is the subtest turn: Turn.Iter yields every cnv and arc that holds a Turn, in the engine's order.
+// iterTurn is the subtest turn: Turn.All yields every cnv and arc that holds a Turn, in the engine's order.
 func iterTurn(t *testing.T, open func(*ecd.Catalog) (ecd.Engine, error)) {
 	h := newHarness(t, open)
 	w := iterSpawn(t, h)
@@ -67,24 +67,24 @@ func iterTurn(t *testing.T, open func(*ecd.Catalog) (ecd.Engine, error)) {
 		byID[id] = w.turns[i]
 	}
 
-	seq, err := llm.Turn.Iter(h.eng)
+	seq, err := llm.Turn.All(h.eng)
 	if err != nil {
-		t.Fatalf("Turn.Iter: %v", err)
+		t.Fatalf("Turn.All: %v", err)
 	}
 	var got []eid.ID
 	for id, v := range seq {
 		got = append(got, id)
 		if want, ok := byID[id]; !ok || v != want {
-			t.Errorf("Turn.Iter yielded %v with %+v, want %+v (known %v)", id, v, want, ok)
+			t.Errorf("Turn.All yielded %v with %+v, want %+v (known %v)", id, v, want, ok)
 		}
 	}
 	want := iterSorted(w.all, 0, 1, 2, 3, 4)
 	if !slices.Equal(got, want) {
-		t.Errorf("Turn.Iter yielded %v, want %v", got, want)
+		t.Errorf("Turn.All yielded %v, want %v", got, want)
 	}
 }
 
-// iterBilled is the subtest billed: Billed.Iter yields the first, second and fourth entity with their rows.
+// iterBilled is the subtest billed: Billed.All yields the first, second and fourth entity with their rows.
 func iterBilled(t *testing.T, open func(*ecd.Catalog) (ecd.Engine, error)) {
 	h := newHarness(t, open)
 	w := iterSpawn(t, h)
@@ -93,20 +93,20 @@ func iterBilled(t *testing.T, open func(*ecd.Catalog) (ecd.Engine, error)) {
 		rows[w.all[i]] = llm.BilledRow{Turn: w.turns[i], Usage: w.usage}
 	}
 
-	seq, err := llm.Billed.Iter(h.eng)
+	seq, err := llm.Billed.All(h.eng)
 	if err != nil {
-		t.Fatalf("Billed.Iter: %v", err)
+		t.Fatalf("Billed.All: %v", err)
 	}
 	var got []eid.ID
 	for id, r := range seq {
 		got = append(got, id)
 		if want, ok := rows[id]; !ok || r != want {
-			t.Errorf("Billed.Iter yielded %v with %+v, want %+v (known %v)", id, r, want, ok)
+			t.Errorf("Billed.All yielded %v with %+v, want %+v (known %v)", id, r, want, ok)
 		}
 	}
 	want := iterSorted(w.all, 0, 1, 3)
 	if !slices.Equal(got, want) {
-		t.Errorf("Billed.Iter yielded %v, want %v", got, want)
+		t.Errorf("Billed.All yielded %v, want %v", got, want)
 	}
 }
 
@@ -118,12 +118,12 @@ func iterCold(t *testing.T, open func(*ecd.Catalog) (ecd.Engine, error)) {
 		t.Fatalf("open: %v", err)
 	}
 	t.Cleanup(func() { en.Close() })
-	seq, err := llm.Turn.Iter(en)
+	seq, err := llm.Turn.All(en)
 	if err == nil || !errors.Is(err, ecd.ErrCold) {
-		t.Fatalf("Turn.Iter on a Cold engine: error %v, want one that matches ecd.ErrCold", err)
+		t.Fatalf("Turn.All on a Cold engine: error %v, want one that matches ecd.ErrCold", err)
 	}
 	if seq != nil {
-		t.Errorf("Turn.Iter on a Cold engine answered a sequence with its error")
+		t.Errorf("Turn.All on a Cold engine answered a sequence with its error")
 	}
 
 	cat := llm.Catalog()
@@ -133,12 +133,12 @@ func iterCold(t *testing.T, open func(*ecd.Catalog) (ecd.Engine, error)) {
 		t.Fatalf("open with no queries: %v", err)
 	}
 	t.Cleanup(func() { bare.Close() })
-	rows, err := llm.Billed.Iter(bare)
+	rows, err := llm.Billed.All(bare)
 	if err == nil || !errors.Is(err, ecd.ErrQuery) {
-		t.Fatalf("Billed.Iter on a catalog with no queries: error %v, want one that matches ecd.ErrQuery", err)
+		t.Fatalf("Billed.All on a catalog with no queries: error %v, want one that matches ecd.ErrQuery", err)
 	}
 	if rows != nil {
-		t.Errorf("Billed.Iter on a catalog with no queries answered a sequence with its error")
+		t.Errorf("Billed.All on a catalog with no queries answered a sequence with its error")
 	}
 }
 
@@ -149,9 +149,9 @@ func iterMoved(t *testing.T, open func(*ecd.Catalog) (ecd.Engine, error)) {
 	at := h.eng.At()
 	v := handleMake(t)
 
-	seq, err := llm.Turn.Iter(h.eng)
+	seq, err := llm.Turn.All(h.eng)
 	if err != nil {
-		t.Fatalf("Turn.Iter: %v", err)
+		t.Fatalf("Turn.All: %v", err)
 	}
 	ran := 0
 	func() {
@@ -185,7 +185,7 @@ func iterMoved(t *testing.T, open func(*ecd.Catalog) (ecd.Engine, error)) {
 	}
 }
 
-// TestIter iterates the generated queries on both engines: a handle's Iter and a declared query's Iter yield every
+// TestIter iterates the generated queries on both engines: a handle's All and a declared query's All yield every
 // Warm entity once with its value or row, in the engine's order; a Cold kind and an undeclared query answer their
 // errors before any yield; a flush in the loop body panics with an *llm.IterError.
 func TestIter(t *testing.T) {

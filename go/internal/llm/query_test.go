@@ -19,12 +19,6 @@ func TestQueries(t *testing.T) {
 	if llm.QIDBilled != 1 {
 		t.Errorf("QIDBilled = %d, want 1", llm.QIDBilled)
 	}
-	if got := llm.Turn.QID(); got != 0 {
-		t.Errorf("Turn.QID() = %d, want 0", got)
-	}
-	if got := llm.Billed.QID(); got != 1 {
-		t.Errorf("Billed.QID() = %d, want 1", got)
-	}
 
 	want := []ecd.QueryDef{
 		{QID: 0, Name: "turn", All: []ecd.CID{llm.CIDTurn}},

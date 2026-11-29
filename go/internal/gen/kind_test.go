@@ -17,7 +17,7 @@ func TestKindComponents(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Generate: %v", err)
 		}
-		for _, want := range []string{"type AaaEntity struct", "func SpawnAaa(b *rt.Buffer, v AaaEntity) rt.Ref", "func GetAaa(e ecd.Engine, id eid.ID) (AaaEntity, bool, error)"} {
+		for _, want := range []string{"type AaaEntity struct", "func SpawnAaa(b *rt.Buffer, v AaaEntity) rt.Ref", "func GetAaa(e ecd.EngineReader, id eid.ID) (v AaaEntity, ok bool, err error)"} {
 			if !strings.Contains(string(out), want) {
 				t.Errorf("the generated text does not hold %q", want)
 			}
@@ -73,7 +73,7 @@ func TestKindDetached(t *testing.T) {
 	for _, want := range []string{
 		"func SpawnAaa(b *rt.Buffer, sys eid.Code, v AaaEntity) rt.Ref",
 		"r := b.Spawn(KindAaa(sys))",
-		"func GetAaa(e ecd.Engine, id eid.ID) (AaaEntity, bool, error)",
+		"func GetAaa(e ecd.EngineReader, id eid.ID) (v AaaEntity, ok bool, err error)",
 		"if id.Kind() != CodeAaa {",
 	} {
 		if !strings.Contains(string(out), want) {

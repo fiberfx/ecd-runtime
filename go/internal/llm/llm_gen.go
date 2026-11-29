@@ -16,13 +16,13 @@ import (
 )
 
 // System is the system of the catalog.
-var System = eid.MustCode("llm")
+const System eid.Code = 0x4632 // "llm"
 
 // The codes of the kinds of the catalog.
-var (
-	CodeSes = eid.MustCode("ses")
-	CodeCnv = eid.MustCode("cnv")
-	CodeArc = eid.MustCode("arc")
+const (
+	CodeSes eid.Code = 0x6158 // "ses"
+	CodeCnv eid.Code = 0x227b // "cnv"
+	CodeArc eid.Code = 0x1ae8 // "arc"
 )
 
 // The kinds of the catalog.
@@ -95,8 +95,7 @@ type Text16 struct {
 
 // NewText16 returns s as a Text16. A string of more than 16 bytes is refused with an error that matches
 // ecd.ErrValue.
-func NewText16(s string) (Text16, error) {
-	var t Text16
+func NewText16(s string) (t Text16, err error) {
 	if len(s) > len(t.b) {
 		return Text16{}, fmt.Errorf("%w: Text16: %d bytes, at most %d", ecd.ErrValue, len(s), len(t.b))
 	}
@@ -141,8 +140,7 @@ type Text32 struct {
 
 // NewText32 returns s as a Text32. A string of more than 32 bytes is refused with an error that matches
 // ecd.ErrValue.
-func NewText32(s string) (Text32, error) {
-	var t Text32
+func NewText32(s string) (t Text32, err error) {
 	if len(s) > len(t.b) {
 		return Text32{}, fmt.Errorf("%w: Text32: %d bytes, at most %d", ecd.ErrValue, len(s), len(t.b))
 	}
@@ -427,15 +425,14 @@ func decodeF64(v *float64, b []byte, name string) error {
 }
 
 // Session is the handle of the component session: the model that serves the session.
-var Session sessionHandle
+var Session SessionHandle
 
-// sessionHandle reads and writes the component session; its value is SessionValue.
-type sessionHandle struct{}
+// SessionHandle reads and writes the component session; its value is SessionValue.
+type SessionHandle struct{}
 
 // Get returns a copy of the session of id. An entity or component that e reports absent answers false and nil;
 // every other error of e, ecd.ErrMiss and ecd.ErrCold among them, is returned with false.
-func (sessionHandle) Get(e ecd.Engine, id eid.ID) (SessionValue, bool, error) {
-	var v SessionValue
+func (SessionHandle) Get(e ecd.EngineReader, id eid.ID) (v SessionValue, ok bool, err error) {
 	a := readBufs.Get().(*readBuf)
 	b, ok, err := getValue(e, id, CIDSession, a)
 	if ok {
@@ -447,30 +444,28 @@ func (sessionHandle) Get(e ecd.Engine, id eid.ID) (SessionValue, bool, error) {
 }
 
 // Has reports whether id holds the session. Absent answers false and nil; every other error of e is returned.
-func (sessionHandle) Has(e ecd.Engine, id eid.ID) (bool, error) { return has(e, id, CIDSession) }
+func (SessionHandle) Has(e ecd.EngineReader, id eid.ID) (ok bool, err error) {
+	return has(e, id, CIDSession)
+}
 
 // Set records in b a set of the session of r to v.
-func (sessionHandle) Set(b *rt.Buffer, r rt.Ref, v SessionValue) {
+func (SessionHandle) Set(b *rt.Buffer, r rt.Ref, v SessionValue) {
 	var a [SizeSession]byte
 	b.Set(r, CIDSession, v.Append(a[:0]))
 }
 
 // Unset records in b an unset of the session of r.
-func (sessionHandle) Unset(b *rt.Buffer, r rt.Ref) { b.Unset(r, CIDSession) }
-
-// CID returns CIDSession.
-func (sessionHandle) CID() ecd.CID { return CIDSession }
+func (SessionHandle) Unset(b *rt.Buffer, r rt.Ref) { b.Unset(r, CIDSession) }
 
 // Turn is the handle of the component turn: one turn of a conversation.
-var Turn turnHandle
+var Turn TurnHandle
 
-// turnHandle reads and writes the component turn; its value is TurnValue.
-type turnHandle struct{}
+// TurnHandle reads and writes the component turn; its value is TurnValue.
+type TurnHandle struct{}
 
 // Get returns a copy of the turn of id. An entity or component that e reports absent answers false and nil;
 // every other error of e, ecd.ErrMiss and ecd.ErrCold among them, is returned with false.
-func (turnHandle) Get(e ecd.Engine, id eid.ID) (TurnValue, bool, error) {
-	var v TurnValue
+func (TurnHandle) Get(e ecd.EngineReader, id eid.ID) (v TurnValue, ok bool, err error) {
 	a := readBufs.Get().(*readBuf)
 	b, ok, err := getValue(e, id, CIDTurn, a)
 	if ok {
@@ -482,50 +477,45 @@ func (turnHandle) Get(e ecd.Engine, id eid.ID) (TurnValue, bool, error) {
 }
 
 // Has reports whether id holds the turn. Absent answers false and nil; every other error of e is returned.
-func (turnHandle) Has(e ecd.Engine, id eid.ID) (bool, error) { return has(e, id, CIDTurn) }
+func (TurnHandle) Has(e ecd.EngineReader, id eid.ID) (ok bool, err error) {
+	return has(e, id, CIDTurn)
+}
 
 // Set records in b a set of the turn of r to v.
-func (turnHandle) Set(b *rt.Buffer, r rt.Ref, v TurnValue) {
+func (TurnHandle) Set(b *rt.Buffer, r rt.Ref, v TurnValue) {
 	var a [SizeTurn]byte
 	b.Set(r, CIDTurn, v.Append(a[:0]))
 }
 
 // Unset records in b an unset of the turn of r.
-func (turnHandle) Unset(b *rt.Buffer, r rt.Ref) { b.Unset(r, CIDTurn) }
+func (TurnHandle) Unset(b *rt.Buffer, r rt.Ref) { b.Unset(r, CIDTurn) }
 
-// CID returns CIDTurn.
-func (turnHandle) CID() ecd.CID { return CIDTurn }
-
-// Iter runs the query of the handle turn, every entity of an All kind that holds the turn, and returns its answer as
-// a sequence of each entity and a copy of its turn, in the order of the engine's answer. The query runs before Iter
+// All runs the query of the handle turn, every entity of an All kind that holds the turn, and returns its answer as a
+// sequence of each entity and a copy of its turn, in the order of the engine's answer. The query runs before All
 // returns, so an error of e, ecd.ErrCold and ecd.ErrQuery among them, comes before any yield. A loop body that moves
 // e panics with an *IterError at the next step.
-func (turnHandle) Iter(e ecd.Engine) (iter.Seq2[eid.ID, TurnValue], error) {
+func (TurnHandle) All(e ecd.EngineReader) (seq iter.Seq2[eid.ID, TurnValue], err error) {
 	return iterValues[TurnValue](e, QIDTurn, CIDTurn)
 }
-
-// QID returns QIDTurn.
-func (turnHandle) QID() ecd.QID { return QIDTurn }
 
 // Scan calls f with each entity of kind k in the view v whose eid is above after and that holds the turn, and a copy
 // of its turn, in eid order, at v.Seq(); the zero after starts at the first entity of k. It reads the store and no
 // engine, so it answers a kind that an engine holds Cold, and a commit while the view is open changes no value that f
 // receives. A stored value that does not decode (ecd.ErrValue) and an error of v stop the scan and are returned; an
 // error of f stops it and is returned unchanged.
-func (turnHandle) Scan(v *ecd.View, k ecd.Kind, after eid.ID, f func(id eid.ID, val TurnValue) error) error {
+func (TurnHandle) Scan(v *ecd.View, k ecd.Kind, after eid.ID, f func(id eid.ID, val TurnValue) error) error {
 	return scanValues[TurnValue](v, k, CIDTurn, after, f)
 }
 
 // Usage is the handle of the component usage: the usage and cost of a turn.
-var Usage usageHandle
+var Usage UsageHandle
 
-// usageHandle reads and writes the component usage; its value is UsageValue.
-type usageHandle struct{}
+// UsageHandle reads and writes the component usage; its value is UsageValue.
+type UsageHandle struct{}
 
 // Get returns a copy of the usage of id. An entity or component that e reports absent answers false and nil;
 // every other error of e, ecd.ErrMiss and ecd.ErrCold among them, is returned with false.
-func (usageHandle) Get(e ecd.Engine, id eid.ID) (UsageValue, bool, error) {
-	var v UsageValue
+func (UsageHandle) Get(e ecd.EngineReader, id eid.ID) (v UsageValue, ok bool, err error) {
 	a := readBufs.Get().(*readBuf)
 	b, ok, err := getValue(e, id, CIDUsage, a)
 	if ok {
@@ -537,30 +527,28 @@ func (usageHandle) Get(e ecd.Engine, id eid.ID) (UsageValue, bool, error) {
 }
 
 // Has reports whether id holds the usage. Absent answers false and nil; every other error of e is returned.
-func (usageHandle) Has(e ecd.Engine, id eid.ID) (bool, error) { return has(e, id, CIDUsage) }
+func (UsageHandle) Has(e ecd.EngineReader, id eid.ID) (ok bool, err error) {
+	return has(e, id, CIDUsage)
+}
 
 // Set records in b a set of the usage of r to v.
-func (usageHandle) Set(b *rt.Buffer, r rt.Ref, v UsageValue) {
+func (UsageHandle) Set(b *rt.Buffer, r rt.Ref, v UsageValue) {
 	var a [SizeUsage]byte
 	b.Set(r, CIDUsage, v.Append(a[:0]))
 }
 
 // Unset records in b an unset of the usage of r.
-func (usageHandle) Unset(b *rt.Buffer, r rt.Ref) { b.Unset(r, CIDUsage) }
-
-// CID returns CIDUsage.
-func (usageHandle) CID() ecd.CID { return CIDUsage }
+func (UsageHandle) Unset(b *rt.Buffer, r rt.Ref) { b.Unset(r, CIDUsage) }
 
 // Parent is the handle of the component parent: the entity this one follows.
-var Parent parentHandle
+var Parent ParentHandle
 
-// parentHandle reads and writes the component parent; its value is ParentValue.
-type parentHandle struct{}
+// ParentHandle reads and writes the component parent; its value is ParentValue.
+type ParentHandle struct{}
 
 // Get returns a copy of the parent of id. An entity or component that e reports absent answers false and nil;
 // every other error of e, ecd.ErrMiss and ecd.ErrCold among them, is returned with false.
-func (parentHandle) Get(e ecd.Engine, id eid.ID) (ParentValue, bool, error) {
-	var v ParentValue
+func (ParentHandle) Get(e ecd.EngineReader, id eid.ID) (v ParentValue, ok bool, err error) {
 	a := readBufs.Get().(*readBuf)
 	b, ok, err := getValue(e, id, CIDParent, a)
 	if ok {
@@ -572,30 +560,34 @@ func (parentHandle) Get(e ecd.Engine, id eid.ID) (ParentValue, bool, error) {
 }
 
 // Has reports whether id holds the parent. Absent answers false and nil; every other error of e is returned.
-func (parentHandle) Has(e ecd.Engine, id eid.ID) (bool, error) { return has(e, id, CIDParent) }
+func (ParentHandle) Has(e ecd.EngineReader, id eid.ID) (ok bool, err error) {
+	return has(e, id, CIDParent)
+}
 
 // Set records in b a set of the parent of r to v.
-func (parentHandle) Set(b *rt.Buffer, r rt.Ref, v ParentValue) {
+func (ParentHandle) Set(b *rt.Buffer, r rt.Ref, v ParentValue) {
 	var a [SizeParent]byte
 	b.Set(r, CIDParent, v.Append(a[:0]))
 }
 
-// Unset records in b an unset of the parent of r.
-func (parentHandle) Unset(b *rt.Buffer, r rt.Ref) { b.Unset(r, CIDParent) }
+// SetRef records in b a set of the parent of r to the eid of the entity that target names: one that exists,
+// or the entity of a placeholder that a Spawn of b returned, whose eid the flush writes once it has minted it.
+func (ParentHandle) SetRef(b *rt.Buffer, r rt.Ref, target rt.Ref) {
+	b.SetRef(r, CIDParent, target)
+}
 
-// CID returns CIDParent.
-func (parentHandle) CID() ecd.CID { return CIDParent }
+// Unset records in b an unset of the parent of r.
+func (ParentHandle) Unset(b *rt.Buffer, r rt.Ref) { b.Unset(r, CIDParent) }
 
 // Digest is the handle of the component digest: a digest of the content.
-var Digest digestHandle
+var Digest DigestHandle
 
-// digestHandle reads and writes the component digest; its value is DigestValue.
-type digestHandle struct{}
+// DigestHandle reads and writes the component digest; its value is DigestValue.
+type DigestHandle struct{}
 
 // Get returns a copy of the digest of id. An entity or component that e reports absent answers false and nil;
 // every other error of e, ecd.ErrMiss and ecd.ErrCold among them, is returned with false.
-func (digestHandle) Get(e ecd.Engine, id eid.ID) (DigestValue, bool, error) {
-	var v DigestValue
+func (DigestHandle) Get(e ecd.EngineReader, id eid.ID) (v DigestValue, ok bool, err error) {
 	a := readBufs.Get().(*readBuf)
 	b, ok, err := getValue(e, id, CIDDigest, a)
 	if ok {
@@ -607,30 +599,28 @@ func (digestHandle) Get(e ecd.Engine, id eid.ID) (DigestValue, bool, error) {
 }
 
 // Has reports whether id holds the digest. Absent answers false and nil; every other error of e is returned.
-func (digestHandle) Has(e ecd.Engine, id eid.ID) (bool, error) { return has(e, id, CIDDigest) }
+func (DigestHandle) Has(e ecd.EngineReader, id eid.ID) (ok bool, err error) {
+	return has(e, id, CIDDigest)
+}
 
 // Set records in b a set of the digest of r to v.
-func (digestHandle) Set(b *rt.Buffer, r rt.Ref, v DigestValue) {
+func (DigestHandle) Set(b *rt.Buffer, r rt.Ref, v DigestValue) {
 	var a [SizeDigest]byte
 	b.Set(r, CIDDigest, v.Append(a[:0]))
 }
 
 // Unset records in b an unset of the digest of r.
-func (digestHandle) Unset(b *rt.Buffer, r rt.Ref) { b.Unset(r, CIDDigest) }
-
-// CID returns CIDDigest.
-func (digestHandle) CID() ecd.CID { return CIDDigest }
+func (DigestHandle) Unset(b *rt.Buffer, r rt.Ref) { b.Unset(r, CIDDigest) }
 
 // Score is the handle of the component score: a relevance score.
-var Score scoreHandle
+var Score ScoreHandle
 
-// scoreHandle reads and writes the component score; its value is ScoreValue.
-type scoreHandle struct{}
+// ScoreHandle reads and writes the component score; its value is ScoreValue.
+type ScoreHandle struct{}
 
 // Get returns a copy of the score of id. An entity or component that e reports absent answers false and nil;
 // every other error of e, ecd.ErrMiss and ecd.ErrCold among them, is returned with false.
-func (scoreHandle) Get(e ecd.Engine, id eid.ID) (ScoreValue, bool, error) {
-	var v ScoreValue
+func (ScoreHandle) Get(e ecd.EngineReader, id eid.ID) (v ScoreValue, ok bool, err error) {
 	a := readBufs.Get().(*readBuf)
 	b, ok, err := getValue(e, id, CIDScore, a)
 	if ok {
@@ -642,37 +632,35 @@ func (scoreHandle) Get(e ecd.Engine, id eid.ID) (ScoreValue, bool, error) {
 }
 
 // Has reports whether id holds the score. Absent answers false and nil; every other error of e is returned.
-func (scoreHandle) Has(e ecd.Engine, id eid.ID) (bool, error) { return has(e, id, CIDScore) }
+func (ScoreHandle) Has(e ecd.EngineReader, id eid.ID) (ok bool, err error) {
+	return has(e, id, CIDScore)
+}
 
 // Set records in b a set of the score of r to v.
-func (scoreHandle) Set(b *rt.Buffer, r rt.Ref, v ScoreValue) {
+func (ScoreHandle) Set(b *rt.Buffer, r rt.Ref, v ScoreValue) {
 	var a [SizeScore]byte
 	b.Set(r, CIDScore, v.Append(a[:0]))
 }
 
 // Unset records in b an unset of the score of r.
-func (scoreHandle) Unset(b *rt.Buffer, r rt.Ref) { b.Unset(r, CIDScore) }
-
-// CID returns CIDScore.
-func (scoreHandle) CID() ecd.CID { return CIDScore }
+func (ScoreHandle) Unset(b *rt.Buffer, r rt.Ref) { b.Unset(r, CIDScore) }
 
 // Pinned is the handle of the tag pinned: pinned by the user.
-var Pinned pinnedHandle
+var Pinned PinnedHandle
 
-// pinnedHandle reads and writes the tag pinned.
-type pinnedHandle struct{}
+// PinnedHandle reads and writes the tag pinned.
+type PinnedHandle struct{}
 
 // Has reports whether id holds the tag pinned. Absent answers false and nil; every other error of e is returned.
-func (pinnedHandle) Has(e ecd.Engine, id eid.ID) (bool, error) { return has(e, id, CIDPinned) }
+func (PinnedHandle) Has(e ecd.EngineReader, id eid.ID) (ok bool, err error) {
+	return has(e, id, CIDPinned)
+}
 
 // Add records in b an add of the tag pinned to r.
-func (pinnedHandle) Add(b *rt.Buffer, r rt.Ref) { b.Set(r, CIDPinned, nil) }
+func (PinnedHandle) Add(b *rt.Buffer, r rt.Ref) { b.Set(r, CIDPinned, nil) }
 
 // Remove records in b a removal of the tag pinned from r.
-func (pinnedHandle) Remove(b *rt.Buffer, r rt.Ref) { b.Unset(r, CIDPinned) }
-
-// CID returns CIDPinned.
-func (pinnedHandle) CID() ecd.CID { return CIDPinned }
+func (PinnedHandle) Remove(b *rt.Buffer, r rt.Ref) { b.Unset(r, CIDPinned) }
 
 // SesEntity is a whole entity of the kind ses: the value of each component the kind lists, in its order, and for
 // each optional one a Has field, true when the entity holds it; an absent optional component reads as its zero value.
@@ -690,15 +678,10 @@ func SpawnSes(b *rt.Buffer, v SesEntity) rt.Ref {
 
 // GetSes reads the whole entity id of the kind ses from e. An id of another kind answers an error that matches
 // ecd.ErrKind; an entity that lacks a required component answers false and nil; every other error of e is returned with false.
-func GetSes(e ecd.Engine, id eid.ID) (SesEntity, bool, error) {
-	var v SesEntity
+func GetSes(e ecd.EngineReader, id eid.ID) (v SesEntity, ok bool, err error) {
 	if id.System() != System || id.Kind() != CodeSes {
 		return v, false, fmt.Errorf("llm: GetSes: %v is not of the kind ses: %w", id, ecd.ErrKind)
 	}
-	var (
-		ok  bool
-		err error
-	)
 	if v.Session, ok, err = Session.Get(e, id); !ok || err != nil {
 		return SesEntity{}, false, err
 	}
@@ -710,13 +693,13 @@ func GetSes(e ecd.Engine, id eid.ID) (SesEntity, bool, error) {
 // whole. ids may be in any order and may repeat. An id of another kind answers an error that matches
 // ecd.ErrKind before any read; a stored value that does not decode answers an error that matches ecd.ErrValue
 // and names the entity and the component; every other error of v is returned.
-func ReadSes(v *ecd.View, ids []eid.ID) (map[eid.ID]SesEntity, error) {
+func ReadSes(v *ecd.View, ids []eid.ID) (m map[eid.ID]SesEntity, err error) {
 	for _, id := range ids {
 		if id.System() != System || id.Kind() != CodeSes {
 			return nil, fmt.Errorf("llm: ReadSes: %v is not of the kind ses: %w", id, ecd.ErrKind)
 		}
 	}
-	m := make(map[eid.ID]SesEntity, len(ids))
+	m = make(map[eid.ID]SesEntity, len(ids))
 	if err := readEntities(v, KindSes, ids, 1, memberSes, m); err != nil {
 		return nil, err
 	}
@@ -725,15 +708,15 @@ func ReadSes(v *ecd.View, ids []eid.ID) (map[eid.ID]SesEntity, error) {
 
 // ReadSesOne reads the whole entity id of the kind ses from the view v as ReadSes does, and returns the entity
 // and true; an entity that is not alive, or not whole, answers the zero SesEntity and false.
-func ReadSesOne(v *ecd.View, id eid.ID) (SesEntity, bool, error) {
+func ReadSesOne(v *ecd.View, id eid.ID) (x SesEntity, ok bool, err error) {
 	m, err := ReadSes(v, []eid.ID{id})
-	x, ok := m[id]
+	x, ok = m[id]
 	return x, ok, err
 }
 
 // memberSes decodes the row r into v when r holds a component that the kind ses lists, and reports whether it
 // does and whether that component is required.
-func memberSes(v *SesEntity, r *ecd.Row) (bool, bool, error) {
+func memberSes(v *SesEntity, r *ecd.Row) (listed, required bool, err error) {
 	switch r.CID {
 	case CIDSession:
 		return true, true, decodeMember(&v.Session, r.Value, "session")
@@ -764,15 +747,10 @@ func SpawnCnv(b *rt.Buffer, v CnvEntity) rt.Ref {
 
 // GetCnv reads the whole entity id of the kind cnv from e. An id of another kind answers an error that matches
 // ecd.ErrKind; an entity that lacks a required component answers false and nil; every other error of e is returned with false.
-func GetCnv(e ecd.Engine, id eid.ID) (CnvEntity, bool, error) {
-	var v CnvEntity
+func GetCnv(e ecd.EngineReader, id eid.ID) (v CnvEntity, ok bool, err error) {
 	if id.System() != System || id.Kind() != CodeCnv {
 		return v, false, fmt.Errorf("llm: GetCnv: %v is not of the kind cnv: %w", id, ecd.ErrKind)
 	}
-	var (
-		ok  bool
-		err error
-	)
 	if v.Turn, ok, err = Turn.Get(e, id); !ok || err != nil {
 		return CnvEntity{}, false, err
 	}
@@ -790,13 +768,13 @@ func GetCnv(e ecd.Engine, id eid.ID) (CnvEntity, bool, error) {
 // whole. ids may be in any order and may repeat. An id of another kind answers an error that matches
 // ecd.ErrKind before any read; a stored value that does not decode answers an error that matches ecd.ErrValue
 // and names the entity and the component; every other error of v is returned.
-func ReadCnv(v *ecd.View, ids []eid.ID) (map[eid.ID]CnvEntity, error) {
+func ReadCnv(v *ecd.View, ids []eid.ID) (m map[eid.ID]CnvEntity, err error) {
 	for _, id := range ids {
 		if id.System() != System || id.Kind() != CodeCnv {
 			return nil, fmt.Errorf("llm: ReadCnv: %v is not of the kind cnv: %w", id, ecd.ErrKind)
 		}
 	}
-	m := make(map[eid.ID]CnvEntity, len(ids))
+	m = make(map[eid.ID]CnvEntity, len(ids))
 	if err := readEntities(v, KindCnv, ids, 2, memberCnv, m); err != nil {
 		return nil, err
 	}
@@ -805,15 +783,15 @@ func ReadCnv(v *ecd.View, ids []eid.ID) (map[eid.ID]CnvEntity, error) {
 
 // ReadCnvOne reads the whole entity id of the kind cnv from the view v as ReadCnv does, and returns the entity
 // and true; an entity that is not alive, or not whole, answers the zero CnvEntity and false.
-func ReadCnvOne(v *ecd.View, id eid.ID) (CnvEntity, bool, error) {
+func ReadCnvOne(v *ecd.View, id eid.ID) (x CnvEntity, ok bool, err error) {
 	m, err := ReadCnv(v, []eid.ID{id})
-	x, ok := m[id]
+	x, ok = m[id]
 	return x, ok, err
 }
 
 // memberCnv decodes the row r into v when r holds a component that the kind cnv lists, and reports whether it
 // does and whether that component is required.
-func memberCnv(v *CnvEntity, r *ecd.Row) (bool, bool, error) {
+func memberCnv(v *CnvEntity, r *ecd.Row) (listed, required bool, err error) {
 	switch r.CID {
 	case CIDTurn:
 		return true, true, decodeMember(&v.Turn, r.Value, "turn")
@@ -852,15 +830,10 @@ func SpawnArc(b *rt.Buffer, v ArcEntity) rt.Ref {
 
 // GetArc reads the whole entity id of the kind arc from e. An id of another kind answers an error that matches
 // ecd.ErrKind; an entity that lacks a required component answers false and nil; every other error of e is returned with false.
-func GetArc(e ecd.Engine, id eid.ID) (ArcEntity, bool, error) {
-	var v ArcEntity
+func GetArc(e ecd.EngineReader, id eid.ID) (v ArcEntity, ok bool, err error) {
 	if id.System() != System || id.Kind() != CodeArc {
 		return v, false, fmt.Errorf("llm: GetArc: %v is not of the kind arc: %w", id, ecd.ErrKind)
 	}
-	var (
-		ok  bool
-		err error
-	)
 	if v.Turn, ok, err = Turn.Get(e, id); !ok || err != nil {
 		return ArcEntity{}, false, err
 	}
@@ -878,13 +851,13 @@ func GetArc(e ecd.Engine, id eid.ID) (ArcEntity, bool, error) {
 // whole. ids may be in any order and may repeat. An id of another kind answers an error that matches
 // ecd.ErrKind before any read; a stored value that does not decode answers an error that matches ecd.ErrValue
 // and names the entity and the component; every other error of v is returned.
-func ReadArc(v *ecd.View, ids []eid.ID) (map[eid.ID]ArcEntity, error) {
+func ReadArc(v *ecd.View, ids []eid.ID) (m map[eid.ID]ArcEntity, err error) {
 	for _, id := range ids {
 		if id.System() != System || id.Kind() != CodeArc {
 			return nil, fmt.Errorf("llm: ReadArc: %v is not of the kind arc: %w", id, ecd.ErrKind)
 		}
 	}
-	m := make(map[eid.ID]ArcEntity, len(ids))
+	m = make(map[eid.ID]ArcEntity, len(ids))
 	if err := readEntities(v, KindArc, ids, 1, memberArc, m); err != nil {
 		return nil, err
 	}
@@ -893,15 +866,15 @@ func ReadArc(v *ecd.View, ids []eid.ID) (map[eid.ID]ArcEntity, error) {
 
 // ReadArcOne reads the whole entity id of the kind arc from the view v as ReadArc does, and returns the entity
 // and true; an entity that is not alive, or not whole, answers the zero ArcEntity and false.
-func ReadArcOne(v *ecd.View, id eid.ID) (ArcEntity, bool, error) {
+func ReadArcOne(v *ecd.View, id eid.ID) (x ArcEntity, ok bool, err error) {
 	m, err := ReadArc(v, []eid.ID{id})
-	x, ok := m[id]
+	x, ok = m[id]
 	return x, ok, err
 }
 
 // memberArc decodes the row r into v when r holds a component that the kind arc lists, and reports whether it
 // does and whether that component is required.
-func memberArc(v *ArcEntity, r *ecd.Row) (bool, bool, error) {
+func memberArc(v *ArcEntity, r *ecd.Row) (listed, required bool, err error) {
 	switch r.CID {
 	case CIDTurn:
 		return true, true, decodeMember(&v.Turn, r.Value, "turn")
@@ -916,10 +889,10 @@ func memberArc(v *ArcEntity, r *ecd.Row) (bool, bool, error) {
 }
 
 // Billed is the declared query billed: turns with their usage, not pinned.
-var Billed billedQuery
+var Billed BilledQuery
 
-// billedQuery runs the query billed; its row is BilledRow.
-type billedQuery struct{}
+// BilledQuery runs the query billed; its row is BilledRow.
+type BilledQuery struct{}
 
 // BilledRow is a row of the query billed: a copy of each component of its "all" that holds a value.
 type BilledRow struct {
@@ -927,10 +900,10 @@ type BilledRow struct {
 	Usage UsageValue
 }
 
-// Iter runs the query billed and returns its answer as a sequence of each entity and its row, in the order of the
-// engine's answer. The query runs before Iter returns, so an error of e, ecd.ErrCold and ecd.ErrQuery among them,
+// All runs the query billed and returns its answer as a sequence of each entity and its row, in the order of the
+// engine's answer. The query runs before All returns, so an error of e, ecd.ErrCold and ecd.ErrQuery among them,
 // comes before any yield. A loop body that moves e panics with an *IterError at the next step.
-func (billedQuery) Iter(e ecd.Engine) (iter.Seq2[eid.ID, BilledRow], error) {
+func (BilledQuery) All(e ecd.EngineReader) (seq iter.Seq2[eid.ID, BilledRow], err error) {
 	return iterRows(e, QIDBilled, func(id eid.ID, r *BilledRow) error {
 		if err := readValue(e, id, CIDTurn, &r.Turn); err != nil {
 			return err
@@ -938,9 +911,6 @@ func (billedQuery) Iter(e ecd.Engine) (iter.Seq2[eid.ID, BilledRow], error) {
 		return readValue(e, id, CIDUsage, &r.Usage)
 	})
 }
-
-// QID returns QIDBilled.
-func (billedQuery) QID() ecd.QID { return QIDBilled }
 
 // readBuf holds the largest component value of the catalog, SizeUsage bytes. A read lends one to the engine,
 // which copies a component's value into it, so that the read allocates no copy of its own.
@@ -952,8 +922,8 @@ var readBufs = sync.Pool{New: func() any { return new(readBuf) }}
 
 // getValue reads the value of component c of id from e into a and returns its codec bytes. An error that matches
 // ecd.ErrAbsent answers nil, false and nil; every other error is returned with false.
-func getValue(e ecd.Engine, id eid.ID, c ecd.CID, a *readBuf) ([]byte, bool, error) {
-	b, err := e.Get(id, c, a[:0])
+func getValue(e ecd.EngineReader, id eid.ID, c ecd.CID, a *readBuf) (b []byte, ok bool, err error) {
+	b, err = e.Get(id, c, a[:0])
 	if errors.Is(err, ecd.ErrAbsent) {
 		return nil, false, nil
 	}
@@ -965,9 +935,9 @@ func getValue(e ecd.Engine, id eid.ID, c ecd.CID, a *readBuf) ([]byte, bool, err
 
 // has reports whether id holds component, tag or body c. An error that matches ecd.ErrAbsent answers false and nil.
 // The engine copies a component's value into a readBuf, which has lends and takes back.
-func has(e ecd.Engine, id eid.ID, c ecd.CID) (bool, error) {
+func has(e ecd.EngineReader, id eid.ID, c ecd.CID) (ok bool, err error) {
 	a := readBufs.Get().(*readBuf)
-	_, err := e.Get(id, c, a[:0])
+	_, err = e.Get(id, c, a[:0])
 	readBufs.Put(a)
 	switch {
 	case err == nil:
@@ -978,7 +948,7 @@ func has(e ecd.Engine, id eid.ID, c ecd.CID) (bool, error) {
 	return false, err
 }
 
-// IterError is the panic value of a sequence of Iter whose engine moved or failed during the loop. At is the engine's
+// IterError is the panic value of a sequence of All whose engine moved or failed during the loop. At is the engine's
 // At() when the query ran and Now its At() at the failing step; Err is the error of the step's read, or nil when the
 // engine moved.
 type IterError struct {
@@ -1003,7 +973,7 @@ func (e *IterError) Unwrap() error { return e.Err }
 // query runs before iterRows returns; each step panics with an *IterError when e has moved or read fails. A loop
 // declares its row once and zeroes it at each step: read takes its address, so a row declared in the step would
 // be allocated at every step.
-func iterRows[R any](e ecd.Engine, q ecd.QID, read func(id eid.ID, r *R) error) (iter.Seq2[eid.ID, R], error) {
+func iterRows[R any](e ecd.EngineReader, q ecd.QID, read func(id eid.ID, r *R) error) (seq iter.Seq2[eid.ID, R], err error) {
 	at := e.At()
 	var a ecd.Answer
 	if err := e.Query(q, nil, &a); err != nil {
@@ -1033,7 +1003,7 @@ type decoder[T any] interface {
 }
 
 // iterValues runs query q on e and returns a sequence of each entity of its answer and a copy of its component c.
-func iterValues[T any, P decoder[T]](e ecd.Engine, q ecd.QID, c ecd.CID) (iter.Seq2[eid.ID, T], error) {
+func iterValues[T any, P decoder[T]](e ecd.EngineReader, q ecd.QID, c ecd.CID) (seq iter.Seq2[eid.ID, T], err error) {
 	return iterRows(e, q, func(id eid.ID, v *T) error { return readValue[T, P](e, id, c, v) })
 }
 
@@ -1061,7 +1031,7 @@ func scanValues[T any, P decoder[T]](v *ecd.View, k ecd.Kind, c ecd.CID, after e
 
 // readValue reads component c of id from e into v through a readBuf, which it lends and takes back. Every error of
 // e, ecd.ErrAbsent among them, is returned.
-func readValue[T any, P decoder[T]](e ecd.Engine, id eid.ID, c ecd.CID, v *T) error {
+func readValue[T any, P decoder[T]](e ecd.EngineReader, id eid.ID, c ecd.CID, v *T) error {
 	a := readBufs.Get().(*readBuf)
 	b, err := e.Get(id, c, a[:0])
 	if err == nil {

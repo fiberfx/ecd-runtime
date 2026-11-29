@@ -19,7 +19,7 @@ func (p *printer) kindEntity(k Kind) {
 	var (
 		K        = upperFirst(k.Code)
 		ent      = K + "Entity"
-		eng      = p.q("ecd", "Engine")
+		eng      = p.q("ecd", "EngineReader")
 		id       = p.q("eid", "ID")
 		buf      = "*" + p.q("rt", "Buffer")
 		ref      = p.q("rt", "Ref")
@@ -75,8 +75,7 @@ func (p *printer) kindEntity(k Kind) {
 	}
 	p.cm("Get"+K+" reads the whole entity id of the kind "+k.Code+" from e. An id of another kind answers an error that matches",
 		p.q("ecd", "ErrKind")+"; "+absent+"; every other error of e is returned with false.")
-	p.w("func Get", K, "(e ", eng, ", id ", id, ") (", ent, ", bool, error) {\n",
-		"\tvar v ", ent, "\n")
+	p.w("func Get", K, "(e ", eng, ", id ", id, ") (v ", ent, ", ok bool, err error) {\n")
 	cond := "id.Kind() != Code" + K
 	if sysIs != "" {
 		cond = sysIs + " || " + cond
@@ -84,11 +83,6 @@ func (p *printer) kindEntity(k Kind) {
 	p.w("\tif ", cond, " {\n",
 		"\t\treturn v, false, fmt.Errorf(\"", p.c.Package, ": Get", K, ": %v is not of the kind ", k.Code, ": %w\", id, ", errKind, ")\n",
 		"\t}\n")
-	if required > 0 {
-		p.w("\tvar (\n\t\tok  bool\n\t\terr error\n\t)\n")
-	} else {
-		p.w("\tvar err error\n")
-	}
 	var has []string
 	for i, g := range names {
 		if k.Components[i].Optional {

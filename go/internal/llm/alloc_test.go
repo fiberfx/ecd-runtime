@@ -12,11 +12,11 @@ import (
 )
 
 // This file pins the allocations of the generated reads that lend a buffer of the pool readBufs to the engine, on the
-// model and on Jacquard: Has of a component that a resident entity holds, and one step of Iter of a marked handle and
+// model and on Jacquard: Has of a component that a resident entity holds, and one step of All of a marked handle and
 // of a declared query.
 //
 //	TestReadAllocs   Turn.Has of a resident entity's turn allocates 0 times (testing.AllocsPerRun), and so does a step
-//	                 of Turn.Iter and of Billed.Iter: the allocations of a loop over the allocN entities less those of
+//	                 of Turn.All and of Billed.All: the allocations of a loop over the allocN entities less those of
 //	                 a loop that stops after the first, over allocN-1. Skipped with the race detector, which drops
 //	                 pooled buffers at random.
 
@@ -81,7 +81,7 @@ func allocStep[V any](t *testing.T, name string, seq iter.Seq2[eid.ID, V]) float
 	return (all - one) / (allocN - 1)
 }
 
-// TestReadAllocs pins Has of a resident component and a step of Iter at 0 allocations on both engines.
+// TestReadAllocs pins Has of a resident component and a step of All at 0 allocations on both engines.
 func TestReadAllocs(t *testing.T) {
 	if raceEnabled {
 		t.Skip("the race detector drops pooled buffers at random")
@@ -107,19 +107,19 @@ func TestReadAllocs(t *testing.T) {
 				t.Errorf("Turn.Has of a resident entity allocates %v times, want 0", n)
 			}
 
-			turns, err := llm.Turn.Iter(en)
+			turns, err := llm.Turn.All(en)
 			if err != nil {
-				t.Fatalf("Turn.Iter: %v", err)
+				t.Fatalf("Turn.All: %v", err)
 			}
-			if n := allocStep(t, "Turn.Iter", turns); n != 0 {
-				t.Errorf("a step of Turn.Iter allocates %v times, want 0", n)
+			if n := allocStep(t, "Turn.All", turns); n != 0 {
+				t.Errorf("a step of Turn.All allocates %v times, want 0", n)
 			}
-			billed, err := llm.Billed.Iter(en)
+			billed, err := llm.Billed.All(en)
 			if err != nil {
-				t.Fatalf("Billed.Iter: %v", err)
+				t.Fatalf("Billed.All: %v", err)
 			}
-			if n := allocStep(t, "Billed.Iter", billed); n != 0 {
-				t.Errorf("a step of Billed.Iter allocates %v times, want 0", n)
+			if n := allocStep(t, "Billed.All", billed); n != 0 {
+				t.Errorf("a step of Billed.All allocates %v times, want 0", n)
 			}
 		})
 	}

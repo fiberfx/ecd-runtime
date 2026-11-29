@@ -439,7 +439,8 @@ func checkFields(p string, fields []Field, texts *[MaxTextN + 1]bool) ([]Refusal
 }
 
 // collisions registers the identifiers that the generated file declares at package level, in the order of the design,
-// the first holder winning, and refuses the name of each component and query whose identifier is already held. named
+// the first holder winning, and refuses the name of each component and query whose identifier is already held: among
+// them the exported types of the handles (GoName and "Handle") and of the declared queries (GoName and "Query"). named
 // and qnamed list the components and queries with a name that passed the earlier checks; texts marks the N of every
 // text[N] in the catalog.
 func collisions(c *Catalog, named, qnamed []int, texts *[MaxTextN + 1]bool) []Refusal {
@@ -481,7 +482,7 @@ func collisions(c *Catalog, named, qnamed []int, texts *[MaxTextN + 1]bool) []Re
 	for _, i := range order {
 		comp := &c.Components[i]
 		g := GoName(comp.Name)
-		ids := []string{"CID" + g, g}
+		ids := []string{"CID" + g, g, g + "Handle"}
 		switch comp.Form {
 		case "component":
 			ids = append(ids, "Size"+g, g+"Value")
@@ -513,7 +514,7 @@ func collisions(c *Catalog, named, qnamed []int, texts *[MaxTextN + 1]bool) []Re
 		q := &c.Queries[i]
 		g := GoName(q.Name)
 		clash := ""
-		for _, id := range []string{"QID" + g, g, g + "Row"} {
+		for _, id := range []string{"QID" + g, g, g + "Row", g + "Query"} {
 			if !hold(id) && clash == "" {
 				clash = id
 			}

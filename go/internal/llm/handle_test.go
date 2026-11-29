@@ -14,15 +14,13 @@ import (
 
 // handleReader is the read side of a generated handle of a component whose value type is T.
 type handleReader[T comparable] interface {
-	Get(e ecd.Engine, id eid.ID) (T, bool, error)
-	Has(e ecd.Engine, id eid.ID) (bool, error)
-	CID() ecd.CID
+	Get(e ecd.EngineReader, id eid.ID) (T, bool, error)
+	Has(e ecd.EngineReader, id eid.ID) (bool, error)
 }
 
 // handleHaser is the read side of a generated handle of a tag.
 type handleHaser interface {
-	Has(e ecd.Engine, id eid.ID) (bool, error)
-	CID() ecd.CID
+	Has(e ecd.EngineReader, id eid.ID) (bool, error)
 }
 
 // handleValues are the values a spawn writes: the first good vector of each component of the codec test.
@@ -77,7 +75,7 @@ func handleFlush(t *testing.T, h *harness) {
 }
 
 // handleRead checks that the handle answers want, true and nil for id, that its Has answers true and nil, and that
-// its CID is cid.
+// e holds component cid of id, the handle's CID constant.
 func handleRead[T comparable, H handleReader[T]](t *testing.T, name string, h H, e ecd.Engine, id eid.ID, want T, cid ecd.CID) {
 	t.Helper()
 	got, ok, err := h.Get(e, id)
@@ -88,8 +86,8 @@ func handleRead[T comparable, H handleReader[T]](t *testing.T, name string, h H,
 	if err != nil || !has {
 		t.Errorf("%s.Has = %v, %v; want true, nil", name, has, err)
 	}
-	if h.CID() != cid {
-		t.Errorf("%s.CID = %d, want %d", name, h.CID(), cid)
+	if _, err := e.Get(id, cid, nil); err != nil {
+		t.Errorf("Get of %s's CID %d = %v; want nil", name, cid, err)
 	}
 }
 
@@ -139,15 +137,16 @@ func handleIsMiss(t *testing.T, name string, err error) {
 	}
 }
 
-// handleTag checks that the handle of a tag answers want and nil for id from Has, and that its CID is cid.
+// handleTag checks that the handle of a tag answers want and nil for id from Has, and that e holds tag cid, the
+// handle's CID constant, of id exactly when want is true.
 func handleTag(t *testing.T, name string, h handleHaser, e ecd.Engine, id eid.ID, want bool, cid ecd.CID) {
 	t.Helper()
 	has, err := h.Has(e, id)
 	if err != nil || has != want {
 		t.Errorf("%s.Has = %v, %v; want %v, nil", name, has, err, want)
 	}
-	if h.CID() != cid {
-		t.Errorf("%s.CID = %d, want %d", name, h.CID(), cid)
+	if _, err := e.Get(id, cid, nil); (err == nil) != want {
+		t.Errorf("Get of %s's CID %d = %v; want the tag held %v", name, cid, err, want)
 	}
 }
 

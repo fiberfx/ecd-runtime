@@ -96,7 +96,7 @@ func itCheck[V comparable](t *testing.T, w itWorld, order []int, row func(i int)
 	}
 }
 
-// TestIter runs the handle query Turn and the declared query Billed through the sequence of Iter, against package
+// TestIter runs the handle query Turn and the declared query Billed through the sequence of All, against package
 // ecr alone. The model and Jacquard both answer the query in the order of their eids.
 func TestIter(t *testing.T) {
 	for _, ec := range []struct {
@@ -115,32 +115,32 @@ func TestIter(t *testing.T) {
 	}
 }
 
-// itTurn requires Turn.Iter to yield the five entities that hold a turn, in the order of their eids, each with its own
+// itTurn requires Turn.All to yield the five entities that hold a turn, in the order of their eids, each with its own
 // turn, and not the session that holds one.
 func itTurn(t *testing.T, open func(*ecr.Catalog) (ecr.Engine, error)) {
 	h := newHarness(t, open)
 	w := itPopulate(t, h)
 
-	seq, err := Turn.Iter(h.eng)
+	seq, err := Turn.All(h.eng)
 	if err != nil {
-		t.Fatalf("Turn.Iter: %v", err)
+		t.Fatalf("Turn.All: %v", err)
 	}
 	ids, rows := itCollect(seq)
 	itCheck(t, w, itOrder(w, 0, 1, 2, 3, 4), func(i int) TurnValue { return w.turns[i] }, ids, rows)
 	if slices.Contains(ids, w.ses) {
-		t.Errorf("Turn.Iter yielded the session %v, a Touched kind that no query answers", w.ses)
+		t.Errorf("Turn.All yielded the session %v, a Touched kind that no query answers", w.ses)
 	}
 }
 
-// itBilled requires Billed.Iter to yield the first, second and fourth entity, in the order of their eids, each with its
+// itBilled requires Billed.All to yield the first, second and fourth entity, in the order of their eids, each with its
 // turn and its usage: the third holds no usage and the fifth is pinned.
 func itBilled(t *testing.T, open func(*ecr.Catalog) (ecr.Engine, error)) {
 	h := newHarness(t, open)
 	w := itPopulate(t, h)
 
-	seq, err := Billed.Iter(h.eng)
+	seq, err := Billed.All(h.eng)
 	if err != nil {
-		t.Fatalf("Billed.Iter: %v", err)
+		t.Fatalf("Billed.All: %v", err)
 	}
 	ids, rows := itCollect(seq)
 	itCheck(t, w, itOrder(w, 0, 1, 3), func(i int) BilledRow { return BilledRow{Turn: w.turns[i], Usage: w.usage} }, ids, rows)
@@ -154,12 +154,12 @@ func itCold(t *testing.T, open func(*ecr.Catalog) (ecr.Engine, error)) {
 		t.Fatalf("open: %v", err)
 	}
 	t.Cleanup(func() { en.Close() })
-	turns, err := Turn.Iter(en)
+	turns, err := Turn.All(en)
 	if !errors.Is(err, ecr.ErrCold) {
-		t.Fatalf("Turn.Iter on an engine with no Hydrate: err = %v, want ErrCold", err)
+		t.Fatalf("Turn.All on an engine with no Hydrate: err = %v, want ErrCold", err)
 	}
 	if turns != nil {
-		t.Fatalf("Turn.Iter on an engine with no Hydrate answered a sequence with its error")
+		t.Fatalf("Turn.All on an engine with no Hydrate answered a sequence with its error")
 	}
 
 	cat := Catalog()
@@ -169,25 +169,25 @@ func itCold(t *testing.T, open func(*ecr.Catalog) (ecr.Engine, error)) {
 		t.Fatalf("open of a catalog with no query: %v", err)
 	}
 	t.Cleanup(func() { en2.Close() })
-	billed, err := Billed.Iter(en2)
+	billed, err := Billed.All(en2)
 	if !errors.Is(err, ecr.ErrQuery) {
-		t.Fatalf("Billed.Iter on a catalog with no query: err = %v, want ErrQuery", err)
+		t.Fatalf("Billed.All on a catalog with no query: err = %v, want ErrQuery", err)
 	}
 	if billed != nil {
-		t.Fatalf("Billed.Iter on a catalog with no query answered a sequence with its error")
+		t.Fatalf("Billed.All on a catalog with no query answered a sequence with its error")
 	}
 }
 
-// itMoved requires the loop of Turn.Iter, whose body commits a spawn, to panic at the next step with an *IterError that
+// itMoved requires the loop of Turn.All, whose body commits a spawn, to panic at the next step with an *IterError that
 // names the query, the seq it ran at and the seq it found, and to run its body once.
 func itMoved(t *testing.T, open func(*ecr.Catalog) (ecr.Engine, error)) {
 	h := newHarness(t, open)
 	itPopulate(t, h)
 	at := h.eng.At()
 
-	seq, err := Turn.Iter(h.eng)
+	seq, err := Turn.All(h.eng)
 	if err != nil {
-		t.Fatalf("Turn.Iter: %v", err)
+		t.Fatalf("Turn.All: %v", err)
 	}
 	steps := 0
 	func() {

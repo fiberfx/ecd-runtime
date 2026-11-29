@@ -12,12 +12,12 @@ import (
 )
 
 // System is the system of the catalog.
-var System = ecr.MustCode("lsn")
+const System ecr.Code = 0x4713 // "lsn"
 
 // The codes of the kinds of the catalog.
-var (
-	CodeEch = ecr.MustCode("ech")
-	CodeDrf = ecr.MustCode("drf")
+const (
+	CodeEch ecr.Code = 0x290d // "ech"
+	CodeDrf ecr.Code = 0x26eb // "drf"
 )
 
 // The kinds of the catalog.
@@ -82,8 +82,7 @@ type Text64 struct {
 
 // NewText64 returns s as a Text64. A string of more than 64 bytes is refused with an error that matches
 // ecr.ErrValue.
-func NewText64(s string) (Text64, error) {
-	var t Text64
+func NewText64(s string) (t Text64, err error) {
 	if len(s) > len(t.b) {
 		return Text64{}, fmt.Errorf("%w: Text64: %d bytes, at most %d", ecr.ErrValue, len(s), len(t.b))
 	}
@@ -150,15 +149,14 @@ func decodeText(dst []byte, n *uint8, b []byte, name string) error {
 }
 
 // Title is the handle of the component title: the title of a lesson.
-var Title titleHandle
+var Title TitleHandle
 
-// titleHandle reads and writes the component title; its value is TitleValue.
-type titleHandle struct{}
+// TitleHandle reads and writes the component title; its value is TitleValue.
+type TitleHandle struct{}
 
 // Get returns a copy of the title of id. An entity or component that e reports absent answers false and nil;
 // every other error of e, ecr.ErrMiss and ecr.ErrCold among them, is returned with false.
-func (titleHandle) Get(e ecr.Engine, id ecr.ID) (TitleValue, bool, error) {
-	var v TitleValue
+func (TitleHandle) Get(e ecr.EngineReader, id ecr.ID) (v TitleValue, ok bool, err error) {
 	a := readBufs.Get().(*readBuf)
 	b, ok, err := getValue(e, id, CIDTitle, a)
 	if ok {
@@ -170,40 +168,41 @@ func (titleHandle) Get(e ecr.Engine, id ecr.ID) (TitleValue, bool, error) {
 }
 
 // Has reports whether id holds the title. Absent answers false and nil; every other error of e is returned.
-func (titleHandle) Has(e ecr.Engine, id ecr.ID) (bool, error) { return has(e, id, CIDTitle) }
+func (TitleHandle) Has(e ecr.EngineReader, id ecr.ID) (ok bool, err error) {
+	return has(e, id, CIDTitle)
+}
 
 // Set records in b a set of the title of r to v.
-func (titleHandle) Set(b *ecr.Buffer, r ecr.Ref, v TitleValue) {
+func (TitleHandle) Set(b *ecr.Buffer, r ecr.Ref, v TitleValue) {
 	var a [SizeTitle]byte
 	b.Set(r, CIDTitle, v.Append(a[:0]))
 }
 
 // Unset records in b an unset of the title of r.
-func (titleHandle) Unset(b *ecr.Buffer, r ecr.Ref) { b.Unset(r, CIDTitle) }
-
-// CID returns CIDTitle.
-func (titleHandle) CID() ecr.CID { return CIDTitle }
+func (TitleHandle) Unset(b *ecr.Buffer, r ecr.Ref) { b.Unset(r, CIDTitle) }
 
 // LessonText is the handle of the body lesson_text: the text of a lesson.
-var LessonText lessonTextHandle
+var LessonText LessonTextHandle
 
-// lessonTextHandle reads and writes the body lesson_text: a value of at most CapLessonText bytes, which the
+// LessonTextHandle reads and writes the body lesson_text: a value of at most CapLessonText bytes, which the
 // store holds whole and no engine holds.
-type lessonTextHandle struct{}
+type LessonTextHandle struct{}
 
 // Get returns a copy of the lesson_text of id, read from the view v at v.Seq(). An entity that holds no
 // lesson_text answers nil, false and nil; every other error of v is returned.
-func (lessonTextHandle) Get(v *ecr.View, id ecr.ID) ([]byte, bool, error) {
+func (LessonTextHandle) Get(v *ecr.View, id ecr.ID) (b []byte, ok bool, err error) {
 	return v.Body(id, CIDLessonText, nil)
 }
 
 // Has reports whether id holds the lesson_text, from the presence that e keeps. Absent answers false and nil;
 // every other error of e is returned.
-func (lessonTextHandle) Has(e ecr.Engine, id ecr.ID) (bool, error) { return has(e, id, CIDLessonText) }
+func (LessonTextHandle) Has(e ecr.EngineReader, id ecr.ID) (ok bool, err error) {
+	return has(e, id, CIDLessonText)
+}
 
 // Set records in b a set of the lesson_text of r to a copy of v. A v of more than CapLessonText bytes is
 // refused with an error that matches ecr.ErrValue, and nothing is recorded.
-func (lessonTextHandle) Set(b *ecr.Buffer, r ecr.Ref, v []byte) error {
+func (LessonTextHandle) Set(b *ecr.Buffer, r ecr.Ref, v []byte) error {
 	if len(v) > CapLessonText {
 		return errCap("lesson_text", len(v), CapLessonText)
 	}
@@ -212,36 +211,35 @@ func (lessonTextHandle) Set(b *ecr.Buffer, r ecr.Ref, v []byte) error {
 }
 
 // SetString records in b a set of the lesson_text of r to the bytes of s, as Set does.
-func (h lessonTextHandle) SetString(b *ecr.Buffer, r ecr.Ref, s string) error {
+func (h LessonTextHandle) SetString(b *ecr.Buffer, r ecr.Ref, s string) error {
 	return h.Set(b, r, []byte(s))
 }
 
 // Unset records in b an unset of the lesson_text of r.
-func (lessonTextHandle) Unset(b *ecr.Buffer, r ecr.Ref) { b.Unset(r, CIDLessonText) }
-
-// CID returns CIDLessonText.
-func (lessonTextHandle) CID() ecr.CID { return CIDLessonText }
+func (LessonTextHandle) Unset(b *ecr.Buffer, r ecr.Ref) { b.Unset(r, CIDLessonText) }
 
 // Figures is the handle of the body figures: the figures of a lesson, as JSON.
-var Figures figuresHandle
+var Figures FiguresHandle
 
-// figuresHandle reads and writes the body figures: a value of at most CapFigures bytes, which the store holds
+// FiguresHandle reads and writes the body figures: a value of at most CapFigures bytes, which the store holds
 // whole and no engine holds.
-type figuresHandle struct{}
+type FiguresHandle struct{}
 
 // Get returns a copy of the figures of id, read from the view v at v.Seq(). An entity that holds no figures
 // answers nil, false and nil; every other error of v is returned.
-func (figuresHandle) Get(v *ecr.View, id ecr.ID) ([]byte, bool, error) {
+func (FiguresHandle) Get(v *ecr.View, id ecr.ID) (b []byte, ok bool, err error) {
 	return v.Body(id, CIDFigures, nil)
 }
 
 // Has reports whether id holds the figures, from the presence that e keeps. Absent answers false and nil; every
 // other error of e is returned.
-func (figuresHandle) Has(e ecr.Engine, id ecr.ID) (bool, error) { return has(e, id, CIDFigures) }
+func (FiguresHandle) Has(e ecr.EngineReader, id ecr.ID) (ok bool, err error) {
+	return has(e, id, CIDFigures)
+}
 
 // Set records in b a set of the figures of r to a copy of v. A v of more than CapFigures bytes is refused with
 // an error that matches ecr.ErrValue, and nothing is recorded.
-func (figuresHandle) Set(b *ecr.Buffer, r ecr.Ref, v []byte) error {
+func (FiguresHandle) Set(b *ecr.Buffer, r ecr.Ref, v []byte) error {
 	if len(v) > CapFigures {
 		return errCap("figures", len(v), CapFigures)
 	}
@@ -250,33 +248,29 @@ func (figuresHandle) Set(b *ecr.Buffer, r ecr.Ref, v []byte) error {
 }
 
 // SetString records in b a set of the figures of r to the bytes of s, as Set does.
-func (h figuresHandle) SetString(b *ecr.Buffer, r ecr.Ref, s string) error {
+func (h FiguresHandle) SetString(b *ecr.Buffer, r ecr.Ref, s string) error {
 	return h.Set(b, r, []byte(s))
 }
 
 // Unset records in b an unset of the figures of r.
-func (figuresHandle) Unset(b *ecr.Buffer, r ecr.Ref) { b.Unset(r, CIDFigures) }
-
-// CID returns CIDFigures.
-func (figuresHandle) CID() ecr.CID { return CIDFigures }
+func (FiguresHandle) Unset(b *ecr.Buffer, r ecr.Ref) { b.Unset(r, CIDFigures) }
 
 // Done is the handle of the tag done: read to the end.
-var Done doneHandle
+var Done DoneHandle
 
-// doneHandle reads and writes the tag done.
-type doneHandle struct{}
+// DoneHandle reads and writes the tag done.
+type DoneHandle struct{}
 
 // Has reports whether id holds the tag done. Absent answers false and nil; every other error of e is returned.
-func (doneHandle) Has(e ecr.Engine, id ecr.ID) (bool, error) { return has(e, id, CIDDone) }
+func (DoneHandle) Has(e ecr.EngineReader, id ecr.ID) (ok bool, err error) {
+	return has(e, id, CIDDone)
+}
 
 // Add records in b an add of the tag done to r.
-func (doneHandle) Add(b *ecr.Buffer, r ecr.Ref) { b.Set(r, CIDDone, nil) }
+func (DoneHandle) Add(b *ecr.Buffer, r ecr.Ref) { b.Set(r, CIDDone, nil) }
 
 // Remove records in b a removal of the tag done from r.
-func (doneHandle) Remove(b *ecr.Buffer, r ecr.Ref) { b.Unset(r, CIDDone) }
-
-// CID returns CIDDone.
-func (doneHandle) CID() ecr.CID { return CIDDone }
+func (DoneHandle) Remove(b *ecr.Buffer, r ecr.Ref) { b.Unset(r, CIDDone) }
 
 // EchEntity is a whole entity of the kind ech: the value of each component the kind lists, in its order, and for
 // each optional one a Has field, true when the entity holds it; an absent optional component reads as its zero value.
@@ -294,15 +288,10 @@ func SpawnEch(b *ecr.Buffer, v EchEntity) ecr.Ref {
 
 // GetEch reads the whole entity id of the kind ech from e. An id of another kind answers an error that matches
 // ecr.ErrKind; an entity that lacks a required component answers false and nil; every other error of e is returned with false.
-func GetEch(e ecr.Engine, id ecr.ID) (EchEntity, bool, error) {
-	var v EchEntity
+func GetEch(e ecr.EngineReader, id ecr.ID) (v EchEntity, ok bool, err error) {
 	if id.System() != System || id.Kind() != CodeEch {
 		return v, false, fmt.Errorf("lesson: GetEch: %v is not of the kind ech: %w", id, ecr.ErrKind)
 	}
-	var (
-		ok  bool
-		err error
-	)
 	if v.Title, ok, err = Title.Get(e, id); !ok || err != nil {
 		return EchEntity{}, false, err
 	}
@@ -314,13 +303,13 @@ func GetEch(e ecr.Engine, id ecr.ID) (EchEntity, bool, error) {
 // whole. ids may be in any order and may repeat. An id of another kind answers an error that matches
 // ecr.ErrKind before any read; a stored value that does not decode answers an error that matches ecr.ErrValue
 // and names the entity and the component; every other error of v is returned.
-func ReadEch(v *ecr.View, ids []ecr.ID) (map[ecr.ID]EchEntity, error) {
+func ReadEch(v *ecr.View, ids []ecr.ID) (m map[ecr.ID]EchEntity, err error) {
 	for _, id := range ids {
 		if id.System() != System || id.Kind() != CodeEch {
 			return nil, fmt.Errorf("lesson: ReadEch: %v is not of the kind ech: %w", id, ecr.ErrKind)
 		}
 	}
-	m := make(map[ecr.ID]EchEntity, len(ids))
+	m = make(map[ecr.ID]EchEntity, len(ids))
 	if err := readEntities(v, KindEch, ids, 1, memberEch, m); err != nil {
 		return nil, err
 	}
@@ -329,15 +318,15 @@ func ReadEch(v *ecr.View, ids []ecr.ID) (map[ecr.ID]EchEntity, error) {
 
 // ReadEchOne reads the whole entity id of the kind ech from the view v as ReadEch does, and returns the entity
 // and true; an entity that is not alive, or not whole, answers the zero EchEntity and false.
-func ReadEchOne(v *ecr.View, id ecr.ID) (EchEntity, bool, error) {
+func ReadEchOne(v *ecr.View, id ecr.ID) (x EchEntity, ok bool, err error) {
 	m, err := ReadEch(v, []ecr.ID{id})
-	x, ok := m[id]
+	x, ok = m[id]
 	return x, ok, err
 }
 
 // memberEch decodes the row r into v when r holds a component that the kind ech lists, and reports whether it
 // does and whether that component is required.
-func memberEch(v *EchEntity, r *ecr.Row) (bool, bool, error) {
+func memberEch(v *EchEntity, r *ecr.Row) (listed, required bool, err error) {
 	switch r.CID {
 	case CIDTitle:
 		return true, true, decodeMember(&v.Title, r.Value, "title")
@@ -346,48 +335,42 @@ func memberEch(v *EchEntity, r *ecr.Row) (bool, bool, error) {
 }
 
 // Titled is the declared query titled: the entities with a title.
-var Titled titledQuery
+var Titled TitledQuery
 
-// titledQuery runs the query titled; its row is TitledRow.
-type titledQuery struct{}
+// TitledQuery runs the query titled; its row is TitledRow.
+type TitledQuery struct{}
 
 // TitledRow is a row of the query titled: a copy of each component of its "all" that holds a value.
 type TitledRow struct {
 	Title TitleValue
 }
 
-// Iter runs the query titled and returns its answer as a sequence of each entity and its row, in the order of the
-// engine's answer. The query runs before Iter returns, so an error of e, ecr.ErrCold and ecr.ErrQuery among them,
+// All runs the query titled and returns its answer as a sequence of each entity and its row, in the order of the
+// engine's answer. The query runs before All returns, so an error of e, ecr.ErrCold and ecr.ErrQuery among them,
 // comes before any yield. A loop body that moves e panics with an *IterError at the next step.
-func (titledQuery) Iter(e ecr.Engine) (iter.Seq2[ecr.ID, TitledRow], error) {
+func (TitledQuery) All(e ecr.EngineReader) (seq iter.Seq2[ecr.ID, TitledRow], err error) {
 	return iterRows(e, QIDTitled, func(id ecr.ID, r *TitledRow) error {
 		return readValue(e, id, CIDTitle, &r.Title)
 	})
 }
 
-// QID returns QIDTitled.
-func (titledQuery) QID() ecr.QID { return QIDTitled }
-
 // Untitled is the declared query untitled: the entities with no title, those with bodies only among them.
-var Untitled untitledQuery
+var Untitled UntitledQuery
 
-// untitledQuery runs the query untitled; its row is UntitledRow.
-type untitledQuery struct{}
+// UntitledQuery runs the query untitled; its row is UntitledRow.
+type UntitledQuery struct{}
 
 // UntitledRow is a row of the query untitled: a copy of each component of its "all" that holds a value.
 type UntitledRow struct{}
 
-// Iter runs the query untitled and returns its answer as a sequence of each entity and its row, in the order of the
-// engine's answer. The query runs before Iter returns, so an error of e, ecr.ErrCold and ecr.ErrQuery among them,
+// All runs the query untitled and returns its answer as a sequence of each entity and its row, in the order of the
+// engine's answer. The query runs before All returns, so an error of e, ecr.ErrCold and ecr.ErrQuery among them,
 // comes before any yield. A loop body that moves e panics with an *IterError at the next step.
-func (untitledQuery) Iter(e ecr.Engine) (iter.Seq2[ecr.ID, UntitledRow], error) {
+func (UntitledQuery) All(e ecr.EngineReader) (seq iter.Seq2[ecr.ID, UntitledRow], err error) {
 	return iterRows(e, QIDUntitled, func(id ecr.ID, r *UntitledRow) error {
 		return nil
 	})
 }
-
-// QID returns QIDUntitled.
-func (untitledQuery) QID() ecr.QID { return QIDUntitled }
 
 // readBuf holds the largest component value of the catalog, SizeTitle bytes. A read lends one to the engine,
 // which copies a component's value into it, so that the read allocates no copy of its own.
@@ -399,8 +382,8 @@ var readBufs = sync.Pool{New: func() any { return new(readBuf) }}
 
 // getValue reads the value of component c of id from e into a and returns its codec bytes. An error that matches
 // ecr.ErrAbsent answers nil, false and nil; every other error is returned with false.
-func getValue(e ecr.Engine, id ecr.ID, c ecr.CID, a *readBuf) ([]byte, bool, error) {
-	b, err := e.Get(id, c, a[:0])
+func getValue(e ecr.EngineReader, id ecr.ID, c ecr.CID, a *readBuf) (b []byte, ok bool, err error) {
+	b, err = e.Get(id, c, a[:0])
 	if errors.Is(err, ecr.ErrAbsent) {
 		return nil, false, nil
 	}
@@ -412,9 +395,9 @@ func getValue(e ecr.Engine, id ecr.ID, c ecr.CID, a *readBuf) ([]byte, bool, err
 
 // has reports whether id holds component, tag or body c. An error that matches ecr.ErrAbsent answers false and nil.
 // The engine copies a component's value into a readBuf, which has lends and takes back.
-func has(e ecr.Engine, id ecr.ID, c ecr.CID) (bool, error) {
+func has(e ecr.EngineReader, id ecr.ID, c ecr.CID) (ok bool, err error) {
 	a := readBufs.Get().(*readBuf)
-	_, err := e.Get(id, c, a[:0])
+	_, err = e.Get(id, c, a[:0])
 	readBufs.Put(a)
 	switch {
 	case err == nil:
@@ -425,7 +408,7 @@ func has(e ecr.Engine, id ecr.ID, c ecr.CID) (bool, error) {
 	return false, err
 }
 
-// IterError is the panic value of a sequence of Iter whose engine moved or failed during the loop. At is the engine's
+// IterError is the panic value of a sequence of All whose engine moved or failed during the loop. At is the engine's
 // At() when the query ran and Now its At() at the failing step; Err is the error of the step's read, or nil when the
 // engine moved.
 type IterError struct {
@@ -450,7 +433,7 @@ func (e *IterError) Unwrap() error { return e.Err }
 // query runs before iterRows returns; each step panics with an *IterError when e has moved or read fails. A loop
 // declares its row once and zeroes it at each step: read takes its address, so a row declared in the step would
 // be allocated at every step.
-func iterRows[R any](e ecr.Engine, q ecr.QID, read func(id ecr.ID, r *R) error) (iter.Seq2[ecr.ID, R], error) {
+func iterRows[R any](e ecr.EngineReader, q ecr.QID, read func(id ecr.ID, r *R) error) (seq iter.Seq2[ecr.ID, R], err error) {
 	at := e.At()
 	var a ecr.Answer
 	if err := e.Query(q, nil, &a); err != nil {
@@ -481,7 +464,7 @@ type decoder[T any] interface {
 
 // readValue reads component c of id from e into v through a readBuf, which it lends and takes back. Every error of
 // e, ecr.ErrAbsent among them, is returned.
-func readValue[T any, P decoder[T]](e ecr.Engine, id ecr.ID, c ecr.CID, v *T) error {
+func readValue[T any, P decoder[T]](e ecr.EngineReader, id ecr.ID, c ecr.CID, v *T) error {
 	a := readBufs.Get().(*readBuf)
 	b, err := e.Get(id, c, a[:0])
 	if err == nil {
