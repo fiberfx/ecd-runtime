@@ -32,11 +32,20 @@
 #   R35-U10  TestUpgrade/R35-U10 passes: a crash injected before each of the four renames (-shm, -wal, the file, the
 #            swap), on a store with a deed in its -wal file only: the next Upgrade finishes with every deed (k 1, 4)
 #            or refuses naming the backup's files (k 2, 3), and never opens a file beside a log not its own
-#   R35-U10p plant: the old file is renamed before its -shm and -wal files (sqlite/upgrade.go; U10)
+#   R35-U10p plant: the rename order puts the old file before its -shm and -wal files (sqlite/upgrade.go; U10, at k 2,
+#            whose next Upgrade finds the path missing beside the old log: the order's fault, not a missing file)
 #   R35-U11  TestUpgrade/R35-U11 passes: a store whose deed of seq 2 lives only in its -wal file upgrades to Seq 2,
 #            and the backup read through OpenReader with its -wal file answers seq 2 too
 #   R35-U12  TestUpgrade/R35-U12 passes: OpenReader of a file that is not SQLite (SQLITE_NOTADB) matches ErrSchema
 #   R35-U13  TestUpgrade/R35-U13 passes: an empty store of version 2 upgrades, From 2, Seq 0
+#   R35-U14  TestUpgrade/R35-U14 passes: a rename's error that is no crash (k 2, 3, 4) reverses the renames done: the
+#            file of version 2 back with its -wal and -shm files, nothing at the backup's names, the next Upgrade whole
+#   R35-U14p plant: the reversal is skipped (sqlite/upgrade.go; U14)
+#   R35-U15  TestUpgrade/R35-U15 passes: a -wal file that an OpenReader makes at the path's name during the move, before
+#            the swap or before the open, is refused naming it, the files left as they are
+#   R35-U15p plant: no check of the path's -wal and -shm files before the swap (sqlite/upgrade.go; U15)
+#   R35-U16  TestUpgrade/R35-U16 passes: a stopped move whose "<path>.rebuild-wal" is not empty is refused, naming it
+#   R35-U16p plant: recovery does not check "<path>.rebuild-wal" (sqlite/upgrade.go; U16)
 #   R35-U8   TestRebuild (go/sqlite) rc=0: sqlite.Rebuild's rows R30-05 to R30-09s hold over the shared helper
 #   R35-U9   TestOpenHeld (go/ecr) rc=0: the facade's test files compile, ecr.UpgradeStore among them, typed as
 #            sqlite.Upgrade over ecr's aliases (go/ecr/upgrade_test.go)
@@ -83,7 +92,7 @@ r35u_plant() {
 }
 
 r35u_files="sqlite/upgrade.go sqlite/upgrade_test.go sqlite/upgrade_export_test.go sqlite/rebuild.go sqlite/reader.go
-sqlite/errors.go ecr/ecr.go ecr/upgrade_test.go"
+sqlite/errors.go sqlite/store.go sqlite/doc.go sqlite/schema_test.go ecr/ecr.go ecr/upgrade_test.go"
 if sel R35-U0 r35u; then
   if [ $HAVE_GO -eq 0 ]; then say R35-U0 "gofmt -l of car U's files lists no file" "go not on PATH" CNM
   else
@@ -131,10 +140,19 @@ r35u_sub R35-U6 "TestUpgrade/R35-U6 passes: a second Upgrade rebuilds nothing" R
 r35u_sub R35-U7 "TestUpgrade/R35-U7 passes, not skipped: an Upgrade through a symlink moves the real file" R35-U7
 r35u_sub R35-U10 "TestUpgrade/R35-U10 passes: a crash at each rename is finished or named" R35-U10
 r35u_plant R35-U10p "TestUpgrade/R35-U10 fails on the plant" sqlite . TestUpgrade R35-U10 sqlite/upgrade.go \
-  's/{real + "-shm", bak + "-shm", true},/{real, bak, false},/'
+  's/order := \[\.\.\.\]int{0, 1, 2, 3}/order := [...]int{2, 0, 1, 3}/'
 r35u_sub R35-U11 "TestUpgrade/R35-U11 passes: deeds in the -wal file only are kept, in the store and the backup" R35-U11
 r35u_sub R35-U12 "TestUpgrade/R35-U12 passes: OpenReader of a file that is not SQLite matches ErrSchema" R35-U12
 r35u_sub R35-U13 "TestUpgrade/R35-U13 passes: an empty store of version 2 upgrades at seq 0" R35-U13
+r35u_sub R35-U14 "TestUpgrade/R35-U14 passes: a rename's error reverses the renames done" R35-U14
+r35u_plant R35-U14p "TestUpgrade/R35-U14 fails on the plant" sqlite . TestUpgrade R35-U14 sqlite/upgrade.go \
+  's/for j := len(done) - 1; j >= 0; j-- {/for j := -1; j >= 0; j-- {/'
+r35u_sub R35-U15 "TestUpgrade/R35-U15 passes: a -wal file made during the move is refused" R35-U15
+r35u_plant R35-U15p "TestUpgrade/R35-U15 fails on the plant" sqlite . TestUpgrade R35-U15 sqlite/upgrade.go \
+  's/if st\.from == tmp {/if st.from == "" {/'
+r35u_sub R35-U16 "TestUpgrade/R35-U16 passes: a rebuilt store with a -wal file is not finished" R35-U16
+r35u_plant R35-U16p "TestUpgrade/R35-U16 fails on the plant" sqlite . TestUpgrade R35-U16 sqlite/upgrade.go \
+  's/ || !emptyLog(tmp+"-wal") {/ {/'
 
 go_row R35-U8 r35u "TestRebuild rc=0" /w/go/sqlite test -run '^TestRebuild$' .
 go_row R35-U9 r35u "TestOpenHeld rc=0" /w/go/ecr test -run '^TestOpenHeld$' .
