@@ -57,9 +57,11 @@ ecr-lake install-extensions DIR   # at image build only: INSTALL and LOAD sqlite
 
 `serve` listens on `LAKE_HOST:PORT`: every interface while `LAKE_HOST` is empty or unset, loopback only with
 `LAKE_HOST=127.0.0.1` (under Fibervisor); a `LAKE_HOST` it cannot bind exits 2 and names it. It reads the access table
-from exactly one of `LAKE_ACCESS` (its text) or `LAKE_ACCESS_FILE` (its path). It
-exits 2 and names the variable, the line or the path when the table is missing or malformed, or when `LAKE_STORE` is
-not a SQLite file of user_version 3. On SIGTERM it drains for up to 10 s.
+from at most one of `LAKE_ACCESS` (its text) or `LAKE_ACCESS_FILE` (its path). With neither set it starts without a
+table, logs `lake: no access table: views and sql answer 401`, and admits no token: health and the documents answer,
+views and sql answer 401. It exits 2 and names the variable, the line or the path when both are set, when the table
+set is unreadable or malformed, or when `LAKE_STORE` is not a SQLite file of user_version 3. On SIGTERM it drains for
+up to 10 s.
 
 The access table is TSV, tab-separated. Its header is `name token_sha256 scopes not_after disabled`, followed by one line per
 consumer: `scopes` from `views,sql`, `not_after` RFC 3339 or `-`, `disabled` 0 or 1. A token is base64url without

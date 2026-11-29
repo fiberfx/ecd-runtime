@@ -1,5 +1,6 @@
 #!/bin/sh
-# ecr-lake rung 1, car A: the rows of the /api/v1 surface and LAKE_HOST, run INSIDE the image as rung1.rows.sh is:
+# ecr-lake rung 1, car A: the rows of the /api/v1 surface, LAKE_HOST and a start without an access table, run INSIDE
+# the image as rung1.rows.sh is:
 #   docker run --rm -i --network none --memory 256m --cpus 1 --entrypoint sh IMAGE -s < rows/api.rows.sh
 # It mints one sql token into /tmp/access.tsv (serve needs a consumer), starts `ecr-lake serve`, and prints one
 # `ROW <id> | expect | observed | PASS|FAIL|CNM` line per row and an END line with the counts; it exits 0 only if
@@ -152,6 +153,33 @@ main() {
 	[ $rc = 2 ] && case $out in *LAKE_HOST*203.0.113.9*) ;; *) false ;; esac || ok=0
 	row A6 'unset: listens on 0.0.0.0 or ::; 127.0.0.1: 200 and only 0100007F:1F9C; 203.0.113.9: exit 2 naming LAKE_HOST' \
 		"unset: $all; 127.0.0.1: $c, $lo; 203.0.113.9: exit $rc (${out#*ecr-lake: })" "$(verdict $ok)"
+
+	# A7: neither LAKE_ACCESS nor LAKE_ACCESS_FILE: the door starts, logs that it has no table, answers health and its
+	# documents, and answers 401 to views and sql, even with a token minted for the table it does not have.
+	BASE=http://127.0.0.1:8094
+	env -u LAKE_ACCESS -u LAKE_ACCESS_FILE PORT=8094 ecr-lake serve > "$W/serve.log" 2>&1 &
+	PID=$!
+	i=0 h=000
+	while [ $i -lt 150 ]; do
+		h=$(get /healthz) && [ "$h" = 200 ] && break
+		kill -0 $PID 2>/dev/null || break
+		sleep 0.2
+		i=$((i + 1))
+	done
+	v=$(get /api/v1/views/ecr_store)
+	vt=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $(base64 -w0 "$W/sql.bin" | tr '+/' '-_' | tr -d '=')" "$BASE/api/v1/views/ecr_store")
+	q=$(post /api/v1/sql '{"sql":"SELECT count(seq) AS n FROM ecr.deed"}')
+	d=$(get /api/v1/docs)
+	m=$(get /api/v1/docs.md)
+	logged=no
+	grep -q 'lake: no access table: views and sql answer 401' "$W/serve.log" && logged=yes
+	kill -TERM $PID
+	wait $PID
+	rc=$?
+	ok=0
+	[ "$h $v $vt $q $d $m $logged $rc" = "200 401 401 401 200 200 yes 0" ] && ok=1
+	row A7 'healthz 200, views 401, views with a token 401, sql 401, docs 200, docs.md 200, logged yes, SIGTERM exit 0' \
+		"healthz $h, views $v, views with a token $vt, sql $q, docs $d, docs.md $m, logged $logged, SIGTERM exit $rc" "$(verdict $ok)"
 
 	finish
 }

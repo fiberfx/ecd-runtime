@@ -23,7 +23,8 @@ import (
 
 const usage = `usage:
   ecr-lake serve                    answer on LAKE_HOST:PORT (all interfaces and 8080 by default; LAKE_HOST=127.0.0.1
-                                    for loopback only) over LAKE_STORE behind LAKE_ACCESS or LAKE_ACCESS_FILE
+                                    for loopback only) over LAKE_STORE behind LAKE_ACCESS or LAKE_ACCESS_FILE;
+                                    with neither set it admits no token, so views and sql answer 401
   ecr-lake install-extensions DIR   install DuckDB's sqlite extension into DIR (needs the network)`
 
 // The image's paths (rung 1, decision 5), the defaults of LAKE_STORE and LAKE_EXTENSIONS.
@@ -153,7 +154,9 @@ func checkStore(path string) error {
 	return nil
 }
 
-// readAccess parses the access table from LAKE_ACCESS (its text) or LAKE_ACCESS_FILE (its path); exactly one is set.
+// readAccess parses the access table from LAKE_ACCESS (its text) or LAKE_ACCESS_FILE (its path), at most one of them
+// set. With neither set it answers a nil table, which admits no token: the door starts and answers health and its
+// documents, and views and sql answer 401 until a table is set. A table set but malformed is still a bad start.
 func readAccess() (*lake.Access, error) {
 	text, inline := os.LookupEnv("LAKE_ACCESS")
 	file, inFile := os.LookupEnv("LAKE_ACCESS_FILE")
@@ -169,7 +172,8 @@ func readAccess() (*lake.Access, error) {
 		}
 		text = string(b)
 	case !inline:
-		return nil, startf("LAKE_ACCESS or LAKE_ACCESS_FILE: no access table")
+		log.Print("lake: no access table: views and sql answer 401")
+		return nil, nil
 	}
 	a, err := lake.ParseAccess(text)
 	if err != nil {
