@@ -30,12 +30,12 @@ $C replay                          # each room's total recounted from the commit
 | Part of the surface | Where chatlog uses it |
 |---|---|
 | The catalog file and the generated package | `chatlog/chat/chat.catalog.json`; `go generate ./chatlog/chat/` writes `chat_gen.go` |
-| `ecr.Open(ctx, o)` | `start`: the first command makes the store, every later one opens it as it is |
-| `Store.View` and the `View` it hands its callback | `journal`, `replay`, `room` and `show`: each read of the store is one view at one seq |
+| `ecr.CreateStore`, `ecr.OpenStore` and `ecr.Open(ctx, o)` with `o.Store` | `start`: the first command makes the store with `CreateStore`, every later one opens it as it is with `OpenStore`, and `Open` builds the Host over it |
+| `h.Store().View` and the `View` it hands its callback | `journal`, `replay`, `room` and `show`: each read of the store is one view at one seq |
 | Kinds as typed bundles (`SpawnRom`, `SpawnMsg`, `GetRom`, `GetMsg`) | `open`, `say`, `show` |
 | One deed: a spawn, an eid link, a total | `say`: the message, its `room` component and the room's new `total`, in one flush |
 | `Result.Spawned` | `open` and `say` print the eid minted for their spawn |
-| A read through on `ErrMiss` | `room`: a room not resident is read with the view's `Rows` and made resident with `Engine.Hydrate` at `v.Seq()` |
+| A read through on `ErrMiss` | `room`: a room not resident is read with the view's `Rows` and made resident with `h.Engine().Hydrate` at `v.Seq()` |
 | The typed store scan (`Line.Scan(v, k, after, f)`) | `journal` |
 | The view's `Log` | `replay` |
 | `Flush(ctx)` | `flush`, after each command that writes |
@@ -46,11 +46,11 @@ $C replay                          # each room's total recounted from the commit
 `ecr.Open` hydrates every All kind of the catalog from the store, so the host's engine holds every message. chatlog's
 kind `msg` is an All kind, so in the host:
 
-- `Line.Iter(h.Engine)` answers every message from the engine; `TestIter` compares its lines with those of `journal`.
+- `Line.Iter(h.Engine())` answers every message from the engine; `TestIter` compares its lines with those of `journal`.
   `journal` lists the messages with the typed store scan `Line.Scan` in one view, which reads the store, not the
   engine.
 - `GetMsg` and `Pinned.Has` answer from the engine, so `show` of a message reads no store. If `msg` is Cold, because
-  its rows exceed its `Budget` when `Open` hydrates it (the kind is then in `h.Cold`), they answer `ecr.ErrCold`, and
+  its rows exceed its `Budget` when `Open` hydrates it (the kind is then in `h.Cold()`), they answer `ecr.ErrCold`, and
   `show` reads the message from the store with a view's `Rows` and decodes each row with the generated `Decode`. A
   Touched kind has a read through (`room`); an All kind has none, because `Engine.Hydrate` of an All kind takes every
   row of the kind at once.

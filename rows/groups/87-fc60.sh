@@ -21,12 +21,14 @@
 #   FC-01s   plant: ErrRef is a new error with the text of rt.ErrRef (ecr.go; TestAliases, case sentinels)
 #   FC-01t   plant: the constant Unknown holds ecd.Refused (ecr.go; TestAliases, case constants)
 #   FC-01u   plant: Open builds Jacquard whatever the Engine func of the Options (ecr.go; TestOpen, case engine)
-#   FC-01v   plant: a failed Open leaves the engine it built open (ecr.go; TestOpen, case missing)
+#   FC-01v   retired in rung 29: Open opens no store, so TestOpen/missing has no failed Open after the engine is
+#            built; V26-11q in rows/groups/9b-v26.sh plants a failed Open that leaves its engine open
 #   FC-01w   plant: Open checks the DeedKind only in rt.New, after the store file is made (ecr.go; TestOpen, case
 #            nilcatalog)
 #   FC-01x   plant: NewModel builds the model of a nil catalog (ecrtest/ecrtest.go; TestNewModel, case name)
 #   FC-01y   retired in rung 26 with Migrate; the id stays reserved
-#   FC-01z   plant: Open does not refuse an empty Path (ecr.go; TestOpen, case nilcatalog)
+#   FC-01z   plant: the refusal of a nil Store no longer matches ErrConfig (ecr.go; TestOpen, case nilcatalog;
+#            rung 29: Options.Store replaced Path)
 #   FC-01za  plant: Open does not refuse an Engine func that returns no engine (ecr.go; TestOpen, case nilengine)
 #   FC-01zb  plant: Close closes the store before the engine (ecr.go; TestClose, case order)
 #   FC-02    go mod tidy in a copy of go/ leaves go/ecr/go.mod and go.sum byte-equal
@@ -35,11 +37,13 @@
 #            standard library, ecd-id, ecr, ecrtest and the packages ecd, store (rung 26), rt, engine/jacquard and
 #            sqlite of Entity Component Runtime, the package inspect of go/ecr, the model, engine/jacquard/model, for package ecrtest
 #            only, and the generator, internal/gen, for package inspect only (rung 25, story 43: it reads a catalog
-#            with gen.Parse and decodes with gen.ParseType until wave C moves those into the runtime)
+#            with gen.Parse and decodes with gen.ParseType until wave C moves those into the runtime), and the store
+#            of package store/mem for the tests alone (rung 29: TestHostStores runs a host on it)
 #   FC-03p   plant: go/rt/doc.go imports ecr
 #   FC-03q   plant: go/ecr/ecr.go imports modernc.org/sqlite
 #   FC-03r   plant: go/ecr/ecr.go imports the model
 #   FC-03s   plant: go/ecr/ecr.go imports the generator, which only package inspect may import
+#   FC-03t   plant: go/ecr/ecr.go imports store/mem, which only the tests of go/ecr may import (rung 29)
 #
 # The rows FC-01 to FC-03 load the driver and its modules from the module inputs, as the rows of group sq40 do: the
 # build graph of go/ecr is that of go/sqlite, so go/ecr/go.sum holds the lines of go/sqlite/go.sum. The replace
@@ -102,14 +106,15 @@ fc60_copy() {
 fc60_rt=github.com/fiberfx/ecd-runtime/go
 fc60_allowed="github.com/fiberfx/ecd-id/go $fc60_rt/ecd $fc60_rt/ecr $fc60_rt/ecr/ecrtest $fc60_rt/engine/jacquard"
 fc60_allowed="$fc60_allowed $fc60_rt/rt $fc60_rt/sqlite $fc60_rt/store $fc60_rt/ecr/inspect"
+fc60_storemem=$fc60_rt/store/mem
 fc60_model=$fc60_rt/engine/jacquard/model
 fc60_ecrtest=$fc60_rt/ecr/ecrtest
 fc60_gen=$fc60_rt/internal/gen
 fc60_inspect=$fc60_rt/ecr/inspect
 
 # fc60_leaf dir log: measures FC-03 on dir, /w/go or a copy of it. fc60_v is PASS, FAIL or CNM and fc60_obs the
-# observed text. go list prints one line "package import" per import of a package of go/ecr and of its tests; an
-# import path whose first element holds no dot is of the standard library. The control of the grep is the external
+# observed text. go list prints one line "package import" per import of a package of go/ecr and of its tests, the
+# package named "<path>_test" for the imports of its tests; an import path whose first element holds no dot is of the standard library. The control of the grep is the external
 # test of ecr, which imports ecr; the controls of go list are the import of sqlite by ecr and of the model by ecrtest.
 fc60_leaf() {
   fc60_d=$1 fc60_l=$2
@@ -120,8 +125,8 @@ fc60_leaf() {
   if [ "$fc60_ctl" -eq 0 ]; then fc60_v=CNM fc60_obs="the pattern finds no file of go/ecr either"; return 0; fi
   if [ "$fc60_out" -ne 0 ]; then fc60_v=FAIL fc60_obs="$fc60_out Go files outside go/ecr import ecr"; return 0; fi
   fc60_fmt='{{range .Imports}}{{$.ImportPath}} {{.}}{{"\n"}}{{end}}'
-  fc60_fmt=$fc60_fmt'{{range .TestImports}}{{$.ImportPath}} {{.}}{{"\n"}}{{end}}'
-  fc60_fmt=$fc60_fmt'{{range .XTestImports}}{{$.ImportPath}} {{.}}{{"\n"}}{{end}}'
+  fc60_fmt=$fc60_fmt'{{range .TestImports}}{{$.ImportPath}}_test {{.}}{{"\n"}}{{end}}'
+  fc60_fmt=$fc60_fmt'{{range .XTestImports}}{{$.ImportPath}}_test {{.}}{{"\n"}}{{end}}'
   (cd "$fc60_d/ecr" && go list -f "$fc60_fmt" ./...) >"$fc60_l" 2>"$fc60_l.err"
   fc60_rc=$?
   if offline "$fc60_l.err"; then fc60_v=CNM fc60_obs="module not found"; return 0; fi
@@ -131,11 +136,13 @@ fc60_leaf() {
     return 0
   fi
   fc60_bad=$(awk -v allowed="$fc60_allowed" -v model="$fc60_model" -v ecrtest="$fc60_ecrtest" \
-    -v gen="$fc60_gen" -v inspect="$fc60_inspect" '
+    -v gen="$fc60_gen" -v inspect="$fc60_inspect" -v mem="$fc60_storemem" '
     BEGIN { n = split(allowed, a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1 }
     NF == 2 {
       split($2, p, "/")
-      if (p[1] !~ /\./ || ok[$2] || ($1 == ecrtest && $2 == model) || ($1 == inspect && $2 == gen)) next
+      q = $1; sub(/_test$/, "", q)
+      if (p[1] !~ /\./ || ok[$2] || (q == ecrtest && $2 == model) || (q == inspect && $2 == gen)) next
+      if ($1 ~ /_test$/ && $2 == mem) next
       print $1 "->" $2
     }' "$fc60_l" | sort -u | tr '\n' ' ')
   fc60_std=$(awk 'NF == 2 { split($2, p, "/"); if (p[1] !~ /\./) print $2 }' "$fc60_l" | sort -u | wc -l)
@@ -176,7 +183,7 @@ go_row FC-01 fc60 "go test ./... rc=0 in go/ecr" /w/go/ecr test ./...
 fc60_plant FC-01p "TestOpen/create fails on the plant" . TestOpen create ecr.go \
   's/^\(\t*\)one\.Kinds = \[\]KindDef{k}$/\1one.Kinds = nil/'
 fc60_plant FC-01q "TestClose/both fails on the plant" . TestClose both ecr.go \
-  's/^\(\t*\)se = h\.Store\.Close()$/\1se = nil/'
+  's/^\(\t*\)se = h\.store\.Close()$/\1se = nil/'
 fc60_plant FC-01r "TestAliases/types fails on the plant" . TestAliases types ecr.go \
   's/^\(\tQID *\)= ecd\.QID$/\1= ecd.CID/'
 fc60_plant FC-01s "TestAliases/sentinels fails on the plant" . TestAliases sentinels ecr.go \
@@ -185,19 +192,18 @@ fc60_plant FC-01t "TestAliases/constants fails on the plant" . TestAliases const
   's/^\(\tUnknown *\)= ecd\.Unknown$/\1= ecd.Refused/'
 fc60_plant FC-01u "TestOpen/engine fails on the plant" . TestOpen engine ecr.go \
   's/^\(\t*\)if build == nil {$/\1if true {/'
-fc60_plant FC-01v "TestOpen/missing fails on the plant" . TestOpen missing ecr.go \
-  's/^\(\t*\)h := &Host{Store: s, Engine: e}$/\1h := \&Host{Store: s}/'
+# FC-01v retired in rung 29: Open opens no store (V26-11q plants a failed Open that leaves its engine open).
 fc60_plant FC-01w "TestOpen/nilcatalog fails on the plant" . TestOpen nilcatalog ecr.go \
   's/^\(\t*\)if !o\.DeedKind\.IsKind() {$/\1if false {/'
 fc60_plant FC-01x "TestNewModel/name fails on the plant" ./ecrtest/ TestNewModel name ecrtest/ecrtest.go \
   's/{ return model\.New(cat) }$/{ return model.New(nil) }/'
 # FC-01y retired in rung 26: Migrate left ecr and go/sqlite (row V26-06 holds that go/sqlite has no Migrate).
 fc60_plant FC-01z "TestOpen/nilcatalog fails on the plant" . TestOpen nilcatalog ecr.go \
-  's/^\(\t*\)if o\.Path == "" {$/\1if false {/'
+  's/options have no Store: %w", ErrConfig)$/options have no Store: %v", ErrConfig)/'
 fc60_plant FC-01za "TestOpen/nilengine fails on the plant" . TestOpen nilengine ecr.go \
   's/^\(\t*\)if e == nil {$/\1if false {/'
 fc60_plant FC-01zb "TestClose/order fails on the plant" . TestClose order ecr.go \
-  's/^\(\t*\)ee = h\.Engine\.Close()$/\1if h.Store != nil { se = h.Store.Close() }; ee = h.Engine.Close()/'
+  's/^\(\t*\)ee = h\.engine\.Close()$/\1if h.store != nil { se = h.store.Close() }; ee = h.engine.Close()/'
 
 # FC-02
 fc60_ex="go mod tidy leaves go.mod and go.sum of go/ecr byte-equal"
@@ -243,3 +249,5 @@ fc60_leafplant FC-03r "FC-03 fails on the plant" ecr/ecr.go \
   's|^\t"fmt"$|\t"fmt"; _ "github.com/fiberfx/ecd-runtime/go/engine/jacquard/model"|'
 fc60_leafplant FC-03s "FC-03 fails on the plant" ecr/ecr.go \
   's|^\t"fmt"$|\t"fmt"; _ "github.com/fiberfx/ecd-runtime/go/internal/gen"|'
+fc60_leafplant FC-03t "FC-03 fails on the plant" ecr/ecr.go \
+  's|^\t"fmt"$|\t"fmt"; _ "github.com/fiberfx/ecd-runtime/go/store/mem"|'
