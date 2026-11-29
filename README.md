@@ -447,13 +447,13 @@ reason, and writes the same bytes on every run:
 ]
 ```
 
-The marked handle gets `Turn.Iter(e)`, and each declared query a variable (`Billed`) with `Iter(e)` and a row type
-(`BilledRow`) whose fields are copies of the components of `all` that hold a value. `Iter` runs the query before it
+The marked handle gets `Turn.All(e)`, and each declared query a variable (`Billed`) with `All(e)` and a row type
+(`BilledRow`) whose fields are copies of the components of `all` that hold a value. `All` runs the query before it
 returns, so an error of the engine, `ErrCold` and `ErrQuery` among them, comes before any step. It returns an
 `iter.Seq2` of each entity and its value or row, in the order of the engine's answer:
 
 ```go
-seq, err := llm.Billed.Iter(h.Engine())
+seq, err := llm.Billed.All(h.Engine())
 if err != nil {
 	log.Fatal(err)
 }
@@ -465,8 +465,8 @@ for id, v := range seq {
 A loop body must not write to the host: if the engine moves while the loop runs, or a read fails, the next step panics
 with an `*IterError` that names the query and the seq at which the engine answered. Run the query again after a flush.
 
-Through `ecr.Open`, every All kind is hydrated, so `Iter` over an All kind answers from the host's engine. It answers
-`ErrCold` only for a kind that `Open` left Cold (`h.Cold()`). `Iter` also runs on an engine that a test hydrates, such as
+Through `ecr.Open`, every All kind is hydrated, so `All` over an All kind answers from the host's engine. It answers
+`ErrCold` only for a kind that `Open` left Cold (`h.Cold()`). `All` also runs on an engine that a test hydrates, such as
 `ecrtest.NewModel` (see "Testing a host").
 
 A host loops over the entities of a kind from the owner store with `Scan(v, k, after, f)` of a marked handle, inside a
@@ -506,7 +506,7 @@ The generator then writes `CnvEntity`, with a field per listed component and a `
 field is true; and `GetCnv(e, id)`, which reads the whole entity: false and nil when a required component is absent, an
 absent optional one as its zero value with its `Has` field false, and an error that matches `ErrKind` for an eid of
 another kind. `Get<K>` reads the engine, which serves an All kind such as `cnv` after `Open`; for a kind that `Open`
-left Cold it answers `ErrCold`, as `Iter` does, and a view's `Scan` reads that kind from the store. A kind with no required
+left Cold it answers `ErrCold`, as `All` does, and a view's `Scan` reads that kind from the store. A kind with no required
 component answers false and nil when it holds none of them.
 
 The generator also writes `ReadCnv(v, ids)` and `ReadCnvOne(v, id)`, which read whole entities from the store, not the

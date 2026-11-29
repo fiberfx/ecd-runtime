@@ -192,7 +192,7 @@ func TestIter(t *testing.T) {
 	want := strings.Split(strings.TrimSuffix(journal, "\n"), "\n")
 	iterLines := func(where string, e ecr.EngineReader) {
 		t.Helper()
-		lines, err := chat.Line.Iter(e)
+		lines, err := chat.Line.All(e)
 		if err != nil {
 			t.Fatalf("Iter %s: %v", where, err)
 		}
