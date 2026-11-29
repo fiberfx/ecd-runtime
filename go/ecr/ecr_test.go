@@ -491,7 +491,7 @@ func TestOpen(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Open with an Engine func: %v", err)
 		}
-		if n := h.Engine().Name(); n != "named" || got == nil || h.Engine() != ecr.Engine(got) {
+		if n := ecr.EngineOf(h).Name(); n != "named" || got == nil || h.Engine() != ecr.Engine(got) {
 			t.Errorf("the engine of the Host answers Name %q; want the engine of the Engine func, \"named\"", n)
 		}
 		if err := h.Close(); err != nil {
@@ -513,7 +513,7 @@ func TestOpen(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Open without an Engine func: %v", err)
 		}
-		if n := h.Engine().Name(); n != "jacquard" {
+		if n := ecr.EngineOf(h).Name(); n != "jacquard" {
 			t.Errorf("the default engine answers Name %q; want \"jacquard\"", n)
 		}
 		h.Close()

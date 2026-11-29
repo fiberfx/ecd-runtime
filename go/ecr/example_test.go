@@ -175,9 +175,9 @@ func Example_model() {
 	if _, err := h.Flush(bg); err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(h.Engine().Name(), "at seq", h.Engine().At())
+	fmt.Println("the engine is at seq", h.Engine().At())
 	// Output:
-	// model at seq 1
+	// the engine is at seq 1
 }
 
 // Example_errors shows the errors of Open and Flush and the outcome of a deed that the store refuses.

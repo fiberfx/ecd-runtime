@@ -1026,7 +1026,7 @@ func TestL11Host(t *testing.T) {
 		t.Fatalf("FromParts: %v", err)
 	}
 	spawn := []ecr.Deed{{ID: ddd, Ops: []ecr.Op{{Code: ecr.OpSpawn, Entity: ddd}}}}
-	if err := h.Engine().Apply(at+1, spawn); !errors.Is(err, ecr.ErrKind) || errors.Is(err, ecr.ErrStale) {
+	if err := ecr.EngineOf(h).Apply(at+1, spawn); !errors.Is(err, ecr.ErrKind) || errors.Is(err, ecr.ErrStale) {
 		t.Errorf("Apply of a spawn of kind ddd: %v; want ErrKind, not ErrStale", err)
 	}
 	if seq, _ := twins(t, o.Path, cat); h.Engine().At() != at || seq != at || h.Engine().State(kindAll) != ecr.Warm {

@@ -7,9 +7,9 @@
 // package, with no conversion.
 // The constants have the values of the constants they name, and each sentinel holds the error of its package, so
 // errors.Is matches an error of either name; the sentinels of a store's lock, view and commit are those of package
-// store. Each function calls the function of the same name, but ParseTraceparent, which is the facade's own: it parses
-// a W3C traceparent header with ParseTraceID and ParseSpanID; and CreateStore and OpenStore, which call Create and Open
-// of package sqlite.
+// store. ErrAllKind is the facade's own sentinel, of Host.Load and Host.Evict. Each function calls the function of the
+// same name, but ParseTraceparent, which is the facade's own: it parses a W3C traceparent header with ParseTraceID and
+// ParseSpanID; and CreateStore and OpenStore, which call Create and Open of package sqlite.
 //
 // A host opens its owner store first, any store of package store: CreateStore makes a new SQLite store for a catalog
 // and OpenStore opens an existing one, each opened and owned, and mem.New of package store/mem makes a store in memory
@@ -83,11 +83,9 @@ type View = ecd.View
 // Outcome is ecd.Outcome: the answer of the store for one deed of a flush, Committed, Conflict, Refused or Unknown.
 type Outcome = ecd.Outcome
 
-// Engine is the seam of an engine. Hydrate of an All kind replaces every entity of that kind with the rows it is
-// given, and the kind becomes Warm: an entity that the rows do not hold then answers ErrAbsent, as if it did not exist.
-// Open hydrates every All kind whole, so after Open a host does not call Hydrate for an All kind, not even with the
-// rows of some of its entities that a View's Rows reads; it reads a kind that Open left Cold through Host.Store().View.
-// Hydrate of a Touched kind adds the entities of its rows, after an ErrMiss.
+// Engine is ecd.Engine: the seam of an engine, its EngineReader with Name, Apply, Hydrate, Start, Evict and Close. Open
+// builds and hydrates it, and the Runtime applies each committed flush to it; a host reads it through Host.Engine, an
+// EngineReader, and makes Touched entities resident or drops them with Host.Load and Host.Evict.
 type Engine = ecd.Engine
 
 // EngineReader is ecd.EngineReader: the read side of an Engine (At, State, Get, Query, Stats), the calls that may run in
@@ -168,6 +166,10 @@ var (
 // from the record of the catalog that the store was created with, an added component included. The error is a
 // *CatalogError, which names each difference.
 var ErrCatalog = store.ErrCatalog
+
+// ErrAllKind is the facade's own sentinel: Host.Load and Host.Evict answer an error that matches it, and change
+// nothing, when an id they are given is of an All kind, which Open holds whole.
+var ErrAllKind = errors.New("ecr: an All kind is held whole")
 
 // CatalogError is store.CatalogError, the error of Open when the components of Options.Catalog differ from the store's
 // record: Diffs holds every difference, as ecd.Diff answers them, in CID order, and Error names each component, as in
@@ -290,6 +292,7 @@ type Host struct {
 	store  store.Store
 	engine Engine
 	cold   map[Kind]error
+	kinds  map[Kind]Residency // the residency of each kind of the catalog, for Load and Evict
 }
 
 // Store returns the read view of the host's owner store, the store of Options.Store: a host reads the store through
@@ -297,10 +300,88 @@ type Host struct {
 // no Close: the Runtime commits into the store, and Close closes it.
 func (h *Host) Store() store.Viewer { return h.store }
 
-// Engine returns the engine of the host. It holds every All kind of the catalog that Open did not leave Cold, whole.
-// Its Hydrate of an All kind replaces every entity of that kind, so the host does not call it for an All kind (see the
-// type Engine).
-func (h *Host) Engine() Engine { return h.engine }
+// Engine returns the read side of the host's engine, which holds every All kind of the catalog that Open did not leave
+// Cold, whole, and the resident entities of its Touched kinds. It is an EngineReader, with no Apply, Hydrate, Start or
+// Evict: the Runtime applies each flush to the engine, Open hydrates its All kinds, and the host makes Touched entities
+// resident with Load and drops them with Evict, so it cannot hydrate an All kind with the rows of some of its entities
+// (go/v0.11.0, audit items B3 and B4).
+func (h *Host) Engine() EngineReader { return h.engine }
+
+// Load reads the entities ids of Touched kinds through into the engine, as a host does after a Get that answered
+// ErrMiss. It groups ids by kind with KindOf and checks every kind first: an id of an All kind answers an error that
+// matches ErrAllKind, and one of a kind the catalog does not declare an error that matches ErrKind, and nothing
+// changes. Then, in one View of the store at the engine's seq, it reads the rows of each kind's entities with the
+// View's Rows and hydrates them with the engine's Hydrate, kind by kind in the order of each kind's first id. An id
+// that the store does not hold, or holds destroyed, changes nothing and stays a miss. A view whose seq is not the
+// engine's answers ErrGap, which cannot happen while the Runtime is the only writer. Hydrate is all or nothing per
+// kind, so an error in a later kind leaves the earlier kinds' entities resident, which has no store meaning. ctx bounds
+// the view. Every error is wrapped with "ecr: load: ". Load of no id changes nothing and answers nil.
+func (h *Host) Load(ctx context.Context, ids ...ID) error {
+	kinds, byKind, err := h.group("load", ids)
+	if err != nil || len(kinds) == 0 {
+		return err
+	}
+	at := h.engine.At()
+	err = h.store.View(ctx, func(v *View) error {
+		if v.Seq() != at {
+			return fmt.Errorf("the store is at seq %d and the engine at seq %d: %w", v.Seq(), at, ErrGap)
+		}
+		for _, k := range kinds {
+			err := v.Rows(k, byKind[k], func(src RowSource) error { return h.engine.Hydrate(k, at, src) })
+			if err != nil {
+				return fmt.Errorf("kind %v: %w", k, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("ecr: load: %w", err)
+	}
+	return nil
+}
+
+// Evict drops the resident entities ids of Touched kinds from the engine, which has no store meaning: a later Get of
+// one answers ErrMiss until Load reads it again. It groups ids by kind as Load does and refuses, before any change, an
+// id of an All kind with an error that matches ErrAllKind and one of an undeclared kind with an error that matches
+// ErrKind; then it calls the engine's Evict for each kind. An id that is not resident changes nothing. Every error is
+// wrapped with "ecr: evict: ".
+func (h *Host) Evict(ids ...ID) error {
+	kinds, byKind, err := h.group("evict", ids)
+	if err != nil {
+		return err
+	}
+	for _, k := range kinds {
+		if err := h.engine.Evict(k, byKind[k]); err != nil {
+			return fmt.Errorf("ecr: evict: kind %v: %w", k, err)
+		}
+	}
+	return nil
+}
+
+// group groups ids by kind, in the order of each kind's first id, once every kind is a Touched kind of the catalog: an
+// id of an All kind answers an error that matches ErrAllKind, and an id of a kind that the catalog does not declare
+// one that matches ErrKind, each wrapped with "ecr: " and op.
+func (h *Host) group(op string, ids []ID) ([]Kind, map[Kind][]ID, error) {
+	var kinds []Kind
+	byKind := map[Kind][]ID{}
+	for _, id := range ids {
+		k := KindOf(id)
+		if _, ok := byKind[k]; !ok {
+			r, ok := h.kinds[k]
+			if !ok {
+				return nil, nil, fmt.Errorf("ecr: %s: %v is of kind %v, which the catalog does not declare: %w", op, id,
+					k, ErrKind)
+			}
+			if r == All {
+				return nil, nil, fmt.Errorf("ecr: %s: %v is of the All kind %v, which Open holds whole: %w", op, id, k,
+					ErrAllKind)
+			}
+			kinds = append(kinds, k)
+		}
+		byKind[k] = append(byKind[k], id)
+	}
+	return kinds, byKind, nil
+}
 
 // Cold returns each All kind that Open left Cold, with the refusal of its hydration: an error that matches ErrBudget
 // when its rows exceed its Budget, or one that matches ErrCold and names the entity when it holds an entity alive with
@@ -382,7 +463,11 @@ func Open(ctx context.Context, o Options) (*Host, error) {
 	if err != nil {
 		return nil, fail(err, e)
 	}
-	return &Host{Runtime: r, store: o.Store, engine: e, cold: cold}, nil
+	kinds := make(map[Kind]Residency, len(o.Catalog.Kinds))
+	for _, k := range o.Catalog.Kinds {
+		kinds[k.Kind] = k.Residency
+	}
+	return &Host{Runtime: r, store: o.Store, engine: e, cold: cold, kinds: kinds}, nil
 }
 
 // hydrate is step 4 of Open: it hydrates each All kind of cat into e from one read transaction of s, then brings e to
