@@ -297,7 +297,7 @@ Package `ecrtest` gives a host's tests the reference engine, the model: pass `ec
 host never runs the model in production; `Open` builds Jacquard when `Options.Engine` is nil, and hydrates the All kinds
 into the model as into Jacquard. In a test use `t.TempDir()` for the directory, or pass `mem.New(cat)` of
 `github.com/fiberfx/ecd-runtime/go/store/mem`, a store in memory of class D0 that records the catalog `cat`, as
-`Options.Store` when the test needs no file. From `Example_model`, which prints `model at seq 1`:
+`Options.Store` when the test needs no file. From `Example_model`, which prints `the engine is at seq 1`:
 
 ```go
 dir, err := os.MkdirTemp("", "ecr-model") // in a test, t.TempDir()
