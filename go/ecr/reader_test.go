@@ -21,16 +21,17 @@ var _ = []store.Viewer{(*ecr.Store)(nil), (*ecr.Reader)(nil)}
 
 // TestOpenHeld holds criterion A1 of story 44 through the facade: while a Host holds its store, a second ecr.Open of
 // the path answers an error that begins with "ecr: open: ", names the store and matches ErrHeld, and the first Host's
-// next Flush commits; ErrHeld, ErrNested, ErrSeq, ErrReplay, ErrClosed and ErrBusy are those of package store and
-// Reader is that of package sqlite. Violating case: after the first Host's Close, the second Open opens the store at
-// the first Host's seq.
+// next Flush commits; ErrHeld, ErrNested, ErrSeq, ErrReplay, ErrClosed, ErrBusy and ErrUnconfirmed are those of
+// package store and Reader is that of package sqlite. Violating case: after the first Host's Close, the second Open
+// opens the store at the first Host's seq.
 func TestOpenHeld(t *testing.T) {
 	for _, c := range []struct {
 		name      string
 		got, want error
 	}{{"ErrHeld", ecr.ErrHeld, store.ErrHeld}, {"ErrNested", ecr.ErrNested, store.ErrNested},
 		{"ErrSeq", ecr.ErrSeq, store.ErrSeq}, {"ErrReplay", ecr.ErrReplay, store.ErrReplay},
-		{"ErrClosed", ecr.ErrClosed, store.ErrClosed}, {"ErrBusy", ecr.ErrBusy, store.ErrBusy}} {
+		{"ErrClosed", ecr.ErrClosed, store.ErrClosed}, {"ErrBusy", ecr.ErrBusy, store.ErrBusy},
+		{"ErrUnconfirmed", ecr.ErrUnconfirmed, store.ErrUnconfirmed}} {
 		if c.got != c.want || !errors.Is(fmt.Errorf("wrapped: %w", c.want), c.got) {
 			t.Errorf("ecr.%s is %v; want the error of package store", c.name, c.got)
 		}

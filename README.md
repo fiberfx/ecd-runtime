@@ -344,6 +344,7 @@ Every sentinel of ecr holds the error of the package that defines it, so `errors
 | `ErrView` | A read of a `View` after the callback that received it returned. |
 | `ErrBusy` | A `View`, `Commit`, `Hydrate` or open that SQLite answered busy under another connection's lock. It names an error of the store, never one of a callback. |
 | `ErrClosed` | A call of a `Store` or a `Reader` after its `Close`. |
+| `ErrUnconfirmed` | A `Commit` or `CommitAt` whose outcome the store cannot confirm, as a lost reply or an I/O error on `COMMIT`: the deeds may have committed, and every deed answers `Unknown`. The store refuses every later `Commit` and `CommitAt` with it until it is reopened; a view after the reopen settles each deed by its eid. `go/store/mem` never answers it. |
 | `context.Canceled`, `context.DeadlineExceeded` | `Open`, `CreateStore`, `OpenStore`, `OpenReader`, `View` or `Flush` whose ctx is done. A `Flush` refused so before its commit keeps every record, `Pending` names them, and the next `Flush` commits them; after the commit the flush finishes whatever ctx says. |
 | `ErrSeq` | `Store.CommitAt` at a seq other than the store's seq plus one; nothing is committed. |
 | `ErrPending` | `Host.Close` while a buffer holds a record that no `Flush` has taken, a flush refused by a done ctx among them. The error names each system that `Pending()` lists with its number of records, and nothing is closed: `Flush`, or `Buffer.Discard` each such buffer, then `Close` again. |

@@ -1,6 +1,6 @@
 // Package storetest is the conformance suite of the store seam: the duties that package store names in its doc,
 // turned into rows that any store runs, as the engines of Entity Component Runtime run one admission suite against
-// the reference model. Run runs the rows ST-01 to ST-20 over the stores that a Factory makes, each row a subtest named
+// the reference model. Run runs the rows ST-01 to ST-22 over the stores that a Factory makes, each row a subtest named
 // by its id; Differential runs seeded histories of commits through two stores and reports the first answer in which
 // they differ; Rebuild rebuilds a history of a store of one Factory into a store of another with store.Rebuild and
 // reports the first answer in which they differ. A store's module runs them from a test of its own, as package sqlite
@@ -33,6 +33,10 @@ type Options struct {
 	// Reopen closes s and opens the same store again, owned by t, which closes it with t.Cleanup. It is nil for a
 	// store that keeps nothing across Close, as one of class D0, and the rows of a reopen then skip.
 	Reopen func(t *testing.T, s store.Store) store.Store
+	// Second opens the same store a second time while s holds it and returns the open's error, closing what it
+	// opened when the open succeeds. It is nil for a store that has no second open, as one of class D0, and row ST-22
+	// then skips.
+	Second func(t *testing.T, s store.Store) error
 }
 
 // row is one row of the suite: its id, which names its subtest, and its check.
@@ -64,10 +68,11 @@ var rows = []row{
 	{"ST-19", identity},
 	{"ST-20", rebuild},
 	{"ST-21", hydrateEmpty},
+	{"ST-22", ownership},
 }
 
 // Run runs every row of the suite over the stores that open makes, each as a subtest of t named by its id. o.Reopen
-// nil skips the rows of a reopen, ST-15 and ST-16, and the reopen half of ST-18 and ST-19.
+// nil skips the rows of a reopen, ST-15 and ST-16, and the reopen half of ST-18 and ST-19; o.Second nil skips ST-22.
 func Run(t *testing.T, open Factory, o Options) {
 	if open == nil {
 		t.Fatal("storetest: Run with a nil Factory")

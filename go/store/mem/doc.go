@@ -39,7 +39,9 @@
 // a tombstone with no value, forever; any other code is refused. A deed with an op refused is answered ecd.Refused,
 // and the state goes back to what it was before the deed. A value of length 0, a tag's or a nil value, is held as
 // nil. Commit publishes the next state only when a deed committed, and after its last check of ctx: a ctx done
-// before then answers every deed ecd.Unknown and an error that matches ctx.Err(), and nothing changes.
+// before then answers every deed ecd.Unknown and an error that matches ctx.Err(), and nothing changes. Commit never
+// answers an error that matches store.ErrUnconfirmed: it publishes the next state with one pointer swap, so its
+// outcome is always known.
 //
 // # Hydration
 //

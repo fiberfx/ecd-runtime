@@ -23,13 +23,14 @@ func OpenReader(ctx context.Context, path string) (*Reader, error) {
 }
 
 // The sentinels of package store, which every store matches: of its lock, its views, its commit at an expected seq,
-// a rebuild, its Close and its medium. Each holds the error of package store.
+// a rebuild, its Close, its medium and an unconfirmed commit. Each holds the error of package store.
 var (
-	ErrHeld   = store.ErrHeld   // OpenStore and CreateStore of a store that another owner holds
-	ErrNested = store.ErrNested // a View or a Hydrate from the callback of a View of the same store
-	ErrSeq    = store.ErrSeq    // Store.CommitAt at a seq other than the store's seq plus one
-	ErrReplay = store.ErrReplay // ecr.Rebuild of a deed that the new store answered other than Committed
-	ErrExist  = store.ErrExist  // CreateStore of a path at which anything exists
-	ErrClosed = store.ErrClosed // a call of a Store or a Reader after its Close
-	ErrBusy   = store.ErrBusy   // a call that SQLite answered busy under another connection's lock
+	ErrHeld        = store.ErrHeld        // OpenStore and CreateStore of a store that another owner holds
+	ErrNested      = store.ErrNested      // a View or a Hydrate from the callback of a View of the same store
+	ErrSeq         = store.ErrSeq         // Store.CommitAt at a seq other than the store's seq plus one
+	ErrReplay      = store.ErrReplay      // ecr.Rebuild of a deed that the new store answered other than Committed
+	ErrExist       = store.ErrExist       // CreateStore of a path at which anything exists
+	ErrClosed      = store.ErrClosed      // a call of a Store or a Reader after its Close
+	ErrBusy        = store.ErrBusy        // a call that SQLite answered busy under another connection's lock
+	ErrUnconfirmed = store.ErrUnconfirmed // an unconfirmed Commit, and every later Commit until a reopen
 )

@@ -8,7 +8,9 @@
 //
 //   - One transaction per Commit: the deeds of one call commit together at one seq or not at all, and every deed gets
 //     one outcome, ecd.Committed, ecd.Conflict, ecd.Refused or ecd.Unknown. A deed answered Conflict or Refused leaves
-//     nothing; an error answers every deed Unknown. Only a deed answered Committed reaches an engine.
+//     nothing; an error answers every deed Unknown and commits nothing, except one that matches ErrUnconfirmed: the
+//     deeds may have committed, the store refuses every later Commit until it is reopened, and a view after the
+//     reopen settles each deed by its eid. Only a deed answered Committed reaches an engine.
 //   - A dense seq that advances only when a deed commits: a Commit with no committed deed claims no seq and returns
 //     0, and the seqs of the log run 1, 2, 3 and on with no gap.
 //   - Tombstones: a destroyed entity keeps its eid's record, so the eid is never spawned again (a deed that spawns it
@@ -33,8 +35,9 @@
 //
 // Its errors match the sentinels of the package where they apply: ErrHeld, ErrNested, ErrSeq (CommitAt at a seq
 // other than the expected one), ErrExist (a create where a store already is), ErrClosed (a call after Close), ErrBusy
-// (the store's medium busy under another holder) and ErrCatalog (a declared catalog that differs from the record). A
-// sentinel names an error of the store, never one of a caller's callback.
+// (the store's medium busy under another holder), ErrUnconfirmed (a commit whose outcome the store cannot confirm)
+// and ErrCatalog (a declared catalog that differs from the record). A sentinel names an error of the store, never one
+// of a caller's callback.
 //
 // A store that implements Identified answers its Identity: a store id drawn at create and kept for good, and a lineage
 // drawn at create and drawn again when a new line of history starts, 16 bytes each from crypto/rand.

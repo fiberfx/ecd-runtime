@@ -29,6 +29,11 @@ var (
 	// ErrBusy is matched by a call that the store's medium refused because another holder of it is busy, as SQLite's
 	// busy result under another connection's lock. It names an error of the store, never one of a callback.
 	ErrBusy = errors.New("store: busy")
+	// ErrUnconfirmed is matched by a Commit or a CommitAt whose outcome the store cannot confirm, as on a lost reply,
+	// short durability evidence or an I/O error on COMMIT: the deeds may have committed, and every deed answers
+	// ecd.Unknown. The store then refuses every later Commit and CommitAt, with an error that matches ErrUnconfirmed,
+	// until it is reopened; a view after the reopen settles each deed by its eid.
+	ErrUnconfirmed = errors.New("store: commit unconfirmed")
 	// ErrCatalog is matched by the error of Compare when a declared catalog differs from the record of the catalog
 	// that a store was created with: a *CatalogError, which names each difference.
 	ErrCatalog = errors.New("store: the catalog differs from the store's record")
@@ -59,8 +64,10 @@ type Store interface {
 	// length of deeds. A deed whose eid is committed answers ecd.Conflict, and a deed with an op the store's state
 	// refuses answers ecd.Refused; each leaves nothing. Commit returns the transaction's seq, the store's seq plus
 	// one, or 0 when no deed committed, so the seq advances only when a deed commits. An error answers every deed
-	// ecd.Unknown and commits nothing. A ctx done before the transaction commits rolls it back and returns an error
-	// that matches ctx.Err(). Commit keeps neither deeds nor any Op.Value after it returns.
+	// ecd.Unknown and commits nothing, except an error that matches ErrUnconfirmed: the deeds may have committed, the
+	// store refuses every later Commit and CommitAt until it is reopened, and a view after the reopen settles each
+	// deed by its eid. A ctx done before the transaction commits rolls it back and returns an error that matches
+	// ctx.Err(). Commit keeps neither deeds nor any Op.Value after it returns.
 	Commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome) (seq uint64, err error)
 	// Hydrate loads every All kind of cat into e from one read transaction, at one seq, and returns that seq. Each
 	// kind loads whole or not at all: an error of a kind leaves e's state of that kind as it was. When cat has no All
@@ -141,7 +148,9 @@ type Importer interface {
 	// value is kept as given. A store whose seq plus one is not want refuses with an error that matches ErrSeq,
 	// commits nothing and answers every deed ecd.Unknown; the error names want and the store's next seq, and says
 	// which seq is missing when want is above it, that want is already committed when it is below it, or that no
-	// transaction has seq 0. A want of 0 is always refused. With no deed it returns 0 and nil and claims no seq.
+	// transaction has seq 0. A want of 0 is always refused. With no deed it returns 0 and nil and claims no seq. An
+	// error answers every deed ecd.Unknown and commits nothing, except an error that matches ErrUnconfirmed, which
+	// means for CommitAt what it means for Commit.
 	CommitAt(ctx context.Context, want uint64, ms int64, deeds []ecd.Deed, out []ecd.Outcome) (uint64, error)
 }
 
