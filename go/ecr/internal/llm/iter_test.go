@@ -96,7 +96,7 @@ func itCheck[V comparable](t *testing.T, w itWorld, order []int, row func(i int)
 	}
 }
 
-// TestIter runs the handle query Turn and the declared query Billed through the sequence of Iter, against package
+// TestIter runs the handle query Turn and the declared query Billed through the sequence of All, against package
 // ecr alone. The model and Jacquard both answer the query in the order of their eids.
 func TestIter(t *testing.T) {
 	for _, ec := range []struct {

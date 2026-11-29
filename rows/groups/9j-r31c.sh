@@ -88,7 +88,7 @@ go_row R31-0u r31c "go test of go/ecr's generated packages rc=0" /w/go/ecr test 
 
 go_row R31-09 r31c "TestGolden and TestHandleNames rc=0" /w/go test -run '^(TestGolden|TestHandleNames)$' ./internal/gen/
 r31c_plant R31-09p "TestHandleNames/core fails on the plant" . ./internal/gen/ TestHandleNames core internal/gen/emit_handle.go \
-  's/^func handleName(k \*comp) string { return k\.g + "Handle" }$/func handleName(k *comp) string { return lowerFirst(k.g) + "Handle" }/'
+  's/^func handleName(k \*comp) string { return k\.g + "Handle" }$/func handleName(k *comp) string { return "x" + k.g + "Handle" }/'
 r31c_plant R31-09q "TestHandleNames/core fails on the plant" . ./internal/gen/ TestHandleNames core internal/gen/emit_iter.go \
   's/") All(e "/") Iter(e "/'
 r31c_plant R31-09r "TestHandleNames/query fails on the plant" . ./internal/gen/ TestHandleNames query internal/gen/check.go \

@@ -185,7 +185,7 @@ func iterMoved(t *testing.T, open func(*ecd.Catalog) (ecd.Engine, error)) {
 	}
 }
 
-// TestIter iterates the generated queries on both engines: a handle's Iter and a declared query's Iter yield every
+// TestIter iterates the generated queries on both engines: a handle's All and a declared query's All yield every
 // Warm entity once with its value or row, in the engine's order; a Cold kind and an undeclared query answer their
 // errors before any yield; a flush in the loop body panics with an *llm.IterError.
 func TestIter(t *testing.T) {

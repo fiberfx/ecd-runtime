@@ -12,7 +12,7 @@ import (
 )
 
 // This file pins the allocations of the generated reads that lend a buffer of the pool readBufs to the engine, on the
-// model and on Jacquard: Has of a component that a resident entity holds, and one step of Iter of a marked handle and
+// model and on Jacquard: Has of a component that a resident entity holds, and one step of All of a marked handle and
 // of a declared query.
 //
 //	TestReadAllocs   Turn.Has of a resident entity's turn allocates 0 times (testing.AllocsPerRun), and so does a step
@@ -81,7 +81,7 @@ func allocStep[V any](t *testing.T, name string, seq iter.Seq2[eid.ID, V]) float
 	return (all - one) / (allocN - 1)
 }
 
-// TestReadAllocs pins Has of a resident component and a step of Iter at 0 allocations on both engines.
+// TestReadAllocs pins Has of a resident component and a step of All at 0 allocations on both engines.
 func TestReadAllocs(t *testing.T) {
 	if raceEnabled {
 		t.Skip("the race detector drops pooled buffers at random")

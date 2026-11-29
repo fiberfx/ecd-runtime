@@ -56,7 +56,7 @@ func TestHandleNames(t *testing.T) {
 					t.Errorf("the generated text does not hold %q", want)
 				}
 			}
-			for _, not := range []string{") CID() ", ") QID() ", ") Iter(", "titleHandle", "titledQuery", "Engine,", "Engine)"} {
+			for _, not := range []string{") CID() ", ") QID() ", ") Iter(", " titleHandle", "(titleHandle)", " titledQuery", "(titledQuery)", "Engine,", "Engine)"} {
 				if strings.Contains(out, not) {
 					t.Errorf("the generated text holds %q", not)
 				}

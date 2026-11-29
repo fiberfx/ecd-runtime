@@ -84,7 +84,7 @@ func readSpawn(t *testing.T, h *harness) readWorld {
 func readKind[V comparable](t *testing.T, name string, h *harness, s *scanStore, ids []eid.ID,
 	read func(*ecd.View, []eid.ID) (map[eid.ID]V, error),
 	readOne func(*ecd.View, eid.ID) (V, bool, error),
-	get func(ecd.Engine, eid.ID) (V, bool, error)) {
+	get func(ecd.EngineReader, eid.ID) (V, bool, error)) {
 	t.Helper()
 	at, m, err := readMap(s, read, ids)
 	if err != nil || at != s.at {

@@ -315,7 +315,7 @@ func TestBodyOnly(t *testing.T) {
 	}
 	for _, c := range []struct {
 		name string
-		has  func(ecr.Engine, ecr.ID) (bool, error)
+		has  func(ecr.EngineReader, ecr.ID) (bool, error)
 		want bool
 	}{{"LessonText", LessonText.Has, true}, {"Figures", Figures.Has, true}, {"Title", Title.Has, false}} {
 		if got, err := c.has(h.Engine(), y); err != nil || got != c.want {

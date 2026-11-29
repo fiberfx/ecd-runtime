@@ -69,9 +69,6 @@ func nbytes(n int, adj string) string {
 // upperFirst returns s with its first letter in upper case: a kind code "ses" gives "Ses".
 func upperFirst(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
 
-// lowerFirst returns s with its first letter in lower case: the Go name "Session" gives "session".
-func lowerFirst(s string) string { return strings.ToLower(s[:1]) + s[1:] }
-
 // codeValue returns the value of the code s, which Parse has accepted, as the literal of a typed constant: "0x" and four
 // hex digits, a code being 15 bits, so that the constants of a block align.
 func codeValue(s string) string {
