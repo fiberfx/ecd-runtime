@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fiberfx/ecd-runtime/go/ecd"
 	"github.com/fiberfx/ecd-runtime/go/sqlite"
 	"github.com/fiberfx/ecd-runtime/go/store"
 )
