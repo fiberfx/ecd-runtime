@@ -37,12 +37,12 @@ func TestSpawnedLog(t *testing.T) {
 				b.Set(p, cidTwo, val(1, 0, i))
 				pb = append(pb, p)
 			}
-			res, err := r.Flush()
+			res, err := r.Flush(bg)
 			if err != nil {
 				t.Fatalf("Flush: %v", err)
 			}
 			var logged [][]eid.ID
-			if err := s.Log(res.Seq-1, func(_ uint64, d ecd.Deed) error {
+			if err := logAt(s, res.Seq-1, func(_ uint64, d ecd.Deed) error {
 				var ids []eid.ID
 				for _, op := range d.Ops {
 					if op.Code == ecd.OpSpawn {
@@ -89,11 +89,11 @@ func TestSpawnedLog(t *testing.T) {
 		pb := b.Spawn(kindAll)
 		b.Set(pb, cidOne, val(1, 0, 0))
 		b.Destroy(rt.Of(ghost)) // the store refuses a destroy of an entity that is not alive
-		res, err := r.Flush()
+		res, err := r.Flush(bg)
 		if err != nil {
 			t.Fatalf("Flush: %v", err)
 		}
-		if !slices.Equal(res.Outcomes, []rt.Outcome{rt.Committed, rt.Refused}) {
+		if !slices.Equal(res.Outcomes, []ecd.Outcome{ecd.Committed, ecd.Refused}) {
 			t.Fatalf("outcomes %v, want Committed and Refused", res.Outcomes)
 		}
 		if _, err := res.Spawned(pa); err != nil {

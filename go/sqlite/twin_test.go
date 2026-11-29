@@ -10,7 +10,6 @@ import (
 
 	eid "github.com/fiberfx/ecd-id/go"
 	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/rt"
 )
 
 // twinOther is the number of entities of kind ccc in the store of TestQueryTwin.
@@ -153,7 +152,7 @@ func TestQueryTwin(t *testing.T) {
 	apply := func(seq uint64, l []ecd.Op) {
 		t.Helper()
 		deeds := deedsOf(t, m, l)
-		commitWant(t, s, fmt.Sprintf("transaction %d", seq), deeds, []rt.Outcome{rt.Committed}, seq)
+		commitWant(t, s, fmt.Sprintf("transaction %d", seq), deeds, []ecd.Outcome{ecd.Committed}, seq)
 		for i, en := range lives {
 			if err := en.Apply(seq, deeds); err != nil {
 				t.Fatalf("%s: Apply(%d): %v", engineCases[i].name, seq, err)

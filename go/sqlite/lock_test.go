@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fiberfx/ecd-runtime/go/rt"
 	"github.com/fiberfx/ecd-runtime/go/sqlite"
+	"github.com/fiberfx/ecd-runtime/go/store"
 )
 
 // lockChild is the environment variable that makes TestLockChild a child process of a lock test: "MODE PATH".
@@ -32,9 +32,9 @@ func TestLockChild(t *testing.T) {
 	if !ok {
 		t.Skip("the child process of the lock tests")
 	}
-	s, err := sqlite.Open(path)
+	s, err := sqlite.Open(bg, path)
 	switch {
-	case mode == "open" && errors.Is(err, sqlite.ErrHeld):
+	case mode == "open" && errors.Is(err, store.ErrHeld):
 		fmt.Println("held")
 	case mode == "open" && err == nil:
 		fmt.Println("open")
@@ -89,14 +89,14 @@ func TestLockHeld(t *testing.T) {
 	m := &countMinter{}
 	e := m.must(t, kindAll.Kind)
 	commitWant(t, s, "spawn E", deedsOf(t, m, ops(spawnOp(e), setOp(e, cidOne, val(1, 0, 1)))),
-		[]rt.Outcome{rt.Committed}, 1)
+		[]ecd.Outcome{ecd.Committed}, 1)
 	before, wal := files(t, path), files(t, path+"-wal")
 
-	s2, err := sqlite.Open(path)
+	s2, err := sqlite.Open(bg, path)
 	if err == nil {
 		s2.Close()
 	}
-	if !errors.Is(err, sqlite.ErrHeld) || !strings.Contains(fmt.Sprint(err), path) {
+	if !errors.Is(err, store.ErrHeld) || !strings.Contains(fmt.Sprint(err), path) {
 		t.Fatalf("a second Open in this process: %v; want an error that names %s and matches ErrHeld", err, path)
 	}
 	_, out := child(t, "open", path)
@@ -111,11 +111,11 @@ func TestLockHeld(t *testing.T) {
 	}
 	f := m.must(t, kindAll.Kind)
 	commitWant(t, s, "spawn F after the refusals", deedsOf(t, m, ops(spawnOp(f), setOp(f, cidOne, val(2, 0, 1)))),
-		[]rt.Outcome{rt.Committed}, 2)
+		[]ecd.Outcome{ecd.Committed}, 2)
 	if l := readLog(t, s, 1); len(l) != 1 || l[0].seq != 2 {
 		t.Errorf("Log(1) after the refusals: %d deeds; want the deed of seq 2", len(l))
 	}
-	if err := sqlite.Create(path); !errors.Is(err, sqlite.ErrExist) {
+	if err := create(path); !errors.Is(err, store.ErrExist) {
 		t.Errorf("Create of the held store's path: %v; want ErrExist", err)
 	}
 
@@ -129,7 +129,7 @@ func TestLockHeld(t *testing.T) {
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		t.Fatalf("flock: %v", err)
 	}
-	if err := sqlite.Create(held); !errors.Is(err, sqlite.ErrHeld) {
+	if err := create(held); !errors.Is(err, store.ErrHeld) {
 		t.Errorf("Create while its lock is held: %v; want ErrHeld", err)
 	}
 	for _, p := range []string{held, held + "-wal", held + "-shm"} {
@@ -158,7 +158,7 @@ func TestLockRelease(t *testing.T) {
 		if got := line(t, mode, out); got != "ready" {
 			t.Fatalf("child %s: %q; want ready", mode, got)
 		}
-		if s, err := sqlite.Open(path); !errors.Is(err, sqlite.ErrHeld) {
+		if s, err := sqlite.Open(bg, path); !errors.Is(err, store.ErrHeld) {
 			if err == nil {
 				s.Close()
 			}
@@ -176,11 +176,11 @@ func TestLockRelease(t *testing.T) {
 		if mode == "exit" && err != nil {
 			t.Fatalf("child exit: %v", err)
 		}
-		s, err := sqlite.Open(path)
+		s, err := sqlite.Open(bg, path)
 		if err != nil {
 			t.Fatalf("Open after the child's %s: %v; want the store", mode, err)
 		}
-		if seq, err := s.Hydrate(emptyEngine(t, engineCases[0], storeCatalog()), storeCatalog()); err != nil {
+		if seq, err := s.Hydrate(bg, emptyEngine(t, engineCases[0], storeCatalog()), storeCatalog()); err != nil {
 			t.Errorf("Hydrate after the child's %s: seq %d, %v", mode, seq, err)
 		}
 		closeStore(t, s)
@@ -191,7 +191,7 @@ func TestLockRelease(t *testing.T) {
 		t.Fatalf("Symlink: %v", err)
 	}
 	s = openStore(t, link)
-	if s2, err := sqlite.Open(path); !errors.Is(err, sqlite.ErrHeld) {
+	if s2, err := sqlite.Open(bg, path); !errors.Is(err, store.ErrHeld) {
 		if err == nil {
 			s2.Close()
 		}
@@ -211,8 +211,8 @@ func TestCreateStale(t *testing.T) {
 			if err := os.WriteFile(path+suffix, stale, 0o644); err != nil {
 				t.Fatalf("WriteFile: %v", err)
 			}
-			err := sqlite.Create(path)
-			if !errors.Is(err, sqlite.ErrExist) || !strings.Contains(fmt.Sprint(err), path+suffix) {
+			err := create(path)
+			if !errors.Is(err, store.ErrExist) || !strings.Contains(fmt.Sprint(err), path+suffix) {
 				t.Fatalf("Create with a stale %s: %v; want an error that names it and matches ErrExist", suffix, err)
 			}
 			if got := files(t, path+suffix); !bytes.Equal(got, stale) {
@@ -225,7 +225,7 @@ func TestCreateStale(t *testing.T) {
 			if err := os.Remove(path + suffix); err != nil {
 				t.Fatalf("Remove: %v", err)
 			}
-			if err := sqlite.Create(path); err != nil {
+			if err := create(path); err != nil {
 				t.Fatalf("Create once the %s file is removed: %v", suffix, err)
 			}
 		})
@@ -258,13 +258,13 @@ func TestLockUnwritable(t *testing.T) {
 			if err := c.make(lock); err != nil {
 				t.Fatalf("making the lock file: %v", err)
 			}
-			s, err := sqlite.Open(path)
+			s, err := sqlite.Open(bg, path)
 			if err == nil {
 				s.Close()
 				t.Fatalf("Open with a %s lock file: no error", c.name)
 			}
 			var pe *fs.PathError
-			if errors.Is(err, sqlite.ErrHeld) || !errors.As(err, &pe) || pe.Path != lock ||
+			if errors.Is(err, store.ErrHeld) || !errors.As(err, &pe) || pe.Path != lock ||
 				(c.cause != nil && !errors.Is(err, c.cause)) {
 				t.Errorf("Open with a %s lock file: %v; want an error that names %s and its cause, not ErrHeld",
 					c.name, err, lock)

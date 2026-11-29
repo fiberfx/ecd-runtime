@@ -7,7 +7,6 @@ import (
 
 	eid "github.com/fiberfx/ecd-id/go"
 	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/rt"
 )
 
 // TestHydrateRowAllocs pins the read path of a hydration: on the connection of a Hydrate, a row that cRows.Next reads
@@ -17,12 +16,9 @@ import (
 func TestHydrateRowAllocs(t *testing.T) {
 	const n, runs = 256, 200
 	path := filepath.Join(t.TempDir(), "owner.db")
-	if err := Create(path); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	s, err := Open(path)
+	s, err := Create(bg, path)
 	if err != nil {
-		t.Fatalf("Open: %v", err)
+		t.Fatalf("Create: %v", err)
 	}
 	defer s.Close()
 	sys, kind := eid.MustCode("tst"), eid.MustCode("aaa")
@@ -40,8 +36,8 @@ func TestHydrateRowAllocs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := make([]rt.Outcome, 1)
-	if seq, err := s.Commit([]ecd.Deed{{ID: d, Ops: ops}}, out); err != nil || out[0] != rt.Committed {
+	out := make([]ecd.Outcome, 1)
+	if seq, err := s.Commit(bg, []ecd.Deed{{ID: d, Ops: ops}}, out); err != nil || out[0] != ecd.Committed {
 		t.Fatalf("Commit: seq %d, %v, %v", seq, out, err)
 	}
 

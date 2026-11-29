@@ -9,7 +9,6 @@ import (
 
 	eid "github.com/fiberfx/ecd-id/go"
 	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/rt"
 )
 
 // storedRow is one row that a RowSource yielded, with a copy of its value.
@@ -47,7 +46,7 @@ func sameRows(a, b []storedRow) bool {
 // kind ccc among the ids is an error before f is called; an error of f, returned after f read one row, is returned
 // unchanged, and a later Rows reads the same rows again.
 func TestRows(t *testing.T) {
-	committed := []rt.Outcome{rt.Committed}
+	committed := []ecd.Outcome{ecd.Committed}
 	_, s := newStore(t)
 	m := &countMinter{}
 	a, b, c := m.must(t, kindAll.Kind), m.must(t, kindAll.Kind), m.must(t, kindAll.Kind)
@@ -57,7 +56,7 @@ func TestRows(t *testing.T) {
 		ops(spawnOp(a), setOp(a, cidOne, va1), setOp(a, cidTwo, va2)),
 		ops(spawnOp(b), setOp(b, cidOne, vb1), setOp(b, cidTwo, vb2)),
 		ops(spawnOp(c), setOp(c, cidOne, vc1), setOp(c, cidTwo, vc2))),
-		[]rt.Outcome{rt.Committed, rt.Committed, rt.Committed}, 1)
+		[]ecd.Outcome{ecd.Committed, ecd.Committed, ecd.Committed}, 1)
 	commitWant(t, s, "spawn O", deedsOf(t, m, ops(spawnOp(other), setOp(other, cidOne, val(0, 0, 7)))), committed, 2)
 	commitWant(t, s, "destroy B", deedsOf(t, m, ops(destroyOp(b))), committed, 3)
 	commitWant(t, s, "unset C 2", deedsOf(t, m, ops(unsetOp(c, cidTwo))), committed, 4)
@@ -80,7 +79,7 @@ func TestRows(t *testing.T) {
 		t.Helper()
 		calls, at := 0, uint64(0)
 		var got []storedRow
-		err := s.Rows(kindAll, ids, func(seq uint64, src ecd.RowSource) error {
+		err := rowsAt(s, kindAll, ids, func(seq uint64, src ecd.RowSource) error {
 			calls++
 			at = seq
 			var err error
@@ -104,7 +103,7 @@ func TestRows(t *testing.T) {
 	read("Rows")
 
 	called := false
-	err := s.Rows(kindAll, []eid.ID{a, other}, func(uint64, ecd.RowSource) error {
+	err := rowsAt(s, kindAll, []eid.ID{a, other}, func(uint64, ecd.RowSource) error {
 		called = true
 		return nil
 	})
@@ -114,7 +113,7 @@ func TestRows(t *testing.T) {
 	}
 
 	stop := errors.New("f stops")
-	err = s.Rows(kindAll, ids, func(_ uint64, src ecd.RowSource) error {
+	err = rowsAt(s, kindAll, ids, func(_ uint64, src ecd.RowSource) error {
 		var r ecd.Row
 		if _, err := src.Next(&r); err != nil {
 			return err
@@ -146,19 +145,19 @@ func TestRowsHydrateMiss(t *testing.T) {
 	commitWant(t, s, "spawn X and A", deedsOf(t, m,
 		ops(spawnOp(x), setOp(x, cidOne, vx1), setOp(x, cidTwo, vx2)),
 		ops(spawnOp(a), setOp(a, cidOne, val(0, 0, 3)))),
-		[]rt.Outcome{rt.Committed, rt.Committed}, 1)
+		[]ecd.Outcome{ecd.Committed, ecd.Committed}, 1)
 
 	ens := make([]ecd.Engine, len(engineCases))
 	for i, ec := range engineCases {
 		en := openEngine(t, ec, cat)
 		ens[i] = en
-		seq, err := s.Hydrate(en, host)
+		seq, err := s.Hydrate(bg, en, host)
 		if err != nil || seq != 1 || en.At() != 1 {
 			t.Fatalf("%s: Hydrate with the Touched kind only: seq %d, At() %d, %v; want 1, 1, nil", ec.name, seq,
 				en.At(), err)
 		}
 		at := uint64(0)
-		err = s.Rows(kindTouch, []eid.ID{x}, func(seq uint64, src ecd.RowSource) error {
+		err = rowsAt(s, kindTouch, []eid.ID{x}, func(seq uint64, src ecd.RowSource) error {
 			at = seq
 			return en.Hydrate(kindTouch, seq, src)
 		})
@@ -176,12 +175,12 @@ func TestRowsHydrateMiss(t *testing.T) {
 	}
 
 	commitWant(t, s, "spawn Y", deedsOf(t, m, ops(spawnOp(y), setOp(y, cidOne, val(0, 0, 4)))),
-		[]rt.Outcome{rt.Committed}, 2)
+		[]ecd.Outcome{ecd.Committed}, 2)
 	for i, ec := range engineCases {
 		en := ens[i]
 		at := uint64(0)
 		var herr error
-		err := s.Rows(kindTouch, []eid.ID{y}, func(seq uint64, src ecd.RowSource) error {
+		err := rowsAt(s, kindTouch, []eid.ID{y}, func(seq uint64, src ecd.RowSource) error {
 			at = seq
 			herr = en.Hydrate(kindTouch, seq, src)
 			return herr
@@ -213,7 +212,7 @@ func TestHydrateAllOnly(t *testing.T) {
 		Kinds:      []ecd.KindDef{{Kind: kindAll, Residency: ecd.All}, {Kind: kindOther, Residency: ecd.All}},
 	}
 	none := &ecd.Catalog{Components: cat.Components}
-	committed := []rt.Outcome{rt.Committed}
+	committed := []ecd.Outcome{ecd.Committed}
 	path, s := newStore(t)
 	m := &countMinter{}
 	a, o, a2 := m.must(t, kindAll.Kind), m.must(t, kindOther.Kind), m.must(t, kindAll.Kind)
@@ -226,7 +225,7 @@ func TestHydrateAllOnly(t *testing.T) {
 	for i, ec := range engineCases {
 		en := openEngine(t, ec, cat)
 		ens[i] = en
-		seq, err := s.Hydrate(en, none)
+		seq, err := s.Hydrate(bg, en, none)
 		if err != nil || seq != 2 {
 			t.Fatalf("%s: Hydrate with a catalog of no kind: seq %d, %v; want 2, nil", ec.name, seq, err)
 		}
@@ -252,7 +251,7 @@ func TestHydrateAllOnly(t *testing.T) {
 		if err := en.Hydrate(kindAll, 1, emptyRows{}); err != nil || en.At() != 1 {
 			t.Fatalf("%s: Hydrate(aaa, 1) of the engine: At() %d, %v; want 1, nil", ec.name, en.At(), err)
 		}
-		_, err := s.Hydrate(en, none)
+		_, err := s.Hydrate(bg, en, none)
 		if !errors.Is(err, ecd.ErrGap) || !strings.HasPrefix(err.Error(), hydrateStart) || en.At() != 1 {
 			t.Fatalf("%s: Hydrate of an engine at seq 1, store at 3: %v, At() %d; want an error that matches ErrGap "+
 				"and begins with %q, At() 1", ec.name, err, en.At(), hydrateStart)

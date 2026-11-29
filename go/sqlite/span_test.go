@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/rt"
 	"github.com/fiberfx/ecd-runtime/go/sqlite"
 )
 
@@ -48,7 +47,7 @@ func TestDeedSpan(t *testing.T) {
 		m := &countMinter{}
 		deeds := deedsOf(t, m, ops(spawnOp(m.must(t, kindAll.Kind))), ops(spawnOp(m.must(t, kindAll.Kind))))
 		deeds[0].TraceID, deeds[0].SpanID = t1, s1
-		commitWant(t, s, "two deeds, the first with ids", deeds, []rt.Outcome{rt.Committed, rt.Committed}, 1)
+		commitWant(t, s, "two deeds, the first with ids", deeds, []ecd.Outcome{ecd.Committed, ecd.Committed}, 1)
 		got := readLog(t, s, 0)
 		if len(got) != 2 {
 			t.Fatalf("Log(0) yielded %d deeds; want 2", len(got))
@@ -72,7 +71,7 @@ func TestDeedSpan(t *testing.T) {
 		path, s := newStore(t)
 		m := &countMinter{}
 		deeds := deedsOf(t, m, ops(spawnOp(m.must(t, kindAll.Kind))))
-		commitWant(t, s, "a deed with the zero ids", deeds, []rt.Outcome{rt.Committed}, 1)
+		commitWant(t, s, "a deed with the zero ids", deeds, []ecd.Outcome{ecd.Committed}, 1)
 		if d := readLog(t, s, 0)[0].deed; !d.TraceID.IsZero() || !d.SpanID.IsZero() {
 			t.Errorf("Log carries trace %q span %q; want the zero values", d.TraceID, d.SpanID)
 		}
@@ -89,7 +88,7 @@ func TestDeedSpan(t *testing.T) {
 		path, s := newStore(t)
 		m := &countMinter{}
 		commitWant(t, s, "one deed", deedsOf(t, m, ops(spawnOp(m.must(t, kindAll.Kind)))),
-			[]rt.Outcome{rt.Committed}, 1)
+			[]ecd.Outcome{ecd.Committed}, 1)
 		closeStore(t, s)
 		db := rawDB(t, path)
 		for _, q := range []string{
@@ -108,13 +107,13 @@ func TestDeedSpan(t *testing.T) {
 		path, s := newStore(t)
 		m := &countMinter{}
 		commitWant(t, s, "one deed", deedsOf(t, m, ops(spawnOp(m.must(t, kindAll.Kind)))),
-			[]rt.Outcome{rt.Committed}, 1)
+			[]ecd.Outcome{ecd.Committed}, 1)
 		closeStore(t, s)
 		if _, err := rawDB(t, path).Exec("UPDATE deed SET trace_id = zeroblob(16)"); err != nil {
 			t.Fatalf("storing an all-zero trace id: %v", err)
 		}
 		s = openStore(t, path)
-		err := s.Log(0, func(uint64, ecd.Deed) error { return nil })
+		err := logAt(s, 0, func(uint64, ecd.Deed) error { return nil })
 		if !errors.Is(err, sqlite.ErrSchema) || !errors.Is(err, ecd.ErrTraceID) {
 			t.Errorf("Log over an all-zero trace id: %v; want an error that matches ErrSchema and ecd.ErrTraceID", err)
 		}
@@ -126,13 +125,13 @@ func TestDeedSpan(t *testing.T) {
 		path, s := newStore(t)
 		m := &countMinter{}
 		commitWant(t, s, "one deed", deedsOf(t, m, ops(spawnOp(m.must(t, kindAll.Kind)))),
-			[]rt.Outcome{rt.Committed}, 1)
+			[]ecd.Outcome{ecd.Committed}, 1)
 		closeStore(t, s)
 		if _, err := rawDB(t, path).Exec("UPDATE deed SET span_id = zeroblob(8)"); err != nil {
 			t.Fatalf("storing an all-zero span id: %v", err)
 		}
 		s = openStore(t, path)
-		err := s.Log(0, func(uint64, ecd.Deed) error { return nil })
+		err := logAt(s, 0, func(uint64, ecd.Deed) error { return nil })
 		if !errors.Is(err, sqlite.ErrSchema) || !errors.Is(err, ecd.ErrSpanID) {
 			t.Errorf("Log over an all-zero span id: %v; want an error that matches ErrSchema and ecd.ErrSpanID", err)
 		}

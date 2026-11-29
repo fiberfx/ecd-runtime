@@ -8,7 +8,6 @@ import (
 
 	eid "github.com/fiberfx/ecd-id/go"
 	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/rt"
 )
 
 // This file holds the gate G2 of the contract (specs/ecd_runtime/ecd_runtime.specs.md#gates): a declared query over
@@ -51,7 +50,7 @@ func g2Build(tb testing.TB) *g2Store {
 	apply := func(seq uint64, l []ecd.Op) {
 		tb.Helper()
 		deeds := deedsOf(tb, m, l)
-		commitWant(tb, s, fmt.Sprintf("transaction %d", seq), deeds, []rt.Outcome{rt.Committed}, seq)
+		commitWant(tb, s, fmt.Sprintf("transaction %d", seq), deeds, []ecd.Outcome{ecd.Committed}, seq)
 		if err := en.Apply(seq, deeds); err != nil {
 			tb.Fatalf("jacquard: Apply(%d): %v", seq, err)
 		}

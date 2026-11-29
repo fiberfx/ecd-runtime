@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -13,33 +14,31 @@ import (
 	"sync/atomic"
 
 	_ "modernc.org/sqlite" // the database/sql driver "sqlite"
+
+	"github.com/fiberfx/ecd-runtime/go/store"
 )
 
-// The sentinels of the package.
-var (
-	ErrExist = errors.New("sqlite: store exists") // Create: a file, a -wal or a -shm file is at the path
-	// ErrSchema is matched by Open, OpenReader and Migrate of a file with the wrong schema, user version or journal
-	// mode, and by Log of a deed with a malformed body, trace id or span id.
-	ErrSchema = errors.New("sqlite: not an owner store")
-	// ErrHeld is matched by Open and Create of a store whose lock another owner holds, in this process or another.
-	ErrHeld = errors.New("sqlite: store held by another owner")
-	// ErrNested is matched by a read of a store or a reader, Hydrate, Rows, Scan, Log, LogTime or Body, made while
-	// another read of it runs, as from the callback of Rows, Scan, Log or LogTime: its one reader connection is held
-	// by the running read, so the call would wait for it forever.
-	ErrNested = errors.New("sqlite: read nested in a running read of the same store")
-	// ErrSeq is matched by CommitAt when the seq the caller expects is not the seq of the transaction.
-	ErrSeq = errors.New("sqlite: commit at a seq other than the expected one")
-)
+// ErrSchema is matched by Open and OpenReader of a file with the wrong schema, user version or journal mode, and by a
+// view's Log of a deed with a malformed eid, ord, trace id, span id or body. The other sentinels are package store's:
+// store.ErrExist, store.ErrHeld, store.ErrNested, store.ErrSeq, store.ErrClosed and store.ErrBusy.
+var ErrSchema = errors.New("sqlite: not an owner store")
 
-// Store is an owner store in one SQLite file. It holds the store's lock from Open to Close. It is used on the owner
-// goroutine only.
+// Store is an owner store in one SQLite file. It holds the store's lock from Create or Open to Close. It is used on
+// the owner goroutine only.
 type Store struct {
-	w    *sql.DB     // the writer: one connection, _txlock=immediate; nil in a Reader
-	r    *sql.DB     // the reader: one connection, query_only(1)
-	path string      // the absolute path of the file, on which each Hydrate opens its own connection
-	lock *os.File    // the lock file, flocked from Open to Close; nil in a Reader
-	busy atomic.Bool // a read holds r: the guard of ErrNested
+	w      *sql.DB     // the writer: one connection, _txlock=immediate; nil in a Reader
+	r      *sql.DB     // the reader: one connection, query_only(1)
+	path   string      // the absolute path of the file, on which each Hydrate opens its own connection
+	lock   *os.File    // the lock file, flocked from Open to Close; nil in a Reader
+	busy   atomic.Bool // a view or a Hydrate holds r: the guard of store.ErrNested
+	closed atomic.Bool // Close has run: the guard of store.ErrClosed
 }
+
+// The Store is a store of package store that commits at a named seq; its durability class is D2.
+var (
+	_ store.Store    = (*Store)(nil)
+	_ store.Importer = (*Store)(nil)
+)
 
 // writerPragmas is the writer's pragma list, in order. On darwin it adds a full fsync of every commit and
 // checkpoint.
@@ -110,44 +109,62 @@ func pool(dsn string) (*sql.DB, error) {
 	return db, nil
 }
 
-// Create makes a new store at path. It refuses, with an error that matches ErrExist and no change, when anything
-// is at path or at its -wal or -shm file. Otherwise it takes the store's lock, which another owner's hold refuses
-// with an error that matches ErrHeld, looks again under the lock, sets the page size and incremental auto-vacuum
-// before the first table, switches the file to WAL, writes the schema and the user version in one transaction,
-// closes the file and drops the lock. On a failure after the file is made it removes the file and its -wal and -shm
-// files; the lock file stays.
-func Create(path string) error {
+// Create makes a new store at path and returns it opened and owned, as Open returns it, with no window between the
+// two in which another owner could open it. It refuses, with an error that matches store.ErrExist and no change,
+// when anything is at path or at its -wal or -shm file. Otherwise it takes the store's lock, which another owner's
+// hold refuses with an error that matches store.ErrHeld, looks again under the lock, sets the page size and
+// incremental auto-vacuum before the first table, switches the file to WAL, writes the schema and the user version in
+// one transaction and closes that connection, then opens the writer and the reader under the lock it still holds. On
+// a failure after the file is made it removes the file and its -wal and -shm files and drops the lock; the lock file
+// stays. ctx bounds Create's work: a ctx done before the store is returned fails it as any other error does.
+func Create(ctx context.Context, path string) (*Store, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("sqlite: create: %w", err)
+	}
 	if err := absent(path); err != nil {
-		return err
+		return nil, err
 	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
-		return fmt.Errorf("sqlite: create: %w", err)
+		return nil, fmt.Errorf("sqlite: create: %w", err)
 	}
 	l, err := lockFile(lockPath(abs))
 	if err != nil {
-		return fmt.Errorf("sqlite: create %s: %w", path, err)
+		return nil, fmt.Errorf("sqlite: create %s: %w", path, err)
 	}
-	defer l.Close() // drops the lock after the file is made, or removed on a failure
 	// Look again under the lock: another Create may have made the file between the first look and the lock.
 	if err := absent(path); err != nil {
-		return err
+		l.Close()
+		return nil, err
 	}
 	db, err := pool(dsn(abs, "rwc", []string{"busy_timeout(2000)"}))
 	if err != nil {
-		return fmt.Errorf("sqlite: create: %w", err)
+		l.Close()
+		return nil, fmt.Errorf("sqlite: create: %w", medium(err))
 	}
-	err = initialize(db)
+	err = initialize(ctx, db)
 	if cerr := db.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
-		for _, f := range []string{abs, abs + "-wal", abs + "-shm"} {
-			os.Remove(f)
-		}
-		return fmt.Errorf("sqlite: create: %w", err)
+		remove(abs)
+		l.Close()
+		return nil, fmt.Errorf("sqlite: create: %w", medium(err))
 	}
-	return nil
+	s, err := open(ctx, abs, l, "create")
+	if err != nil {
+		remove(abs) // under the lock still, so no other Create sees a half-made store
+		l.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// remove removes the store file at the absolute path abs and its -wal and -shm files, as a failed Create does.
+func remove(abs string) {
+	for _, f := range []string{abs, abs + "-wal", abs + "-shm"} {
+		os.Remove(f)
+	}
 }
 
 // absent answers nil when nothing is at path, at its -wal file or at its -shm file, an error that matches ErrExist
@@ -155,7 +172,7 @@ func Create(path string) error {
 func absent(path string) error {
 	for _, p := range []string{path, path + "-wal", path + "-shm"} {
 		if _, err := os.Lstat(p); err == nil {
-			return fmt.Errorf("sqlite: create %s: %w", p, ErrExist)
+			return fmt.Errorf("sqlite: create %s: %w", p, store.ErrExist)
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("sqlite: create: %w", err)
 		}
@@ -176,30 +193,30 @@ func lockPath(abs string) string {
 	return abs + ".lock"
 }
 
-// initialize writes a new store through db's one connection.
-func initialize(db *sql.DB) error {
-	if _, err := db.Exec("PRAGMA page_size = 4096"); err != nil {
+// initialize writes a new store through db's one connection. ctx bounds each statement.
+func initialize(ctx context.Context, db *sql.DB) error {
+	if _, err := db.ExecContext(ctx, "PRAGMA page_size = 4096"); err != nil {
 		return err
 	}
-	if _, err := db.Exec("PRAGMA auto_vacuum = INCREMENTAL"); err != nil {
+	if _, err := db.ExecContext(ctx, "PRAGMA auto_vacuum = INCREMENTAL"); err != nil {
 		return err
 	}
 	var mode string
-	if err := db.QueryRow(sqlWAL).Scan(&mode); err != nil {
+	if err := db.QueryRowContext(ctx, sqlWAL).Scan(&mode); err != nil {
 		return err
 	}
 	if mode != "wal" {
 		return fmt.Errorf("journal_mode is %q, not wal", mode)
 	}
-	tx, err := db.Begin()
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback() // after Commit it changes nothing
-	if _, err := tx.Exec(schema); err != nil {
+	if _, err := tx.ExecContext(ctx, schema); err != nil {
 		return err
 	}
-	if _, err := tx.Exec("PRAGMA user_version = 2"); err != nil {
+	if _, err := tx.ExecContext(ctx, "PRAGMA user_version = 2"); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -208,15 +225,18 @@ func initialize(db *sql.DB) error {
 // Open opens the store at path: it takes the store's lock, then opens a writer and a reader of one connection each.
 // It never creates the store file: a missing path is an error that makes no file, not even the lock file. The lock is
 // an exclusive flock on the file "<path>.lock" beside the store's real path, which Open makes, for an existing store,
-// when it is absent. When another owner holds it,
-// through an Open or a Create in this process or another, Open answers an error that names the store and matches
-// ErrHeld, before any connection is opened; a lock file that cannot be opened for writing answers an error that
-// names it and its cause, and opens no connection either. A file whose user version or journal mode is not the
-// store's (2 and wal) is refused with an error that matches ErrSchema, and Open never migrates: a store of user
-// version 1, whose deed table has no trace id and span id, is refused too, and Migrate brings it to 2. Both
-// connections are open when Open returns. The lock is held until Close, and the kernel drops it when the process
-// exits or is killed, so the next Open succeeds with no file removed.
-func Open(path string) (*Store, error) {
+// when it is absent. When another owner holds it, through an Open or a Create in this process or another, Open
+// answers an error that names the store and matches store.ErrHeld, before any connection is opened; a lock file that
+// cannot be opened for writing answers an error that names it and its cause, and opens no connection either. A file
+// whose user version or journal mode is not the store's (2 and wal) is refused with an error that matches ErrSchema:
+// Open never migrates, so a store of user version 1, whose deed table has no trace id and span id, is refused too.
+// Both connections are open when Open returns. The lock is held until Close, and the kernel drops it when the process
+// exits or is killed, so the next Open succeeds with no file removed. ctx bounds Open's work: a ctx done before the
+// store is returned fails it, and a busy file answers an error that matches store.ErrBusy.
+func Open(ctx context.Context, path string) (*Store, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("sqlite: open: %w", err)
+	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: open: %w", err)
@@ -228,39 +248,50 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: open %s: %w", abs, err)
 	}
-	w, err := pool(dsn(abs, "rw", writerPragmas()) + "&_txlock=immediate")
+	s, err := open(ctx, abs, l, "open")
 	if err != nil {
 		l.Close()
-		return nil, fmt.Errorf("sqlite: open: %w", err)
-	}
-	r, err := pool(dsn(abs, "rw", readerPragmas()))
-	if err != nil {
-		w.Close()
-		l.Close()
-		return nil, fmt.Errorf("sqlite: open: %w", err)
-	}
-	s := &Store{w: w, r: r, path: abs, lock: l}
-	if err := check(w, "open"); err != nil {
-		s.Close()
 		return nil, err
-	}
-	if err := r.Ping(); err != nil {
-		s.Close()
-		return nil, fmt.Errorf("sqlite: open: %w", err)
 	}
 	return s, nil
 }
 
+// open opens the writer and the reader of the store file at the absolute path abs, whose lock l the caller holds,
+// checks the file's user version and journal mode, and returns the store, which owns l from then on. On an error it
+// closes what it opened, but not l, and the error names the call op.
+func open(ctx context.Context, abs string, l *os.File, op string) (*Store, error) {
+	w, err := pool(dsn(abs, "rw", writerPragmas()) + "&_txlock=immediate")
+	if err != nil {
+		return nil, fmt.Errorf("sqlite: %s: %w", op, medium(err))
+	}
+	r, err := pool(dsn(abs, "rw", readerPragmas()))
+	if err != nil {
+		w.Close()
+		return nil, fmt.Errorf("sqlite: %s: %w", op, medium(err))
+	}
+	if err := check(ctx, w, op); err != nil {
+		w.Close()
+		r.Close()
+		return nil, err
+	}
+	if err := r.PingContext(ctx); err != nil {
+		w.Close()
+		r.Close()
+		return nil, fmt.Errorf("sqlite: %s: %w", op, medium(err))
+	}
+	return &Store{w: w, r: r, path: abs, lock: l}, nil
+}
+
 // check reads the user version and the journal mode through db, and refuses any but the store's, 2 and wal, with
-// an error that matches ErrSchema. op names the call in the error.
-func check(db *sql.DB, op string) error {
+// an error that matches ErrSchema. op names the call in the error; ctx bounds both reads.
+func check(ctx context.Context, db *sql.DB, op string) error {
 	var v int64
-	if err := db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
-		return fmt.Errorf("sqlite: %s: %w", op, err)
+	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
+		return fmt.Errorf("sqlite: %s: %w", op, medium(err))
 	}
 	var mode string
-	if err := db.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil {
-		return fmt.Errorf("sqlite: %s: %w", op, err)
+	if err := db.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil {
+		return fmt.Errorf("sqlite: %s: %w", op, medium(err))
 	}
 	if v != 2 || mode != "wal" {
 		return fmt.Errorf("sqlite: %s: user_version %d, journal_mode %q: %w", op, v, mode, ErrSchema)
@@ -269,8 +300,10 @@ func check(db *sql.DB, op string) error {
 }
 
 // Close closes both pools, then drops the lock, so that no other owner opens the file before the last connection
-// has closed. A second Close returns nil, as a second Close of a sql.DB does.
+// has closed. A second Close returns nil, as a second Close of a sql.DB does; every other call after Close answers an
+// error that matches store.ErrClosed.
 func (s *Store) Close() error {
+	s.closed.Store(true)
 	err := errors.Join(s.w.Close(), s.r.Close())
 	if s.lock != nil {
 		err = errors.Join(err, s.lock.Close())
@@ -279,12 +312,20 @@ func (s *Store) Close() error {
 	return err
 }
 
-// enter claims the reader for one read, which op names, or answers an error that matches ErrNested when another read
-// holds it. leave frees it.
+// Class answers store.D2: a deed that Commit answered ecd.Committed is synced to the host's storage, by synchronous
+// FULL on the writer and, on darwin, fullfsync, so it survives a power loss and is lost with that storage.
+func (s *Store) Class() store.Class { return store.D2 }
+
+// enter claims the reader for one view or one Hydrate, which op names. It answers an error that matches
+// store.ErrClosed after Close, and one that matches store.ErrNested when another view or Hydrate holds the reader, as
+// from a view's callback: the call would wait for the one reader connection forever. leave frees it.
 func (s *Store) enter(op string) error {
+	if s.closed.Load() {
+		return fmt.Errorf("sqlite: %s: %w", op, store.ErrClosed)
+	}
 	if !s.busy.CompareAndSwap(false, true) {
-		return fmt.Errorf("sqlite: %s: a read of this store is running and holds its one reader connection: %w", op,
-			ErrNested)
+		return fmt.Errorf("sqlite: %s: a view of this store is running and holds its one reader connection: %w", op,
+			store.ErrNested)
 	}
 	return nil
 }
