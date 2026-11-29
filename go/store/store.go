@@ -1,0 +1,97 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"strconv"
+
+	"github.com/fiberfx/ecd-runtime/go/ecd"
+)
+
+// The sentinels of the seam. A store's error matches one of them with errors.Is; a store wraps them with its own
+// context and never wraps an error of a caller's callback.
+var (
+	// ErrHeld is matched by the open of a store whose ownership another owner holds, in this process or another.
+	ErrHeld = errors.New("store: held by another owner")
+	// ErrNested is matched by a View or a Hydrate made inside the callback of a View of the same store, and by a read
+	// inside a view's callback that the store does not admit.
+	ErrNested = errors.New("store: nested in a running view of the same store")
+	// ErrSeq is matched by CommitAt when the seq the caller expects is not the seq of the transaction.
+	ErrSeq = errors.New("store: commit at a seq other than the expected one")
+	// ErrExist is matched by the create of a store where a store, or anything else, already is.
+	ErrExist = errors.New("store: store exists")
+	// ErrClosed is matched by a call of a store or a reader after its Close.
+	ErrClosed = errors.New("store: closed")
+	// ErrBusy is matched by a call that the store's medium refused because another holder of it is busy, as SQLite's
+	// busy result under another connection's lock. It names an error of the store, never one of a callback.
+	ErrBusy = errors.New("store: busy")
+)
+
+// Viewer is what reads a store: one read transaction at one seq, handed to f as an ecd.View.
+type Viewer interface {
+	// View calls f once with a view of one read transaction at one seq and returns f's error unchanged, never
+	// wrapped. ctx bounds the start of the transaction; the reads inside the view take no context. The view is valid
+	// only until f returns. A commit that lands while f runs changes nothing the view answers, and the view never
+	// blocks the writer. A View inside the callback of a View of the same store answers an error that matches
+	// ErrNested at once.
+	View(ctx context.Context, f func(v *ecd.View) error) error
+}
+
+// Reader is a store opened to read: a Viewer that holds resources until Close.
+type Reader interface {
+	Viewer
+	// Close releases what the reader holds. A call after Close answers an error that matches ErrClosed.
+	Close() error
+}
+
+// Store is an owner store: the record of the deeds of one host and of the state they built. It is owned from open to
+// Close, so a second open of it answers ErrHeld; it is used on the owner goroutine.
+type Store interface {
+	Reader
+	// Commit commits deeds in one transaction and writes one outcome per deed into out, whose length equals the
+	// length of deeds. A deed whose eid is committed answers ecd.Conflict, and a deed with an op the store's state
+	// refuses answers ecd.Refused; each leaves nothing. Commit returns the transaction's seq, the store's seq plus
+	// one, or 0 when no deed committed, so the seq advances only when a deed commits. An error answers every deed
+	// ecd.Unknown and commits nothing. A ctx done before the transaction commits rolls it back and returns an error
+	// that matches ctx.Err(). Commit keeps neither deeds nor any Op.Value after it returns.
+	Commit(ctx context.Context, deeds []ecd.Deed, out []ecd.Outcome) (seq uint64, err error)
+	// Hydrate loads every All kind of cat into e from one read transaction, at one seq, and returns that seq. Each
+	// kind loads whole or not at all: an error of a kind leaves e's state of that kind as it was. When cat has no All
+	// kind and the seq is above 0, Hydrate calls e.Start with the seq. ctx is checked before the transaction begins
+	// and between kinds. A Hydrate inside the callback of a View answers an error that matches ErrNested at once.
+	Hydrate(ctx context.Context, e ecd.Engine, cat *ecd.Catalog) (seq uint64, err error)
+	// Class returns the durability class of a deed that Commit answered ecd.Committed.
+	Class() Class
+}
+
+// Importer is a store that commits at a seq the caller names: how a replay of a log into a new store keeps each
+// deed's seq. A caller finds it by a type assertion on a Store.
+type Importer interface {
+	// CommitAt commits as Commit does, only at the seq want: a store whose seq plus one is not want refuses with an
+	// error that matches ErrSeq and names both seqs, commits nothing and answers every deed ecd.Unknown. A want of 0,
+	// which no transaction has, is always refused. With no deed it returns 0 and nil and claims no seq.
+	CommitAt(ctx context.Context, want uint64, deeds []ecd.Deed, out []ecd.Outcome) (uint64, error)
+}
+
+// Class is the durability class of a store: what has survived when Commit answers a deed ecd.Committed.
+type Class uint8
+
+// The durability classes, from the weakest. Committed at D0 means held in the process's memory, lost with the
+// process; at D1, written to the operating system, so it survives the process and is lost with the host's power; at
+// D2, synced to the host's storage, so it survives a power loss and is lost with that storage; at D3, committed
+// locally as at D2, with its confirmation off the host to follow (a replication confirm, which arrives with its first
+// implementer).
+const (
+	D0 Class = iota // memory
+	D1              // OS cache
+	D2              // local sync
+	D3              // off-host
+)
+
+// String returns "D0", "D1", "D2" or "D3", and "class(N)" for a value N that names no class.
+func (c Class) String() string {
+	if c <= D3 {
+		return "D" + strconv.Itoa(int(c))
+	}
+	return "class(" + strconv.Itoa(int(c)) + ")"
+}
