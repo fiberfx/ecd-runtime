@@ -65,7 +65,7 @@ func open(t *testing.T, path string, create bool) (*ecr.Host, *spyEngine) {
 	var st *ecr.Store
 	var err error
 	if create {
-		st, err = ecr.CreateStore(bg, path)
+		st, err = ecr.CreateStore(bg, path, Catalog())
 	} else {
 		st, err = ecr.OpenStore(bg, path)
 	}

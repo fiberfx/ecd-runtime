@@ -79,7 +79,7 @@ func main() {
 	defer os.RemoveAll(dir)
 
 	ctx := context.Background() // bounds the open and each flush up to its commit
-	s, err := ecr.CreateStore(ctx, filepath.Join(dir, "app.db")) // make the file; a later start opens it with OpenStore
+	s, err := ecr.CreateStore(ctx, filepath.Join(dir, "app.db"), appCatalog()) // a later start opens it with OpenStore
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -132,10 +132,12 @@ What a real host does differently:
 - **The Minter.** `appMinter` mints eids at one fixed time and is not safe across restarts. A real host holds one
   `*eid.Minter` for its lease, from `github.com/fiberfx/ecd-id/go` (`eid.NewMinter(lease, eid.SystemClock{},
   eid.ProcessPid{})`), and passes it in as `Options.Minter`. ecr does not build a Minter and reads no environment.
-- **The store.** The store lives at a fixed path. `ecr.CreateStore` makes the file and refuses a path at which
-  anything exists, so call it only on the first start and `ecr.OpenStore` on every later one (see "Starting on a new
-  or an existing store" below for a start function that decides). `Open` takes the opened store in `Options.Store`;
-  the `Host` owns it once `Open` returns, and `h.Close()` closes it. A store that `Open` refused stays open: close it.
+- **The store.** The store lives at a fixed path. `ecr.CreateStore` makes the file for the catalog, which the store
+  records, and refuses a path at which anything exists, so call it only on the first start and `ecr.OpenStore` on
+  every later one (see "Starting on a new or an existing store" below for a start function that decides). `Open`
+  takes the opened store in `Options.Store` and refuses a catalog whose components differ from the store's record
+  with `ErrCatalog`; the `Host` owns the store once `Open` returns, and `h.Close()` closes it. A store that `Open`
+  refused stays open: close it.
 - **The goroutine.** A `Host` is used on the owner goroutine only. Call `Flush(ctx)` at your sync points, with no
   system running. A ctx done before the commit refuses the flush with an error that matches `ctx.Err()` and keeps
   every record for the next `Flush`; an owner loop that must not be interrupted passes `context.WithoutCancel(ctx)`.
@@ -153,26 +155,31 @@ writes `ctx`.
 
 ### Starting on a new or an existing store
 
-`ecr.CreateStore` makes the store and refuses a path at which anything exists, so a host calls it only when nothing is
-at the path, and `ecr.OpenStore` otherwise. Both return the store opened and owned, which the host passes to `Open` as
-`Options.Store`; `Open` opens and makes no file. `OpenStore` never migrates: a store written by `go/sqlite` v0.4.0 to
-v0.5.1 has user version 1, and `OpenStore` refuses it with `ErrSchema`. Bring such a store to user version 2 with
-`Migrate` of a release before v0.11.0 (`go/ecr` v0.10.1), once, before the host runs v0.11.0; `Migrate` is one-way,
-so copy the file first if you may need to go back.
+`ecr.CreateStore` makes the store for the host's catalog and refuses a path at which anything exists, so a host calls
+it only when nothing is at the path, and `ecr.OpenStore` otherwise. Both return the store opened and owned, which the
+host passes to `Open` as `Options.Store`; `Open` opens and makes no file. The store records the components of the
+catalog it was created with, and `Open` compares the catalog of `Options` with that record: a component added,
+dropped, resized, renamed, of another form or another pointers flag is refused with `ErrCatalog`, whose error names
+each; a change of the kinds alone, their residency or budgets, or of the queries is admitted. `OpenStore` never
+migrates: a store of user version 2, written before rung 28, is refused with `ErrSchema`; rebuild it into a new file
+(rung 30's Rebuild), and `OpenReader` still reads it. A store written by `go/sqlite` v0.4.0 to v0.5.1 has user
+version 1, which `OpenStore` refuses too; bring it to user version 2 with `Migrate` of `go/ecr` v0.10.1 first, once;
+`Migrate` is one-way, so copy the file first if you may need to go back.
 
 ```go
-// start opens the store at path, then the Host over it. The first run makes the file; every later run opens it as
-// it is.
+// start opens the store at path, then the Host over it. The first run makes the file for the catalog; every later run
+// opens it as it is, and Open compares the catalog with the store's record.
 func start(ctx context.Context, path string, m ecr.Minter) (*ecr.Host, error) {
+	cat := appCatalog()
 	open := ecr.OpenStore
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		open = ecr.CreateStore
+		open = func(ctx context.Context, path string) (*ecr.Store, error) { return ecr.CreateStore(ctx, path, cat) }
 	}
 	s, err := open(ctx, path)
 	if err != nil {
 		return nil, err
 	}
-	h, err := ecr.Open(ctx, ecr.Options{Store: s, Catalog: appCatalog(), Minter: m, DeedKind: appDeed})
+	h, err := ecr.Open(ctx, ecr.Options{Store: s, Catalog: cat, Minter: m, DeedKind: appDeed})
 	if err != nil {
 		return nil, errors.Join(err, s.Close()) // a store that Open refused stays open: close it
 	}
@@ -232,7 +239,7 @@ if err != nil {
 }
 defer os.RemoveAll(dir)
 ctx := context.Background()
-s, err := ecr.CreateStore(ctx, filepath.Join(dir, "app.db"))
+s, err := ecr.CreateStore(ctx, filepath.Join(dir, "app.db"), appCatalog())
 if err != nil {
 	log.Fatal(err)
 }
@@ -288,9 +295,9 @@ It prints:
 
 Package `ecrtest` gives a host's tests the reference engine, the model: pass `ecrtest.NewModel` as `Options.Engine`. A
 host never runs the model in production; `Open` builds Jacquard when `Options.Engine` is nil, and hydrates the All kinds
-into the model as into Jacquard. In a test use `t.TempDir()` for the directory, or pass `mem.New()` of
-`github.com/fiberfx/ecd-runtime/go/store/mem`, a store in memory of class D0, as `Options.Store` when the test needs
-no file. From `Example_model`, which prints `model at seq 1`:
+into the model as into Jacquard. In a test use `t.TempDir()` for the directory, or pass `mem.New(cat)` of
+`github.com/fiberfx/ecd-runtime/go/store/mem`, a store in memory of class D0 that records the catalog `cat`, as
+`Options.Store` when the test needs no file. From `Example_model`, which prints `model at seq 1`:
 
 ```go
 dir, err := os.MkdirTemp("", "ecr-model") // in a test, t.TempDir()
@@ -299,7 +306,7 @@ if err != nil {
 }
 defer os.RemoveAll(dir)
 ctx := context.Background()
-s, err := ecr.CreateStore(ctx, filepath.Join(dir, "app.db"))
+s, err := ecr.CreateStore(ctx, filepath.Join(dir, "app.db"), appCatalog())
 if err != nil {
 	log.Fatal(err)
 }
@@ -329,7 +336,8 @@ Every sentinel of ecr holds the error of the package that defines it, so `errors
 | `ErrConfig` | `Open` with no `Store`, `Catalog` or `Minter`, a `DeedKind` that is not a kind, or an `Engine` func that returns no engine; `Register` with an empty or repeated name. Nothing is built, and the store stays open, the caller's to close. |
 | `ErrExist` | `CreateStore` at a path where anything exists, or where no file is but a `-wal` or `-shm` file, which `CreateStore` never removes. |
 | `ErrHeld` | `OpenStore` or `CreateStore` of a store that another owner holds, through an `OpenStore` or a `CreateStore` in this process or another; the error names the store, and nothing is opened. The kernel drops the lock on `Close`, on exit and on a kill, so a standby retries `OpenStore`. A lock file that cannot be opened for writing is another error, which names it and its cause. |
-| `ErrSchema` | `OpenStore` or `OpenReader` of a file that is not an owner store of the current schema (a v0.5.x store needs `Migrate` of `go/ecr` v0.10.1 first). |
+| `ErrCatalog` | `Open` with a catalog whose components differ from those the store was created with: one added, dropped, resized, renamed, of another form or another pointers flag. The error is a `*CatalogError`, whose `Diffs` holds each difference and whose text names each component, as `component 3 "score" resized 8 to 16`. No engine is built, and the store stays open, the caller's to close. A change of the kinds alone, their residency or budgets, or of the queries is admitted. |
+| `ErrSchema` | `OpenStore` of a file that is not an owner store of the current schema, user version 3: a store of user version 2 is rebuilt into a new file, and `OpenReader` still reads it (a v0.5.x store needs `Migrate` of `go/ecr` v0.10.1 first). `OpenReader` of a file of neither user version 3 nor 2. |
 | `ErrRef` | `Flush` of a record that names no entity of its buffer, or of a `SetRef` whose target is not an entity of its buffer (the zero `Ref`, a placeholder of another buffer or an earlier flush, an entity that the buffer destroys) or whose component is not eid-typed; the error names the record and the component. Every collected buffer's records are dropped. Also `Result.Spawned` of a `Ref` that is not the placeholder of a spawn that the flush committed. |
 | `ErrKind` | `Flush` of an op on an entity whose kind the catalog does not declare, or a spawn eid of another kind than the spawn's. Nothing is committed, and every collected buffer's records are dropped. |
 | `ErrOp` | `Flush` of an op the catalog does not allow: an unknown op code, an undeclared CID, a value of the wrong length (a component's value is exactly its `Size`, a tag's is empty), or ops out of order (an op before the spawn, after the destroy, or a spawn and destroy of one eid in one flush). Nothing is committed, and every collected buffer's records are dropped. The engine's `Hydrate` answers it for such a stored row. |
@@ -358,7 +366,7 @@ if err != nil {
 defer os.RemoveAll(dir)
 path := filepath.Join(dir, "app.db")
 ctx := context.Background()
-s, err := ecr.CreateStore(ctx, path)
+s, err := ecr.CreateStore(ctx, path, appCatalog())
 if err != nil {
 	log.Fatal(err)
 }
@@ -377,7 +385,7 @@ if err != nil {
 defer h.Close()
 
 // CreateStore refuses a path at which anything exists.
-_, err = ecr.CreateStore(ctx, path)
+_, err = ecr.CreateStore(ctx, path, appCatalog())
 fmt.Println("exists:", errors.Is(err, ecr.ErrExist))
 
 // OpenStore refuses a file that is not an owner store of the current schema.
@@ -647,6 +655,16 @@ Rung 29 makes the host take any store: `Open` takes an opened, owned store in `O
   change.
 - A store refused by `Open` stays open: close it. A `Host` from `Open` owns its store, and `h.Close()` closes it.
 
+Rung 28 gives every store the record of the catalog it was created with, and `Open` compares the host's catalog with
+it:
+
+- `ecr.CreateStore(ctx, p)` → `ecr.CreateStore(ctx, p, cat)`; `sqlite.Create(ctx, p)` → `sqlite.Create(ctx, p, cat)`;
+  `mem.New()` → `mem.New(cat)`. No store is made without its catalog.
+- `Open` refuses a catalog whose components differ from the store's record (`ErrCatalog` names each), an added one
+  included; a change of the kinds alone, their residency or budgets, or of the queries is admitted.
+- A store of user_version 2 is refused by `Open`: rebuild it into a new file (rung 30's Rebuild); `OpenReader` still
+  reads it. Keep the version 2 file until the rebuild has finished, and never write it.
+
 ## Reference
 
 The sections below are the detailed rules of each package, as before this README was reorganised.
@@ -815,30 +833,33 @@ the parent directory. The main module `go/` does not require the driver.
 `store.ErrHeld`, `store.ErrNested`, `store.ErrSeq`, `store.ErrClosed` and `store.ErrBusy`. `ErrSchema` is the store's
 own.
 
-- `Create(ctx, path)` makes the store file and returns the `Store` opened and owned, as `Open` returns it, with no
-  window between the two in which another owner could open it. It refuses a path at which anything exists, and a path
-  with no file but a `-wal` or `-shm` file, with an error that matches `store.ErrExist` and names the file, and changes
-  nothing. It then takes the store's lock (below), looks again under it, sets the page size to 4096 bytes and
-  auto-vacuum to incremental before the first table, then the journal to WAL, then creates the schema and sets
-  `user_version` to 2, and opens the writer and the reader under the lock it still holds. After a failure it removes
-  the files it made and drops the lock; the lock file stays.
-- `Open(ctx, path)` returns the `Store`. It never creates the store file: a missing path is an error that makes no
-  file. It takes the store's lock: an exclusive `flock` on `<path>.lock`, beside the store's real path, which it makes,
-  for an existing store, when it is absent. While another owner holds it, through `Open` or `Create` in this process or
+- `Create(ctx, path, cat)` makes the store file for the catalog `cat` and returns the `Store` opened and owned, as
+  `Open` returns it, with no window between the two in which another owner could open it. It refuses a nil catalog, and
+  one whose record the store cannot hold, before it makes any file. It refuses a path at which anything exists, and a
+  path with no file but a `-wal` or `-shm` file, with an error that matches `store.ErrExist` and names the file, and
+  changes nothing. It then takes the store's lock (below), looks again under it, sets the page size to 4096 bytes and
+  auto-vacuum to incremental before the first table, then the journal to WAL, then in one transaction creates the
+  schema, writes the store's identity in `_store`, each component of the catalog's record in `ecd_component` and one row
+  of `ecd_history`, and sets `user_version` to 3, and opens the writer and the reader under the lock it still holds.
+  After a failure it removes the files it made and drops the lock; the lock file stays.
+- `Open(ctx, path)` returns the `Store`. It never creates the store file: a missing path is an error that makes no file.
+  It takes the store's lock: an exclusive `flock` on `<path>.lock`, beside the store's real path, which it makes, for an
+  existing store, when it is absent. While another owner holds it, through `Open` or `Create` in this process or
   another, `Open` answers an error that names the store and matches `store.ErrHeld`, before it opens a connection; a
   lock file that cannot be opened for writing answers an error that names it and its cause. It refuses a file whose
-  `user_version` is not 2 or whose journal mode is not WAL, with an error that matches `ErrSchema`: it never migrates,
-  so a store of user version 1 is refused too. It opens one writer connection and one reader connection, and each
-  holds a connection before `Open` returns. The lock is held until `Close`, and the kernel drops it when the process
-  exits or is killed, so a standby's next `Open` succeeds with no file removed by hand. ctx bounds the open: a ctx done
-  before the store is returned fails it.
+  `user_version` is not 3 or whose journal mode is not WAL, with an error that matches `ErrSchema`: it never migrates,
+  so a store of user version 2 or 1 is refused too. It reads the store's identity and the catalog's record once and
+  keeps them; `Store.Catalog()` answers the record and `Store.Identity()` the identity. It opens one writer connection
+  and one reader connection, and each holds a connection before `Open` returns. The lock is held until `Close`, and the
+  kernel drops it when the process exits or is killed, so a standby's next `Open` succeeds with no file removed by hand.
+  ctx bounds the open: a ctx done before the store is returned fails it.
 - `OpenReader(ctx, path)` returns a `Reader`: the store opened to read only, beside the owner that holds it, for a
   standby server or an agent that diagnoses an entity. It takes no lock. Its one connection is opened in mode `ro` with
   `busy_timeout` of 2000 ms and `query_only` on, so the database refuses any write through it, and it never creates,
   repairs or migrates a file: a missing path is an error that makes no file, and a file that is not an owner store of
-  user version 2 matches `ErrSchema` and is left as it is. Its methods are `View`, the `Store`'s, and `Close`; it has
-  no `Commit` and no `Hydrate`. A `Reader` is used by one goroutine at a time; a goroutine that reads concurrently
-  opens its own.
+  user version 3 or 2 matches `ErrSchema` and is left as it is; a store of user version 2 reads as one of version 3. Its
+  methods are `View`, the `Store`'s, and `Close`; it has no `Commit` and no `Hydrate`. A `Reader` is used by one
+  goroutine at a time; a goroutine that reads concurrently opens its own.
 - The writer opens an immediate transaction, with `busy_timeout` of 2000 ms, foreign keys on and `synchronous` FULL.
   The reader has `busy_timeout` of 2000 ms and `query_only` on.
 - `Store.View(ctx, f)` calls `f` once with an `*ecd.View` of one read transaction on the reader at one seq, `v.Seq()`,
@@ -877,15 +898,18 @@ own.
   matches `store.ErrBusy` when SQLite answered busy.
 - `Store.Close` closes both connections, then drops the lock, and a second `Close` returns nil; every other call after
   `Close` answers an error that matches `store.ErrClosed`.
-- `ErrSchema` is matched by an `Open` or an `OpenReader` of a file that is not an owner store of user version 2 and by
+- `ErrSchema` is matched by an `Open` of a file that is not an owner store of user version 3, an `OpenReader` of one
+  of neither user version 3 nor 2, and by
   a view's `Log` that reads a malformed eid, ord, body, trace id or span id.
 
 A `Store` is used on the owner goroutine only. The tables are `entity` (one row per entity, with the seq of its last
 change and the seq of its destroy), `state` (one row per component value of an entity, whatever its kind), `deed` and
 `deed_body` (the log). The seq of the store is the highest `seq` of `deed`, so only a transaction that commits a deed
-advances it. The store is at user version 2, whose `deed` also holds each deed's trace id and span id, NULL for the
-zero values; `Open` refuses a store of user version 1, written by `go/sqlite/v0.4.0` to `go/sqlite/v0.5.1`, and never
-migrates. `Migrate` of `go/sqlite` v0.10.1 brings such a store to user version 2; v0.11.0 has none.
+advances it. The store is at user version 3: version 2's tables, whose `deed` also holds each deed's trace id and
+span id, NULL for the zero values, and `_store` (the store id and the lineage), `ecd_component` (the record of the
+catalog) and `ecd_history`. `Open` refuses a store of user version 2, which is rebuilt into a new file, and of user
+version 1, written by `go/sqlite/v0.4.0` to `go/sqlite/v0.5.1`, and never migrates. `Migrate` of `go/sqlite` v0.10.1
+brings a store of user version 1 to user version 2; v0.11.0 has none.
 
 #### Starting a host
 
@@ -894,7 +918,7 @@ migrates. `Migrate` of `go/sqlite` v0.10.1 brings such a store to user version 2
 // the store and returns the Runtime that commits into it. cfg holds the Catalog, a fresh Engine, the Minter and the
 // DeedKind of the host.
 func start(ctx context.Context, path string, cfg rt.Config) (*rt.Runtime, *sqlite.Store, error) {
-	s, err := sqlite.Create(ctx, path) // the new store, opened and owned
+	s, err := sqlite.Create(ctx, path, cfg.Catalog) // the new store, opened and owned
 	if errors.Is(err, store.ErrExist) {
 		s, err = sqlite.Open(ctx, path) // matches sqlite.ErrSchema when the file is not an owner store
 	}
@@ -1003,27 +1027,29 @@ the package that defines it: the ids of `github.com/fiberfx/ecd-id/go`, the seam
 `Outcome` among them, the `Runtime`, `Buffer`, `Ref`, `Result`, `Committer` and `Config` of package `rt`, and the
 `Store` and `Reader` of `go/sqlite`. The constants have the values of the constants they name, every sentinel holds
 the error of its package, so `errors.Is` matches an error of either name (`ErrHeld`, `ErrNested`, `ErrSeq`,
-`ErrExist`, `ErrClosed` and `ErrBusy` are those of package `store`), and each function calls the function of the same
-name, but `ParseTraceparent`, and `CreateStore` and `OpenStore`, which are `sqlite.Create` and `sqlite.Open`. No
-package of Entity Component Runtime imports `ecr`.
+`ErrExist`, `ErrClosed`, `ErrBusy` and `ErrCatalog` are those of package `store`, and `CatalogError` is its type),
+and each function calls the function of the same name, but `ParseTraceparent`, and `CreateStore` and `OpenStore`,
+which are `sqlite.Create` and `sqlite.Open`. No package of Entity Component Runtime imports `ecr`.
 
-- `CreateStore(ctx, path)` is `sqlite.Create`: the new store, opened and owned (`ErrExist` when anything is at the
-  path, `ErrHeld` when another owner holds it). `OpenStore(ctx, path)` is `sqlite.Open`: the existing store, opened and
-  owned (`ErrHeld`, and `ErrSchema` for a file that is not an owner store of user version 2). Each is a separate call,
-  so a host can read the store before it chooses the catalog. Any other `store.Store` serves as well, such as
-  `mem.New()` of `go/store/mem`, of class D0.
+- `CreateStore(ctx, path, cat)` is `sqlite.Create`: the new store for the catalog `cat`, opened and owned (`ErrExist`
+  when anything is at the path, `ErrHeld` when another owner holds it). `OpenStore(ctx, path)` is `sqlite.Open`: the
+  existing store, opened and owned (`ErrHeld`, and `ErrSchema` for a file that is not an owner store of user version
+  3). Each is a separate call, so a host can read the store, and its record of the catalog, before it chooses the
+  catalog. Any other `store.Store` serves as well, such as `mem.New(cat)` of `go/store/mem`, of class D0.
 - `Open(ctx, Options)` returns a `Host`. `Options` holds `Store`, `Catalog`, `Minter`, `DeedKind` and `Engine`, a func
-  that builds the engine from the catalog; a nil `Engine` builds Jacquard. `Store` is required: an opened store that
-  the caller owns. `Open` refuses a nil `Store`, a nil `Catalog`, a nil `Minter` and a `DeedKind` that is not a kind
-  with an error that matches `ErrConfig`, and a ctx that is already done with an error that matches `ctx.Err()`, before
-  it builds an engine. It then builds the engine, hydrates each All kind of the catalog from a read transaction of its
-  own and brings the engine to the seq of the store, as "Starting a host" states, and builds the `Runtime` with the
-  store as its `Committer`. `Open` opens, makes and migrates no store. An All kind whose rows exceed its `Budget`, or
-  that holds an entity alive with no component value, stays Cold and is named in `Host.Cold()`; any other error of a
-  hydration, such as `ErrStale` after a panic of the engine, fails `Open`. The engine of an `Engine` func is hydrated as
-  Jacquard is. ctx bounds each hydration: a ctx done then fails `Open` with an error that matches `ctx.Err()`. An error
-  closes the engine that `Open` built and leaves the store open, the caller's to close, and is wrapped with
-  `ecr: open: `.
+  that builds the engine from the catalog; a nil `Engine` builds Jacquard. `Store` is required: an opened store that the
+  caller owns. `Open` refuses a nil `Store`, a nil `Catalog`, a nil `Minter` and a `DeedKind` that is not a kind with an
+  error that matches `ErrConfig`, and a ctx that is already done with an error that matches `ctx.Err()`, before it
+  builds an engine. It then compares the catalog with the store's record, `store.Compare(o.Store, o.Catalog)`, and
+  refuses a catalog whose components differ with a `*CatalogError`, which matches `ErrCatalog` and names each changed
+  component, before it builds an engine. It then builds the engine, hydrates each All kind of the catalog from a read
+  transaction of its own and brings the engine to the seq of the store, as "Starting a host" states, and builds the
+  `Runtime` with the store as its `Committer`. `Open` opens, makes and migrates no store. An All kind whose rows exceed
+  its `Budget`, or that holds an entity alive with no component value, stays Cold and is named in `Host.Cold()`; any
+  other error of a hydration, such as `ErrStale` after a panic of the engine, fails `Open`. The engine of an `Engine`
+  func is hydrated as Jacquard is. ctx bounds each hydration: a ctx done then fails `Open` with an error that matches
+  `ctx.Err()`. An error closes the engine that `Open` built and leaves the store open, the caller's to close, and is
+  wrapped with `ecr: open: `.
 - `Host` embeds the `Runtime`, so `Register` and `Flush` are its methods. Its fields are unexported: `Store()` returns
   the read view of its store, a `store.Viewer`; `Engine()` its engine; and `Cold()` each All kind that `Open` left Cold
   with its refusal, which matches `ErrBudget` or, for an entity alive with no component value, `ErrCold`. `Cold()` is
@@ -1053,14 +1079,14 @@ package of Entity Component Runtime imports `ecr`.
 ```go
 import "github.com/fiberfx/ecd-runtime/go/ecr"
 
-// run opens the store at path, creating the file when create is set, records one spawn with its value under the
+// run opens the store at path, creating the file for cat when create is set, records one spawn with its value under the
 // span of the caller and flushes it. cat declares kind with component pos of Size 2.
 func run(path string, create bool, cat *ecr.Catalog, m ecr.Minter, deedKind ecr.Code, kind ecr.Kind, pos ecr.CID,
 	trace ecr.TraceID, span ecr.SpanID) (ecr.Result, error) {
 	ctx := context.Background()
 	open := ecr.OpenStore
 	if create {
-		open = ecr.CreateStore
+		open = func(ctx context.Context, path string) (*ecr.Store, error) { return ecr.CreateStore(ctx, path, cat) }
 	}
 	s, err := open(ctx, path)
 	if err != nil {
@@ -1068,7 +1094,7 @@ func run(path string, create bool, cat *ecr.Catalog, m ecr.Minter, deedKind ecr.
 	}
 	h, err := ecr.Open(ctx, ecr.Options{Store: s, Catalog: cat, Minter: m, DeedKind: deedKind})
 	if err != nil {
-		return ecr.Result{}, errors.Join(err, s.Close()) // matches ecr.ErrConfig, among others; close the store
+		return ecr.Result{}, errors.Join(err, s.Close()) // matches ecr.ErrConfig or ecr.ErrCatalog, among others
 	}
 	defer h.Close() // closes the engine and the store
 	buf, err := h.Register(0, "tx-0001")

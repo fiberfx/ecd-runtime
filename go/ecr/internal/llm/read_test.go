@@ -18,7 +18,7 @@ import (
 // Store are the reads of a view of it, all at the view's seq.
 func TestStoreRead(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "llm.db")
-	ownerStore, err := ecr.CreateStore(bg, path)
+	ownerStore, err := ecr.CreateStore(bg, path, Catalog())
 	if err != nil {
 		t.Fatalf("CreateStore: %v", err)
 	}
@@ -173,7 +173,7 @@ func TestStoreRead(t *testing.T) {
 // next seq, and the scan still yields the values and the view still reads at the seq that it began at; the next view
 // reads the new seq with the new values.
 func TestScanSeqHost(t *testing.T) {
-	ownerStore, err := ecr.CreateStore(bg, filepath.Join(t.TempDir(), "llm.db"))
+	ownerStore, err := ecr.CreateStore(bg, filepath.Join(t.TempDir(), "llm.db"), Catalog())
 	if err != nil {
 		t.Fatalf("CreateStore: %v", err)
 	}

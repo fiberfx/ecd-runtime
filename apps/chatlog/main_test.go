@@ -346,7 +346,7 @@ func TestOtherSystem(t *testing.T) {
 // is absent, not found (row AP-08).
 func TestMessageServed(t *testing.T) {
 	// A host on the model of ecrtest: msg is an All kind, Warm once Open hydrated it, so the model serves it.
-	st, err := ecr.CreateStore(bg, filepath.Join(t.TempDir(), "chat.db"))
+	st, err := ecr.CreateStore(bg, filepath.Join(t.TempDir(), "chat.db"), chat.Catalog(sys))
 	if err != nil {
 		t.Fatal(err)
 	}

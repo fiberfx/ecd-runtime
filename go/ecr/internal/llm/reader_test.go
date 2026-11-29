@@ -17,7 +17,7 @@ import (
 func TestReaderRead(t *testing.T) {
 	var _ store.Viewer = (*sqlite.Reader)(nil)
 	path := filepath.Join(t.TempDir(), "llm.db")
-	ownerStore, err := ecr.CreateStore(bg, path)
+	ownerStore, err := ecr.CreateStore(bg, path, Catalog())
 	if err != nil {
 		t.Fatalf("CreateStore: %v", err)
 	}

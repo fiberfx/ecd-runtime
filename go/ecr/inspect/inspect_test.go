@@ -114,11 +114,25 @@ func stats(a uint8, bb uint16, c uint32, d uint64, e int8, f int16, g int32, h i
 
 func f32(v float32) []byte { return binary.BigEndian.AppendUint32(nil, math.Float32bits(v)) }
 
+// fixtureCatalog is the catalog of testdata/inspect.catalog.json as the store records it: each component's CID, name,
+// form and codec size, the size of a body its cap, 1 MiB when the file names none. Inspect reads the store with a
+// Reader and compares no record.
+func fixtureCatalog() *ecd.Catalog {
+	return &ecd.Catalog{Components: []ecd.ComponentDef{
+		{CID: 1, Name: "title", Form: ecd.Component, Size: 33},
+		{CID: 2, Name: "stats", Form: ecd.Component, Size: 72},
+		{CID: 3, Name: "parent", Form: ecd.Component, Size: 16},
+		{CID: 4, Name: "note", Form: ecd.Body, Size: 1 << 20},
+		{CID: 5, Name: "pinned", Form: ecd.Tag},
+		{CID: 6, Name: "score", Form: ecd.Component, Size: 4},
+	}}
+}
+
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	dir := t.TempDir()
 	f := &fixture{store: filepath.Join(dir, "app.db"), catalog: filepath.Join("testdata", "inspect.catalog.json")}
-	owner, err := sqlite.Create(bg, f.store)
+	owner, err := sqlite.Create(bg, f.store, fixtureCatalog())
 	if err != nil {
 		t.Fatal(err)
 	}

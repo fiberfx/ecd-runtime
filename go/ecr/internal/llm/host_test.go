@@ -62,7 +62,7 @@ func readsAsStore(t *testing.T, h *ecr.Host, k ecr.Kind, ids []ecr.ID) {
 // hydrate the Touched kind ses, so Session.Get of its entity answers ErrMiss.
 func TestReadHost(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "llm.db")
-	ownerStore, err := ecr.CreateStore(bg, path)
+	ownerStore, err := ecr.CreateStore(bg, path, Catalog())
 	if err != nil {
 		t.Fatalf("CreateStore: %v", err)
 	}

@@ -13,12 +13,12 @@ import (
 	"github.com/fiberfx/ecd-runtime/go/store/mem"
 )
 
-// tempStore makes an owner store with CreateStore in a new temporary directory and returns it with its path. The store
-// is closed when the test ends; a second Close of a store answers nil.
+// tempStore makes an owner store of the tests' catalog with CreateStore in a new temporary directory and returns it
+// with its path. The store is closed when the test ends; a second Close of a store answers nil.
 func tempStore(t *testing.T) (*ecr.Store, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "owner.db")
-	s, err := ecr.CreateStore(bg, path)
+	s, err := ecr.CreateStore(bg, path, catalog())
 	if err != nil {
 		t.Fatalf("CreateStore: %v", err)
 	}
@@ -43,7 +43,7 @@ var hostStores = []struct {
 	open func(t *testing.T) store.Store
 }{
 	{"mem", func(t *testing.T) store.Store {
-		s := mem.New()
+		s := mem.New(catalog())
 		t.Cleanup(func() { s.Close() })
 		return s
 	}},

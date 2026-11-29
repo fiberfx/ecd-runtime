@@ -48,7 +48,7 @@ func Example() {
 	}
 	defer os.RemoveAll(dir)
 
-	s, err := ecr.CreateStore(bg, filepath.Join(dir, "app.db")) // make the file; a later start opens it with OpenStore
+	s, err := ecr.CreateStore(bg, filepath.Join(dir, "app.db"), appCatalog()) // a later start opens it with OpenStore
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func Example_span() {
 		log.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
-	s, err := ecr.CreateStore(bg, filepath.Join(dir, "app.db"))
+	s, err := ecr.CreateStore(bg, filepath.Join(dir, "app.db"), appCatalog())
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func Example_model() {
 		log.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
-	s, err := ecr.CreateStore(bg, filepath.Join(dir, "app.db"))
+	s, err := ecr.CreateStore(bg, filepath.Join(dir, "app.db"), appCatalog())
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func Example_errors() {
 	}
 	defer os.RemoveAll(dir)
 	path := filepath.Join(dir, "app.db")
-	s, err := ecr.CreateStore(bg, path)
+	s, err := ecr.CreateStore(bg, path, appCatalog())
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func Example_errors() {
 	defer h.Close()
 
 	// CreateStore refuses a path at which anything exists.
-	_, err = ecr.CreateStore(bg, path)
+	_, err = ecr.CreateStore(bg, path, appCatalog())
 	fmt.Println("exists:", errors.Is(err, ecr.ErrExist))
 
 	// OpenStore refuses a file that is not an owner store of the current schema.

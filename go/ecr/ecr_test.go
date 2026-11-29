@@ -84,15 +84,15 @@ func options(t *testing.T) opts {
 		Path: filepath.Join(t.TempDir(), "owner.db"), Create: true}
 }
 
-// withStore opens the store file of o, which CreateStore makes when o.Create and OpenStore opens otherwise, and returns
-// o's Options with that store. The store belongs to the test: it stays open when Open refuses it, and the test closes it
+// withStore opens the store file of o, which CreateStore makes for o.Catalog when o.Create and OpenStore opens
+// otherwise, and returns o's Options with that store. The store belongs to the test: it stays open when Open refuses it, and the test closes it
 // when it ends (a second Close answers nil), so a test that opens the same path again closes the store first.
 func withStore(t *testing.T, o opts) ecr.Options {
 	t.Helper()
 	var s *ecr.Store
 	var err error
 	if o.Create {
-		s, err = ecr.CreateStore(bg, o.Path)
+		s, err = ecr.CreateStore(bg, o.Path, o.Catalog)
 	} else {
 		s, err = ecr.OpenStore(bg, o.Path)
 	}
@@ -196,6 +196,7 @@ func TestAliases(t *testing.T) {
 			{"Committer", reflect.TypeFor[ecr.Committer](), reflect.TypeFor[rt.Committer]()},
 			{"Config", reflect.TypeFor[ecr.Config](), reflect.TypeFor[rt.Config]()},
 			{"Store", reflect.TypeFor[ecr.Store](), reflect.TypeFor[sqlite.Store]()},
+			{"CatalogError", reflect.TypeFor[ecr.CatalogError](), reflect.TypeFor[store.CatalogError]()},
 		} {
 			if c.got != c.want {
 				t.Errorf("ecr.%s is %v; want %v", c.name, c.got, c.want)
@@ -230,6 +231,7 @@ func TestAliases(t *testing.T) {
 			{"ErrRef", ecr.ErrRef, rt.ErrRef},
 			{"ErrExist", ecr.ErrExist, store.ErrExist},
 			{"ErrSchema", ecr.ErrSchema, sqlite.ErrSchema},
+			{"ErrCatalog", ecr.ErrCatalog, store.ErrCatalog},
 		} {
 			if c.got != c.want {
 				t.Errorf("ecr.%s is %v; want the error of its package, %v", c.name, c.got, c.want)
@@ -462,7 +464,7 @@ func TestOpen(t *testing.T) {
 		if err := h.Close(); err != nil {
 			t.Fatalf("Close: %v", err)
 		}
-		if s, err := ecr.CreateStore(bg, o.Path); !errors.Is(err, ecr.ErrExist) {
+		if s, err := ecr.CreateStore(bg, o.Path, o.Catalog); !errors.Is(err, ecr.ErrExist) {
 			if err == nil {
 				s.Close()
 			}

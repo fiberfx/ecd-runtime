@@ -17,7 +17,7 @@ func Example_spawned() {
 		log.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
-	s, err := ecr.CreateStore(bg, filepath.Join(dir, "app.db"))
+	s, err := ecr.CreateStore(bg, filepath.Join(dir, "app.db"), appCatalog())
 	if err != nil {
 		log.Fatal(err)
 	}

@@ -28,11 +28,24 @@ func mint(t *testing.T, kind string, n uint32) eid.ID {
 	return id
 }
 
+// record is the catalog of the catalog file as the store records it: each component's CID, name, form and codec size,
+// the size of a body its cap. The command reads with a Reader and compares no record.
+func record() *ecd.Catalog {
+	return &ecd.Catalog{Components: []ecd.ComponentDef{
+		{CID: 1, Name: "title", Form: ecd.Component, Size: 33},
+		{CID: 2, Name: "stats", Form: ecd.Component, Size: 72},
+		{CID: 3, Name: "parent", Form: ecd.Component, Size: 16},
+		{CID: 4, Name: "note", Form: ecd.Body, Size: 1 << 20},
+		{CID: 5, Name: "pinned", Form: ecd.Tag},
+		{CID: 6, Name: "score", Form: ecd.Component, Size: 4},
+	}}
+}
+
 // store makes an owner store, held by its owner for the test, with one deed d that spawns x with a title and a note.
 func store(t *testing.T) (path string, x, d eid.ID) {
 	t.Helper()
 	path = filepath.Join(t.TempDir(), "app.db")
-	owner, err := sqlite.Create(bg, path)
+	owner, err := sqlite.Create(bg, path, record())
 	if err != nil {
 		t.Fatal(err)
 	}

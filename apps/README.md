@@ -30,7 +30,7 @@ $C replay                          # each room's total recounted from the commit
 | Part of the surface | Where chatlog uses it |
 |---|---|
 | The catalog file and the generated package | `chatlog/chat/chat.catalog.json`; `go generate ./chatlog/chat/` writes `chat_gen.go` |
-| `ecr.CreateStore`, `ecr.OpenStore` and `ecr.Open(ctx, o)` with `o.Store` | `start`: the first command makes the store with `CreateStore`, every later one opens it as it is with `OpenStore`, and `Open` builds the Host over it |
+| `ecr.CreateStore(ctx, path, cat)`, `ecr.OpenStore` and `ecr.Open(ctx, o)` with `o.Store` | `start`: the first command makes the store for `chat.Catalog(sys)` with `CreateStore`, every later one opens it as it is with `OpenStore`, and `Open` compares the catalog with the store's record (`ErrCatalog` names each changed component) and builds the Host over it |
 | `h.Store().View` and the `View` it hands its callback | `journal`, `replay`, `room` and `show`: each read of the store is one view at one seq |
 | Kinds as typed bundles (`SpawnRom`, `SpawnMsg`, `GetRom`, `GetMsg`) | `open`, `say`, `show` |
 | One deed: a spawn, an eid link, a total | `say`: the message, its `room` component and the room's new `total`, in one flush |

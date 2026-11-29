@@ -12,7 +12,7 @@ import (
 // cnv that holds a Turn, in eid order, with the value that was flushed, and no arc, while Turn.Iter answers from the
 // engine, which serves the All kinds cnv and arc: every cnv and arc that holds a Turn, with its flushed value.
 func TestScanHost(t *testing.T) {
-	ownerStore, err := ecr.CreateStore(bg, filepath.Join(t.TempDir(), "llm.db"))
+	ownerStore, err := ecr.CreateStore(bg, filepath.Join(t.TempDir(), "llm.db"), Catalog())
 	if err != nil {
 		t.Fatalf("CreateStore: %v", err)
 	}

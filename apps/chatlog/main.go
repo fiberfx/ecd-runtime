@@ -10,11 +10,12 @@
 //	chatlog -store PATH [-sys CODE] journal        list every message, from a scan of the store
 //	chatlog -store PATH [-sys CODE] replay         recount each room from the committed deeds
 //
-// The first command on a path makes the store with ecr.CreateStore; every later one opens it with ecr.OpenStore, which
-// refuses a store of an earlier schema with ecr.ErrSchema; ecr.Open then builds the Host over that store. CODE is a
-// detached system code, 3cl when left out; one store keeps one code. Each command that writes commits one deed. A
-// command runs to its end, so its open, its views of the store and its flush take context.Background(). The exit code
-// is 0 on success, 1 when the command is refused or fails and 2 on a usage error.
+// The first command on a path makes the store for the catalog of chat with ecr.CreateStore; every later one opens it
+// with ecr.OpenStore, which refuses a store of an earlier schema with ecr.ErrSchema; ecr.Open then compares the
+// catalog with the store's record, refusing a changed one with ecr.ErrCatalog, and builds the Host over that store.
+// CODE is a detached system code, 3cl when left out; one store keeps one code. Each command that writes commits one
+// deed. A command runs to its end, so its open, its views of the store and its flush take context.Background(). The
+// exit code is 0 on success, 1 when the command is refused or fails and 2 on a usage error.
 package main
 
 import (
@@ -103,20 +104,22 @@ func run(args []string, stdout, stderr io.Writer, mint func(ecr.Code) (ecr.Minte
 	return 0
 }
 
-// start opens the store at path, with ecr.CreateStore on the first run, which makes the file, and with ecr.OpenStore on
-// every later run, which opens it as it is; then it opens the Host over the store. The Host owns the store once Open
-// returns it; when Open fails, start closes the store.
+// start opens the store at path, with ecr.CreateStore on the first run, which makes the file for the catalog of chat,
+// and with ecr.OpenStore on every later run, which opens it as it is; then it opens the Host over the store with that
+// catalog, which Open compares with the store's record. The Host owns the store once Open returns it; when Open fails,
+// start closes the store.
 func start(path string, sys ecr.Code, m ecr.Minter) (*ecr.Host, error) {
 	ctx := context.Background()
+	cat := chat.Catalog(sys)
 	open := ecr.OpenStore
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		open = ecr.CreateStore
+		open = func(ctx context.Context, path string) (*ecr.Store, error) { return ecr.CreateStore(ctx, path, cat) }
 	}
 	s, err := open(ctx, path)
 	if err != nil {
 		return nil, err
 	}
-	h, err := ecr.Open(ctx, ecr.Options{Store: s, Catalog: chat.Catalog(sys), Minter: m, DeedKind: deedKind})
+	h, err := ecr.Open(ctx, ecr.Options{Store: s, Catalog: cat, Minter: m, DeedKind: deedKind})
 	if err != nil {
 		return nil, errors.Join(err, s.Close())
 	}

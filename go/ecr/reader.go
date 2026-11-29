@@ -15,8 +15,9 @@ type Reader = sqlite.Reader
 
 // OpenReader is sqlite.OpenReader: it opens the store at path to read only, beside an owner that holds it. It takes no
 // lock and never creates, repairs or migrates a file: a missing path is an error that makes no file, and a file that
-// is not an owner store of user version 2 matches ErrSchema. ctx bounds the open; a ctx that is done fails it with an
-// error that matches ctx.Err().
+// is not an owner store of user version 3 or 2 matches ErrSchema. A store of user version 2, which OpenStore refuses,
+// reads as one of version 3, so a rebuild reads it through a Reader. ctx bounds the open; a ctx that is done fails it
+// with an error that matches ctx.Err().
 func OpenReader(ctx context.Context, path string) (*Reader, error) { return sqlite.OpenReader(ctx, path) }
 
 // The sentinels of package store, which every store matches: of its lock, its views, its commit at an expected seq,

@@ -138,5 +138,61 @@ r28_plant ST-19q "TestConformance/ST-19 of go/store/mem fails on the plant" . ./
   store/mem/mem.go 's/^\trand\.Read(id\.StoreID\[:\])$/\t_ = id.StoreID/'
 
 # car B's rows follow
+#
+# Car B: go/sqlite, schema version 3 (TestSchemaV3 in go/sqlite/schema_test.go) and the suite on SQLite.
+#
+#   R28-06   TestSchemaV3/R28-06 (go/sqlite): OpenReader reads a store of user_version 2, testdata/v2.sql: Log and Body
+#   R28-06p  plant: OpenReader refuses user_version 2 as an owner does (sqlite/reader.go)
+#   R28-07   TestSchemaV3/R28-07 (go/sqlite): the schema of a new store equals testdata/schema-v3.golden byte for byte
+#   R28-07p  plant: _store gains a column seq (sqlite/store.go)
+#   R28-08   TestSchemaV3/R28-08 (go/sqlite): Create draws the identity once, Open answers the same on every reopen
+#   R28-08p  plant: Open redraws the store id instead of reading it from _store (sqlite/store.go)
+#   R28-09   TestSchemaV3/R28-09 (go/sqlite): Open refuses user_version 2 with ErrSchema and leaves the file unchanged
+#   R28-09p  plant: Open admits user_version 2 as OpenReader does (sqlite/store.go)
+#   R28-10   TestSchemaV3/R28-10 (go/sqlite): Create and Open validate the record and the identity
+#   R28-10p  plant: the CHECK (one = 1) of _store is dropped (sqlite/store.go)
+#   R28-10q  plant: Open admits a _store of two rows (sqlite/store.go)
+#   SC-SQ28  TestConformance (go/sqlite): the suite on SQLite, ST-18 and ST-19 among its rows
+go_row R28-06 r28 "TestSchemaV3/R28-06 of go/sqlite rc=0" /w/go/sqlite test -run '^TestSchemaV3$/^R28-06$' .
+go_row R28-07 r28 "TestSchemaV3/R28-07 of go/sqlite rc=0" /w/go/sqlite test -run '^TestSchemaV3$/^R28-07$' .
+go_row R28-08 r28 "TestSchemaV3/R28-08 of go/sqlite rc=0" /w/go/sqlite test -run '^TestSchemaV3$/^R28-08$' .
+go_row R28-09 r28 "TestSchemaV3/R28-09 of go/sqlite rc=0" /w/go/sqlite test -run '^TestSchemaV3$/^R28-09$' .
+go_row R28-10 r28 "TestSchemaV3/R28-10 of go/sqlite rc=0" /w/go/sqlite test -run '^TestSchemaV3$/^R28-10$' .
+r28_plant R28-06p "TestSchemaV3/R28-06 fails on the plant" sqlite . TestSchemaV3 R28-06 sqlite/reader.go \
+  's/check(ctx, r, "open reader", true)/check(ctx, r, "open reader", false)/'
+r28_plant R28-07p "TestSchemaV3/R28-07 fails on the plant" sqlite . TestSchemaV3 R28-07 sqlite/store.go \
+  's/^  store_id BLOB    NOT NULL CHECK (length(store_id) = 16),$/  store_id BLOB    NOT NULL CHECK (length(store_id) = 16), seq INTEGER,/'
+r28_plant R28-08p "TestSchemaV3/R28-08 fails on the plant" sqlite . TestSchemaV3 R28-08 sqlite/store.go \
+  's/copy(id\.StoreID\[:\], sid)/rand.Read(id.StoreID[:])/'
+r28_plant R28-09p "TestSchemaV3/R28-09 fails on the plant" sqlite . TestSchemaV3 R28-09 sqlite/store.go \
+  's/^\tcase v == 2 \&\& reader:$/\tcase v == 2:/'
+r28_plant R28-10p "TestSchemaV3/R28-10 fails on the plant" sqlite . TestSchemaV3 R28-10 sqlite/store.go \
+  's/^  one      INTEGER NOT NULL PRIMARY KEY CHECK (one = 1),$/  one      INTEGER NOT NULL PRIMARY KEY,/'
+r28_plant R28-10q "TestSchemaV3/R28-10 fails on the plant" sqlite . TestSchemaV3 R28-10 sqlite/store.go \
+  's/if count != 1 {/if count < 1 {/'
+go_row SC-SQ28 r28 "TestConformance of go/sqlite rc=0" /w/go/sqlite test -run '^TestConformance$' .
 
 # car C's rows follow
+#
+# Car C: go/ecr, Open's comparison of the catalog with the store's record (TestOpenCatalog in go/ecr/catalog_test.go),
+# and the callers of Create and mem.New in go/ecr and apps.
+#
+#   R28-11   TestOpenCatalog/R28-11 (go/ecr): Open of a SQLite store with a catalog that adds, drops, resizes and
+#            reforms components answers ErrCatalog naming each, calls no Engine func, and leaves the store usable
+#   R28-11p  plant: Open drops the comparison's error and goes on (ecr/ecr.go)
+#   R28-11q  plant: Open builds the engine before it compares (ecr/ecr.go)
+#   R28-12   TestOpenCatalog/R28-12 (go/ecr): an equal catalog, and one that changes only a Budget or a Residency, opens
+#   R28-12p  plant: Open refuses a catalog whose first kind has a Budget (ecr/ecr.go)
+#   R28-13   TestOpenCatalog/R28-13 (go/ecr): the same refusal on mem.New(cat): the comparison is the store's record
+#   R28-13p  plant: Open compares the record of a SQLite store only (ecr/ecr.go)
+go_row R28-11 r28 "TestOpenCatalog/R28-11 of go/ecr rc=0" /w/go/ecr test -run '^TestOpenCatalog$/^R28-11$' .
+go_row R28-12 r28 "TestOpenCatalog/R28-12 of go/ecr rc=0" /w/go/ecr test -run '^TestOpenCatalog$/^R28-12$' .
+go_row R28-13 r28 "TestOpenCatalog/R28-13 of go/ecr rc=0" /w/go/ecr test -run '^TestOpenCatalog$/^R28-13$' .
+r28_plant R28-11p "TestOpenCatalog/R28-11 fails on the plant" ecr . TestOpenCatalog R28-11 ecr/ecr.go \
+  's/return nil, fmt\.Errorf("ecr: open: %w", diff)/_ = diff/'
+r28_plant R28-11q "TestOpenCatalog/R28-11 fails on the plant" ecr . TestOpenCatalog R28-11 ecr/ecr.go \
+  's/if diff := store\.Compare(o\.Store, o\.Catalog); diff != nil {/if diff := errors.Join(func() error { _, err := o.Engine(o.Catalog); return err }(), store.Compare(o.Store, o.Catalog)); diff != nil {/'
+r28_plant R28-12p "TestOpenCatalog/R28-12 fails on the plant" ecr . TestOpenCatalog R28-12 ecr/ecr.go \
+  's/if diff := store\.Compare(o\.Store, o\.Catalog); diff != nil {/if diff := store.Compare(o.Store, o.Catalog); diff != nil || o.Catalog.Kinds[0].Budget != 0 {/'
+r28_plant R28-13p "TestOpenCatalog/R28-13 fails on the plant" ecr . TestOpenCatalog R28-13 ecr/ecr.go \
+  's/if diff := store\.Compare(o\.Store, o\.Catalog); diff != nil {/if diff := store.Compare(o.Store, o.Catalog); diff != nil \&\& func() bool { _, ok := o.Store.(*Store); return ok }() {/'
