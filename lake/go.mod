@@ -1,6 +1,6 @@
 module github.com/fiberfx/ecd-runtime/lake
 
-go 1.25
+go 1.27.4
 
 require github.com/duckdb/duckdb-go/v2 v2.20000.0
 
