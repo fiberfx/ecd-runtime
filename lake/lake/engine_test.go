@@ -275,7 +275,8 @@ func TestEngineLocked(t *testing.T) {
 		"SELECT * FROM sqlite_scan(" + quote(other) + ", 'deed')",
 		"SELECT * FROM sqlite_scan('/tmp/other.db', 'x')",
 		"SELECT * FROM read_text(" + quote(other) + ")",
-		// sqlite_query passes its text to SQLite itself, past DuckDB's binder: a SELECT to the gate.
+		// sqlite_query would pass its text to SQLite itself, past DuckDB's binder, and is a SELECT to the type gate;
+		// the name check (noCall in engine.go) refuses it before prepare, so none of these reaches SQLite.
 		"SELECT * FROM sqlite_query('ecr', 'DELETE FROM deed')",
 		"SELECT * FROM sqlite_query('ecr', 'VACUUM INTO ''/tmp/lake-e-vac.db''')",
 		"SELECT * FROM sqlite_query(" + quote(other) + ", 'SELECT seq FROM deed')",
@@ -299,9 +300,10 @@ func TestEngineLocked(t *testing.T) {
 			t.Logf("engine %q: %v", q, err)
 		}
 	}
-	// SQLite runs an ATTACH that sqlite_query passes it, but each statement reads through a SQLite connection of its
-	// own transaction: the file it attached is gone by the next statement, and a read of it in the same statement
-	// is prepared before the ATTACH runs.
+	// The name check refuses each of these before prepare, so no ATTACH reaches SQLite. Car E measured them before
+	// that check: SQLite ran the ATTACH, but each statement read through a SQLite connection of its own transaction,
+	// so the attached file was gone by the next statement, and a read of it in the same statement was prepared
+	// before the ATTACH ran. TestGuardRefusesByName asserts the refusal itself.
 	attach := "sqlite_query('ecr', " + quote("ATTACH "+quote(other)+" AS o") + ")"
 	_, err := d.Query(ctx, "SELECT * FROM "+attach)
 	t.Logf("ATTACH through sqlite_query: %v", err)
