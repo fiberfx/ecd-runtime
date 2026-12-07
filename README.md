@@ -14,12 +14,12 @@ Earlier records and journals call it Ecd Runtime, and before that Ecd Loom; the 
 ## Install
 
 ```sh
-go get github.com/fiberfx/ecd-runtime/go/ecr@v0.11.1
+go get code.jonnify.com/ecd-runtime/ecr@latest
 ```
 
-Go 1.27.4 or later. A host imports one package, `github.com/fiberfx/ecd-runtime/go/ecr`, and requires one module:
+Go 1.27.4 or later. A host imports one package, `code.jonnify.com/ecd-runtime/ecr`, and requires one module:
 
-    require github.com/fiberfx/ecd-runtime/go/ecr v0.11.1
+    require code.jonnify.com/ecd-runtime/ecr v0.11.2-0.20261207025712-036addbe0604
 
 The facade brings in the main module, the SQLite store and the id package at the versions it was released with.
 
@@ -42,7 +42,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/fiberfx/ecd-runtime/go/ecr"
+	"code.jonnify.com/ecd-runtime/ecr"
 )
 
 // The names of the examples: system app, its kind usr (a user) and component handle, 8 bytes. Deeds are of kind ded.
@@ -63,7 +63,7 @@ func appCatalog() *ecr.Catalog {
 }
 
 // appMinter stands in for the host's Minter: it mints the eids of system app, writer 1, at one fixed time. A real
-// host holds one *eid.Minter of its lease, from github.com/fiberfx/ecd-id/go, and passes it in.
+// host holds one *eid.Minter of its lease, from code.jonnify.com/ecd-id, and passes it in.
 type appMinter struct{ count uint32 }
 
 func (m *appMinter) Mint(kind ecr.Code) (ecr.ID, error) {
@@ -130,7 +130,7 @@ It prints:
 What a real host does differently:
 
 - **The Minter.** `appMinter` mints eids at one fixed time and is not safe across restarts. A real host holds one
-  `*eid.Minter` for its lease, from `github.com/fiberfx/ecd-id/go` (`eid.NewMinter(lease, eid.SystemClock{},
+  `*eid.Minter` for its lease, from `code.jonnify.com/ecd-id` (`eid.NewMinter(lease, eid.SystemClock{},
   eid.ProcessPid{})`), and passes it in as `Options.Minter`. ecr does not build a Minter and reads no environment.
 - **The store.** The store lives at a fixed path. `ecr.CreateStore` makes the file for the catalog, which the store
   records, and refuses a path at which anything exists, so call it only on the first start and `ecr.OpenStore` on
@@ -292,7 +292,7 @@ It prints:
 Package `ecrtest` gives a host's tests the reference engine, the model: pass `ecrtest.NewModel` as `Options.Engine`. A
 host never runs the model in production; `Open` builds Jacquard when `Options.Engine` is nil, and hydrates the All kinds
 into the model as into Jacquard. In a test use `t.TempDir()` for the directory, or pass `mem.New(cat)` of
-`github.com/fiberfx/ecd-runtime/go/store/mem`, a store in memory of class D0 that records the catalog `cat`, as
+`code.jonnify.com/ecd-runtime/store/mem`, a store in memory of class D0 that records the catalog `cat`, as
 `Options.Store` when the test needs no file. From `Example_model`, which prints `the engine is at seq 1`:
 
 ```go
@@ -429,7 +429,7 @@ and tag, and the `Catalog()` that `Open` takes. In a Go file of the host, write 
 `go generate`:
 
 ```go
-//go:generate go run github.com/fiberfx/ecd-runtime/go/cmd/gen -import ecr -in X.catalog.json -out X_gen.go
+//go:generate go run code.jonnify.com/ecd-runtime/cmd/gen -import ecr -in X.catalog.json -out X_gen.go
 ```
 
 `-import ecr` writes the package against package ecr alone, as a host imports it. The repository's own example is
@@ -540,7 +540,7 @@ if err != nil {
 With `-registry DIR`, which holds `systems.tsv` and
 `kinds.tsv` of the ecd-id registry, the generator refuses a catalog whose system is not a live system of the registry or
 whose kinds are not live entity kinds of that system, and a detached catalog, with exit 1 and nothing written. The
-module `github.com/fiberfx/ecd-id/go` ships no registry file, so `DIR` is the `registry/` folder of a checkout of
+module `code.jonnify.com/ecd-id` ships no registry file, so `DIR` is the `registry/` folder of a checkout of
 `github.com/fiberfx/ecd-id`.
 
 ### Body components
@@ -602,13 +602,18 @@ bodies only. Rows BD-01 to BD-06, in `rows/groups/96-bd46.sh`, measure bodies.
 
 | Module | Directory | What it is | Require it when |
 |---|---|---|---|
-| `github.com/fiberfx/ecd-runtime/go/ecr` | `go/ecr/` | The facade: ids, seam types, Runtime, store and engine behind one import, plus `ecrtest`. | You write a host. This is the one module you need. |
-| `github.com/fiberfx/ecd-runtime/go` | `go/` | The seam package `ecd`, the runtime `rt` and the engine Jacquard. No SQLite driver. | You build a Runtime over your own `Committer`, or an engine, without the store. |
-| `github.com/fiberfx/ecd-runtime/go/sqlite` | `go/sqlite/` | The owner store in one SQLite file (pure-Go driver `modernc.org/sqlite`). | You wire `rt` and the store yourself. |
-| `github.com/fiberfx/ecd-runtime/go/litestream` | `go/litestream/` | A standard-library client of the control socket of a Litestream v0.5.18 sidecar (`GET /info`, `GET /list`, `POST /sync` with wait); no requirement. | You run Litestream beside an owner store and confirm that a seq is covered off the host (roadmap M2). |
+| `code.jonnify.com/ecd-runtime/ecr` | `go/ecr/` | The facade: ids, seam types, Runtime, store and engine behind one import, plus `ecrtest`. | You write a host. This is the one module you need. |
+| `code.jonnify.com/ecd-runtime` | `go/` | The seam package `ecd`, the runtime `rt` and the engine Jacquard. No SQLite driver. | You build a Runtime over your own `Committer`, or an engine, without the store. |
+| `code.jonnify.com/ecd-runtime/sqlite` | `go/sqlite/` | The owner store in one SQLite file (pure-Go driver `modernc.org/sqlite`). | You wire `rt` and the store yourself. |
+| `code.jonnify.com/ecd-runtime/litestream` | `go/litestream/` | A standard-library client of the control socket of a Litestream v0.5.18 sidecar (`GET /info`, `GET /list`, `POST /sync` with wait); no requirement. | You run Litestream beside an owner store and confirm that a seq is covered off the host (roadmap M2). |
 
-The current release is v0.11.1 of all four (tags `go/v0.11.1`, `go/sqlite/v0.11.1`, `go/ecr/v0.11.1`, `go/litestream/v0.11.1`). If you do not use
-`ecr`, upgrade `go` and `go/sqlite` together: `go/sqlite` v0.11.1 requires `go` v0.11.1.
+The modules are published on code.jonnify.com under the MIT licence: the Go proxy at mx.jonnify.com serves them, and
+code.jonnify.com answers `go get` with that proxy. The current versions are pseudo-versions on the next patch after the
+old paths' v0.11.1: `ecr` v0.11.2-0.20261207025712-036addbe0604, `sqlite` v0.11.2-0.20261207025443-ed9a4b82c396, and
+the main module and `litestream` v0.11.2-0.20261207025159-db37081e47d3. The old paths `github.com/fiberfx/ecd-runtime/go`,
+`go/sqlite`, `go/ecr` and `go/litestream` are deprecated; their tags, up to `go/v0.11.1`, `go/sqlite/v0.11.1`,
+`go/ecr/v0.11.1` and `go/litestream/v0.11.1`, stay. If you do not use `ecr`, upgrade the main module and `sqlite`
+together: `sqlite` requires the main module's version it was published with.
 
 ## Migrating to go/v0.11.0
 
@@ -649,7 +654,7 @@ Rung 29 makes the host take any store: `Open` takes an opened, owned store in `O
 
 - `Options{Path: p, Create: true}` → `s, err := ecr.CreateStore(ctx, p)` then `Options{Store: s}`.
 - `Options{Path: p}` → `s, err := ecr.OpenStore(ctx, p)` then `Options{Store: s}`; a store in memory is
-  `Options{Store: mem.New()}`, from `github.com/fiberfx/ecd-runtime/go/store/mem`.
+  `Options{Store: mem.New()}`, from `code.jonnify.com/ecd-runtime/store/mem`.
 - `h.Store.View` → `h.Store().View`; `h.Engine` → `h.Engine()`; `h.Cold` → `h.Cold()`, a map the caller must not
   change.
 - A store refused by `Open` stays open: close it. A `Host` from `Open` owns its store, and `h.Close()` closes it.
@@ -707,11 +712,11 @@ The contract is the KAN home's `specs/ecd_runtime/ecd_runtime.specs.md`. This re
 
 | Path | Content |
 |---|---|
-| `go/` | The Go module `github.com/fiberfx/ecd-runtime/go`. |
+| `go/` | The Go module `code.jonnify.com/ecd-runtime`. |
 | `go/engine/jacquard/` | Jacquard, the archetype engine. Its files that port Ark files name their source file in their header. |
 | `go/rt/` | The package `rt`: a command buffer per system and the flush that commits and applies their deeds. |
-| `go/sqlite/` | The nested Go module `github.com/fiberfx/ecd-runtime/go/sqlite`: the owner store in one SQLite file, an implementation of `rt.Committer` that also hydrates an engine. |
-| `go/ecr/` | The nested Go module `github.com/fiberfx/ecd-runtime/go/ecr`: the facade package `ecr`, one import and one requirement for a host. |
+| `go/sqlite/` | The nested Go module `code.jonnify.com/ecd-runtime/sqlite`: the owner store in one SQLite file, an implementation of `rt.Committer` that also hydrates an engine. |
+| `go/ecr/` | The nested Go module `code.jonnify.com/ecd-runtime/ecr`: the facade package `ecr`, one import and one requirement for a host. |
 | `go/enginecmp/gj/` | Benchmarks of Jacquard against Ark in module `go/enginecmp`; `rows/gj.bench.rows.sh` runs them. |
 | `go/NOTICE.txt` | Every part taken from another project: the project, its source, commit, licence and copyright line, what is taken and the files that hold it, with the licence text that the project's licence requires, and the projects whose design Entity Component Runtime follows. |
 | `rows/loom.rows.sh` | The rows script. |
@@ -720,10 +725,10 @@ The contract is the KAN home's `specs/ecd_runtime/ecd_runtime.specs.md`. This re
 
 ### Runtime
 
-The package `rt`, import path `github.com/fiberfx/ecd-runtime/go/rt`, is the write side of the owner process. A system
+The package `rt`, import path `code.jonnify.com/ecd-runtime/rt`, is the write side of the owner process. A system
 records its writes in a buffer and does not touch an engine. The host registers the systems and calls `Flush`, which
 turns the buffers into deeds, commits them in the owner store and applies the committed ones to the engine. The package
-imports the standard library, `github.com/fiberfx/ecd-id/go` and `github.com/fiberfx/ecd-runtime/go/ecd` only.
+imports the standard library, `code.jonnify.com/ecd-id` and `code.jonnify.com/ecd-runtime/ecd` only.
 
 #### What the package gives
 
@@ -847,17 +852,18 @@ func tick(ctx context.Context, cfg rt.Config, mover ecd.Kind, pos ecd.CID, known
 
 ### SQLite store
 
-The module `github.com/fiberfx/ecd-runtime/go/sqlite`, in `go/sqlite/`, package `sqlite`, is an owner store in one
+The module `code.jonnify.com/ecd-runtime/sqlite`, in `go/sqlite/`, package `sqlite`, is an owner store in one
 SQLite file. A host passes it to the Runtime as `rt.Config.Committer`, and after a restart it brings a fresh engine to
-the seq of the committed history. The module has its own tags, `go/sqlite/vX.Y.Z`; `go/sqlite/v0.4.0` is the first. It
-requires `github.com/fiberfx/ecd-runtime/go` v0.11.1, `github.com/fiberfx/ecd-id/go` v0.11.0 and the pure-Go driver
-`modernc.org/sqlite` v1.37.0. Inside this repository a `replace` directive points the requirement on the main module at
+the seq of the committed history. Under its old path its versions were the tags `go/sqlite/vX.Y.Z`, `go/sqlite/v0.4.0`
+the first. It requires `code.jonnify.com/ecd-runtime` v0.11.2-0.20261207025159-db37081e47d3, `code.jonnify.com/ecd-id`
+v0.12.1-0.20261207024118-1037cecd3734 and the pure-Go driver `modernc.org/sqlite` v1.37.0. Inside this repository a
+`replace` directive points the requirement on the main module at
 the parent directory. The main module `go/` does not require the driver.
 
 #### What the store gives
 
 `*Store` implements `store.Store` and `store.Importer`, and `*Reader` implements `store.Reader`, of package `store`
-(`github.com/fiberfx/ecd-runtime/go/store`), whose sentinels the store's errors match: `store.ErrExist`,
+(`code.jonnify.com/ecd-runtime/store`), whose sentinels the store's errors match: `store.ErrExist`,
 `store.ErrHeld`, `store.ErrNested`, `store.ErrSeq`, `store.ErrClosed` and `store.ErrBusy`. `ErrSchema` is the store's
 own.
 
@@ -1049,9 +1055,9 @@ in `rows/groups/98-st44.sh` (the lock, `Create`'s stale files, the reader, the n
 
 ### One import for a host
 
-The module `github.com/fiberfx/ecd-runtime/go/ecr`, in `go/ecr/`, package `ecr`, is the facade of Entity Component
+The module `code.jonnify.com/ecd-runtime/ecr`, in `go/ecr/`, package `ecr`, is the facade of Entity Component
 Runtime. A host imports this one package and requires this one module. Every type of `ecr` is an alias of the type of
-the package that defines it: the ids of `github.com/fiberfx/ecd-id/go`, the seam types of package `ecd`, `View` and
+the package that defines it: the ids of `code.jonnify.com/ecd-id`, the seam types of package `ecd`, `View` and
 `Outcome` among them, the `Runtime`, `Buffer`, `Ref`, `Result`, `Committer`, `Config` and `Held` of package `rt`, and
 the `Store` and `Reader` of `go/sqlite`; each carries a doc `X is pkg.X: ...` of its own. The constants have the values
 of the constants they name, every sentinel holds the error of its package, so `errors.Is` matches an error of either
@@ -1111,7 +1117,7 @@ which are `sqlite.Create` and `sqlite.Open`. No package of Entity Component Runt
   module that imports it.
 
 ```go
-import "github.com/fiberfx/ecd-runtime/go/ecr"
+import "code.jonnify.com/ecd-runtime/ecr"
 
 // run opens the store at path, creating the file for cat when create is set, records one spawn with its value under the
 // span of the caller and flushes it. cat declares kind with component pos of Size 2.
@@ -1148,10 +1154,11 @@ func run(path string, create bool, cat *ecr.Catalog, m ecr.Minter, deedKind ecr.
 
 A host requires the one module:
 
-    require github.com/fiberfx/ecd-runtime/go/ecr v0.11.1
+    require code.jonnify.com/ecd-runtime/ecr v0.11.2-0.20261207025712-036addbe0604
 
-The module requires `github.com/fiberfx/ecd-id/go` v0.11.0, `github.com/fiberfx/ecd-runtime/go` v0.11.1 and
-`github.com/fiberfx/ecd-runtime/go/sqlite` v0.11.1, and its build graph is that of `go/sqlite`. Inside this repository
+The module requires `code.jonnify.com/ecd-id` v0.12.1-0.20261207024118-1037cecd3734, `code.jonnify.com/ecd-runtime`
+v0.11.2-0.20261207025159-db37081e47d3 and `code.jonnify.com/ecd-runtime/sqlite` v0.11.2-0.20261207025443-ed9a4b82c396,
+and its build graph is that of `go/sqlite`. Inside this repository
 `replace` directives point the requirements on the main module and on `go/sqlite` at their directories. The refusals
 of package `eid` and its lease and minting types are not in `ecr`, which gives the parse and build functions of an eid
 (`Parse`, `ParseString`, `FromBytes`, `FromParts`, `ParseCode` and `MustCode`), and a `Minter` is passed in.
@@ -1232,7 +1239,7 @@ not parse (with the eid refusal), a catalog that cannot be read or is refused, o
 catalog does not declare (named in the refusal); 3 the store cannot be opened or read, a path that does not exist
 among them, with no file made.
 
-The same calls are functions of package `github.com/fiberfx/ecd-runtime/go/ecr/inspect`: `Inspect(eid, Options{Store,
+The same calls are functions of package `code.jonnify.com/ecd-runtime/ecr/inspect`: `Inspect(eid, Options{Store,
 Catalog, Body})` returns a `*Report`, whose JSON is the command's output, and an error that matches `ErrParse`,
 `ErrCatalog`, `ErrUndeclared`, `ErrNotFound` or `ErrStore`; `ExitCode` maps the error to the command's exit code;
 `LoadCatalog`, `ParseEID` and `Read(ctx, r, cat, id, body)`, on a `store.Viewer` the caller holds (a `Reader` or an
