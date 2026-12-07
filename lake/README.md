@@ -6,9 +6,9 @@ turns external access off, locks its configuration, and answers JSON behind bear
 
 - `lake/` (`code.jonnify.com/ecd-runtime/lake`): package `lake` (engine, gate, access, routes) and
   `cmd/ecr-lake`. It never imports ECR.
-- `lake/fixture/`: `go run . OUT_DIR` writes `store.db` with ECR's own `go/sqlite v0.11.0`, then switches it to
-  `journal_mode=DELETE`, and writes `store.manifest.json` (store, lineage, seq, deeds, live, gone, components,
-  sha256). It never imports DuckDB.
+- `lake/fixture/` (`code.jonnify.com/ecd-runtime/lake/fixture`): `go run . OUT_DIR` writes `store.db` with ECR's own
+  `code.jonnify.com/ecd-runtime/sqlite` (schema 3), then switches it to `journal_mode=DELETE`, and writes
+  `store.manifest.json` (store, lineage, seq, deeds, live, gone, components, sha256). It never imports DuckDB.
 
 ## Routes
 

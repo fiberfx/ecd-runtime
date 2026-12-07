@@ -1,11 +1,11 @@
+code.jonnify.com/ecd-id v0.12.1-0.20261207024118-1037cecd3734 h1:xSaSchNFvQCXHRF/e5gTFEglRmWxlB1R6hR72ZDC/g0=
+code.jonnify.com/ecd-id v0.12.1-0.20261207024118-1037cecd3734/go.mod h1:7qTOfoz75jTbwGeX0/KgVBcfavV04Jtn4JGq8bvn7ho=
+code.jonnify.com/ecd-runtime v0.11.2-0.20261207025159-db37081e47d3 h1:UmUC45MjXY+eflL6TFd0WhPLtAsmn4Ac767btrLae9I=
+code.jonnify.com/ecd-runtime v0.11.2-0.20261207025159-db37081e47d3/go.mod h1:o74bljIlkVqB1gb2dzSckHaZEUIvhxz1JQ7188JqNaI=
+code.jonnify.com/ecd-runtime/sqlite v0.11.2-0.20261207025443-ed9a4b82c396 h1:s2LyTdBEMcgLkaCkXmMsxB7Y3ylXlau4hgooDcLOkgo=
+code.jonnify.com/ecd-runtime/sqlite v0.11.2-0.20261207025443-ed9a4b82c396/go.mod h1:7mxW8a+qbNDOvvJkzRNemuREpWxouip1MkFiumVQJXw=
 github.com/dustin/go-humanize v1.0.1 h1:GzkhY7T5VNhEkwH0PVJgjz+fX1rhBrR7pRT3mDkpeCY=
 github.com/dustin/go-humanize v1.0.1/go.mod h1:Mu1zIs6XwVuF/gI1OepvI0qD18qycQx+mFykh5fBlto=
-github.com/fiberfx/ecd-id/go v0.11.0 h1:M8D12NQ8ARnQDZanpFV23/uwC7r7mzzfFNxtRLDl+oE=
-github.com/fiberfx/ecd-id/go v0.11.0/go.mod h1:M5YOPf1cdIPU87e2ZFpmC9OdYXCGRRl24BgWeRGrdOY=
-github.com/fiberfx/ecd-runtime/go v0.11.0 h1:zhzz7dWqbSRezI7OZ9sWE5P7hPoI/oPlQuhxFqHsMvE=
-github.com/fiberfx/ecd-runtime/go v0.11.0/go.mod h1:tTXr3HE6uUqU+ycmz6AWe2FHfqLNPMABptGpECOGxKs=
-github.com/fiberfx/ecd-runtime/go/sqlite v0.11.0 h1:dCXRhMw/mpsRmXyT2pGaku1l4H15q9/WhitvQjbw8Os=
-github.com/fiberfx/ecd-runtime/go/sqlite v0.11.0/go.mod h1:TQbpm/q6anskKwLuFybr68BJklqVYhWD3V1xze8HWPc=
 github.com/google/pprof v0.0.0-20250317173921-a4b03ec1a45e h1:ijClszYn+mADRFY17kjQEVQ1XRhq2/JR1M3sGqeJoxs=
 github.com/google/pprof v0.0.0-20250317173921-a4b03ec1a45e/go.mod h1:boTsfXsheKC2y+lKOCMpSfarhxDeIzfZG1jqGcPl3cA=
 github.com/google/uuid v1.6.0 h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=

@@ -10,8 +10,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/sqlite"
-	"github.com/fiberfx/ecd-runtime/go/store"
+	"code.jonnify.com/ecd-runtime/sqlite"
+	"code.jonnify.com/ecd-runtime/store"
 )
 
 var bg = context.Background()
