@@ -74,8 +74,8 @@ ap70_bound() {
   ap70_bd=$1
   ap70_imp=$( (cd "$ap70_bd/apps" && go list -f '{{.ImportPath}} {{join .Imports " "}}' ./chatlog/ ./chatlog/chat/) 2>/tmp/rows/AP-04.list) || return 2
   ap70_bad=$(printf '%s\n' "$ap70_imp" | awk '
-    $1 ~ /\/chatlog$/      { for (i = 2; i <= NF; i++) if ($i ~ /\./ && $i != "github.com/fiberfx/ecd-id/go" && $i != "github.com/fiberfx/ecd-runtime/go/ecr" && $i != "github.com/fiberfx/ecd-runtime/apps/chatlog/chat") print $1 " imports " $i }
-    $1 ~ /\/chatlog\/chat$/ { for (i = 2; i <= NF; i++) if ($i ~ /\./ && $i != "github.com/fiberfx/ecd-runtime/go/ecr") print $1 " imports " $i }')
+    $1 ~ /\/chatlog$/      { for (i = 2; i <= NF; i++) if ($i ~ /\./ && $i != "code.jonnify.com/ecd-id" && $i != "code.jonnify.com/ecd-runtime/ecr" && $i != "code.jonnify.com/ecd-runtime/apps/chatlog/chat") print $1 " imports " $i }
+    $1 ~ /\/chatlog\/chat$/ { for (i = 2; i <= NF; i++) if ($i ~ /\./ && $i != "code.jonnify.com/ecd-runtime/ecr") print $1 " imports " $i }')
   if [ -n "$ap70_bad" ]; then echo "$ap70_bad" | head -1; return 1; fi
   cp "$ap70_bd/apps/chatlog/chat/chat_gen.go" "$ap70_bd/committed.go"
   (cd "$ap70_bd/apps" && go generate ./chatlog/chat/) >/tmp/rows/AP-04.gen 2>&1 || return 2
@@ -170,7 +170,7 @@ ap70_boundrow AP-04 "imports bounded; chat_gen.go is go generate's output" "" ""
 ap70_boundrow AP-04p "the hand edit is found" chatlog/chat/chat_gen.go \
   's/^\/\/ Total is the handle of the component total: .*/\/\/ Total is the handle of the component total, edited by hand./'
 ap70_boundrow AP-04q "the import of go/sqlite is found" chatlog/main.go \
-  's#^\t"github.com/fiberfx/ecd-runtime/go/ecr"$#\t"github.com/fiberfx/ecd-runtime/go/ecr"; _ "github.com/fiberfx/ecd-runtime/go/sqlite"#'
+  's#^\t"code.jonnify.com/ecd-runtime/ecr"$#\t"code.jonnify.com/ecd-runtime/ecr"; _ "code.jonnify.com/ecd-runtime/sqlite"#'
 ap70_run
 ap70_go AP-06 "TestSchemaRefused rc=0" TestSchemaRefused
 ap70_plant AP-06p "TestSchemaRefused fails on the plant" TestSchemaRefused "" chatlog/main.go \

@@ -32,7 +32,7 @@
 #   FC-01za  plant: Open does not refuse an Engine func that returns no engine (ecr.go; TestOpen, case nilengine)
 #   FC-01zb  plant: Close closes the store before the engine (ecr.go; TestClose, case order)
 #   FC-02    go mod tidy in a copy of go/ leaves go/ecr/go.mod and go.sum byte-equal
-#   FC-03    no Go file under go/ outside go/ecr imports github.com/fiberfx/ecd-runtime/go/ecr or its package
+#   FC-03    no Go file under go/ outside go/ecr imports code.jonnify.com/ecd-runtime/ecr or its package
 #            ecrtest; the imports of the packages of go/ecr and of their tests, as go list prints them, are the
 #            standard library, ecd-id, ecr, ecrtest and the packages ecd, store (rung 26), rt, engine/jacquard and
 #            sqlite of Entity Component Runtime, the package inspect of go/ecr, the model, engine/jacquard/model, for package ecrtest
@@ -103,8 +103,8 @@ fc60_copy() {
 # The import paths of FC-03: those that every package of go/ecr may import beside the standard library, the model,
 # which package ecrtest alone may import, and package ecrtest; the generator, which package inspect alone may import,
 # and package inspect.
-fc60_rt=github.com/fiberfx/ecd-runtime/go
-fc60_allowed="github.com/fiberfx/ecd-id/go $fc60_rt/ecd $fc60_rt/ecr $fc60_rt/ecr/ecrtest $fc60_rt/engine/jacquard"
+fc60_rt=code.jonnify.com/ecd-runtime
+fc60_allowed="code.jonnify.com/ecd-id $fc60_rt/ecd $fc60_rt/ecr $fc60_rt/ecr/ecrtest $fc60_rt/engine/jacquard"
 fc60_allowed="$fc60_allowed $fc60_rt/rt $fc60_rt/sqlite $fc60_rt/store $fc60_rt/ecr/inspect"
 fc60_storemem=$fc60_rt/store/mem
 fc60_model=$fc60_rt/engine/jacquard/model
@@ -118,7 +118,7 @@ fc60_inspect=$fc60_rt/ecr/inspect
 # test of ecr, which imports ecr; the controls of go list are the import of sqlite by ecr and of the model by ecrtest.
 fc60_leaf() {
   fc60_d=$1 fc60_l=$2
-  fc60_pat='"github\.com/fiberfx/ecd-runtime/go/ecr(/ecrtest)?"'
+  fc60_pat='"code\.jonnify\.com/ecd-runtime/ecr(/ecrtest)?"'
   if [ ! -d "$fc60_d/ecr" ]; then fc60_v=CNM fc60_obs="go/ecr is absent"; return 0; fi
   fc60_ctl=$(grep -rlE "$fc60_pat" --include='*.go' "$fc60_d/ecr" | wc -l)
   fc60_out=$(grep -rlE "$fc60_pat" --include='*.go' "$fc60_d" | grep -vc "^$fc60_d/ecr/")
@@ -243,11 +243,11 @@ if sel FC-03 fc60; then
   fi
 fi
 fc60_leafplant FC-03p "FC-03 fails on the plant" rt/doc.go \
-  's|^package rt$|package rt; import _ "github.com/fiberfx/ecd-runtime/go/ecr"|'
+  's|^package rt$|package rt; import _ "code.jonnify.com/ecd-runtime/ecr"|'
 fc60_leafplant FC-03q "FC-03 fails on the plant" ecr/ecr.go 's|^\t"fmt"$|\t"fmt"; _ "modernc.org/sqlite"|'
 fc60_leafplant FC-03r "FC-03 fails on the plant" ecr/ecr.go \
-  's|^\t"fmt"$|\t"fmt"; _ "github.com/fiberfx/ecd-runtime/go/engine/jacquard/model"|'
+  's|^\t"fmt"$|\t"fmt"; _ "code.jonnify.com/ecd-runtime/engine/jacquard/model"|'
 fc60_leafplant FC-03s "FC-03 fails on the plant" ecr/ecr.go \
-  's|^\t"fmt"$|\t"fmt"; _ "github.com/fiberfx/ecd-runtime/go/internal/gen"|'
+  's|^\t"fmt"$|\t"fmt"; _ "code.jonnify.com/ecd-runtime/internal/gen"|'
 fc60_leafplant FC-03t "FC-03 fails on the plant" ecr/ecr.go \
-  's|^\t"fmt"$|\t"fmt"; _ "github.com/fiberfx/ecd-runtime/go/store/mem"|'
+  's|^\t"fmt"$|\t"fmt"; _ "code.jonnify.com/ecd-runtime/store/mem"|'

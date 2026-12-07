@@ -1,6 +1,7 @@
 # Group i1 of Entity Component Runtime: I1-01 to I1-08 and their plants (the rows ending in p).
 # The vectors of ecd-id v0.11.0 (go/ecd/testdata/eid, pinned by SHA256SUMS) run through the encodings of the eid the
-# module requires: MarshalText, UnmarshalText, Value and Scan. The run's inputs folder holds ecd-id v0.11.0 and v0.8.0.
+# module requires: MarshalText, UnmarshalText, Value and Scan. The run's inputs hold code.jonnify.com/ecd-id
+# v0.12.1-0.20261207024118-1037cecd3734, the requirement of go/; the vectors are unchanged since v0.11.0.
 # Sourced by the rows harness from /w; the harness supplies say, sel, offline, head_of, count, why_of, go_row and
 # HAVE_GO.
 #

@@ -11,11 +11,16 @@
 #     --param inputs=DIR \
 #     --param cpus=2 --param memory=8g --param timeout=1800
 # CHECKOUT is the directory of a checkout of this repository on the machine that starts the run.
-# inputs is required: a GOPROXY file tree that /w/inputs provides for github.com/fiberfx/ecd-id/go v0.11.0, the one
-# requirement of go/; for github.com/mlange-42/ark v0.8.4-0.20261110114945-723f2ac3186a, which go/enginecmp also
-# requires; and for every module of go/sqlite/go.mod with the modules its tests import (go mod tidy reads them), such
-# as github.com/google/pprof. Without it GOPROXY is off, and every row that loads a module is CNM. memory=8g leaves
-# room for the first compile of modernc.org/sqlite and modernc.org/libc.
+# inputs is required: a GOPROXY file tree that /w/inputs provides for code.jonnify.com/ecd-id
+# v0.12.1-0.20261207024118-1037cecd3734, the one requirement of go/; for github.com/mlange-42/ark
+# v0.8.4-0.20261110114945-723f2ac3186a, which go/enginecmp also requires; for every module of go/sqlite/go.mod,
+# go/ecr/go.mod and apps/go.mod with the modules their tests import (go mod tidy reads them), such as
+# github.com/google/pprof; and for the published siblings that go/sqlite, go/ecr, go/enginecmp and apps require:
+# code.jonnify.com/ecd-runtime v0.11.2-0.20261207025159-db37081e47d3, code.jonnify.com/ecd-runtime/sqlite
+# v0.11.2-0.20261207025443-ed9a4b82c396 and code.jonnify.com/ecd-runtime/ecr v0.11.2-0.20261207025712-036addbe0604
+# (the replaces of the repository serve them; the tree holds them all the same). Without it GOPROXY is off, and
+# every row that loads a module is CNM. memory=8g leaves room for the first compile of modernc.org/sqlite and
+# modernc.org/libc.
 #
 # Rows live in group files, rows/groups/NN-<group>.sh, which the script sources in name order between R0 and the
 # final line. A group file is POSIX sh sourced from /w. It owns its row ids and its group name, calls "sel ID GROUP"

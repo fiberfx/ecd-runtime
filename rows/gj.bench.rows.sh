@@ -15,9 +15,9 @@
 # The timeout of the flow is at most 1800 s; the packages are compiled once before the rounds, so the rounds time
 # only benchmarks.
 # CHECKOUT is the directory of a checkout of this repository on the machine that starts the run.
-# inputs is required and holds the GOPROXY file tree of the rows script: github.com/fiberfx/ecd-id/go, the Ark that
-# go/enginecmp requires and the modules of go/sqlite. Without it GOPROXY is off, the modules do not load, and every
-# gate is CNM.
+# inputs is required and holds the GOPROXY file tree of the rows script: code.jonnify.com/ecd-id, the Ark that
+# go/enginecmp requires, the modules of go/sqlite and the published code.jonnify.com/ecd-runtime siblings. Without
+# it GOPROXY is off, the modules do not load, and every gate is CNM.
 #
 #   gate  benchmark (package)                    metric             target
 #   GJ1   BenchmarkGJ1Scan (gj)                  ns/entity          jacquard at or below ark

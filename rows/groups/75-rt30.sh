@@ -64,7 +64,7 @@ rt30_deps() {
   rt30_dn=$(wc -l <"$rt30_dl")
   if [ $rt30_drc -ne 0 ] || [ "$rt30_dn" -eq 0 ] || offline "$rt30_dl.err"; then
     rt30_state=cnm rt30_obs="go list rc=$rt30_drc, $rt30_dn packages"
-  elif grep -qx 'github.com/fiberfx/ecd-runtime/go/rt' "$rt30_dl"; then
+  elif grep -qx 'code.jonnify.com/ecd-runtime/rt' "$rt30_dl"; then
     rt30_state=listed rt30_obs="go/rt is among $rt30_dn packages"
   else
     rt30_state=clear rt30_obs="go/rt is not among $rt30_dn packages"
@@ -99,7 +99,7 @@ rt30_plant RT-32r "TestFlushDropped fails on the plant" TestFlushDropped flush.g
 # RT-37: the engine packages do not depend on package rt. PASS when the list has a line and none is that package.
 rt30_e37='go/rt not in go list -deps ./engine/...'
 rt30_e37p='go/rt in go list -deps ./engine/... on the plant'
-rt30_s37='s|^package jacquard$|package jacquard; import _ "github.com/fiberfx/ecd-runtime/go/rt"|'
+rt30_s37='s|^package jacquard$|package jacquard; import _ "code.jonnify.com/ecd-runtime/rt"|'
 if sel RT-37 rt30; then
   if [ $HAVE_GO -eq 0 ]; then say RT-37 "$rt30_e37" "go not on PATH" CNM
   else

@@ -4,7 +4,7 @@
 # Sourced by the rows harness from /w; the harness supplies say, sel, offline, head_of, count, why_of, go_row and
 # HAVE_GO.
 #
-#   EC-01   go list -mod=mod -m all in a copy of go/ names github.com/fiberfx/ecd-id/go and not github.com/mlange-42/ark
+#   EC-01   go list -mod=mod -m all in a copy of go/ names code.jonnify.com/ecd-id and not github.com/mlange-42/ark
 #   EC-01p  plant: the one requirement of go/go.mod is Ark instead of ecd-id; the list names Ark
 #   EC-02   go mod download in a copy of go/enginecmp verifies every module against go.sum, and Ark resolves to
 #           v0.8.4-0.20261110114945-723f2ac3186a
@@ -72,7 +72,7 @@ ecm19_tidy() {
 ecm19_gofile() { [ -n "$(find "$ecm19_pd/go/enginecmp" -name '*.go' -print -quit)" ]; }
 
 # EC-01
-ecm19_ex="the list names github.com/fiberfx/ecd-id/go and no line of github.com/mlange-42/ark"
+ecm19_ex="the list names code.jonnify.com/ecd-id and no line of github.com/mlange-42/ark"
 if sel EC-01 ecm19; then
   if [ $HAVE_GO -eq 0 ]; then say EC-01 "$ecm19_ex" "go not on PATH" CNM
   elif ! ecm19_copy; then say EC-01 "$ecm19_ex" "the copy failed" CNM
@@ -80,7 +80,7 @@ if sel EC-01 ecm19; then
     ecm19_log=/tmp/rows/EC-01.log
     ecm19_list "$ecm19_log"
     ecm19_na=$(count 'mlange-42/ark' "$ecm19_log")
-    ecm19_ne=$(count '^github.com/fiberfx/ecd-id/go ' "$ecm19_log")
+    ecm19_ne=$(count '^code\.jonnify\.com/ecd-id ' "$ecm19_log")
     if offline "$ecm19_log"; then say EC-01 "$ecm19_ex" "module not found" CNM; head_of "$ecm19_log" 8
     elif [ "$ecm19_na" -ne 0 ]; then say EC-01 "$ecm19_ex" "rc=$ecm19_rc, $ecm19_na lines name Ark" FAIL
     elif [ $ecm19_rc -ne 0 ]; then say EC-01 "$ecm19_ex" "go list rc=$ecm19_rc" CNM; head_of "$ecm19_log" 8
@@ -97,7 +97,7 @@ if sel EC-01p ecm19; then
   elif ! ecm19_copy; then say EC-01p "$ecm19_ex" "the copy failed" CNM
   else
     ecm19_apply go.mod \
-      "s|^require github\.com/fiberfx/ecd-id/go v0\.11\.0\$|require github.com/mlange-42/ark $ecm19_v|"
+      "s|^require code\.jonnify\.com/ecd-id v0\.12\.1-0\.20261207024118-1037cecd3734\$|require github.com/mlange-42/ark $ecm19_v|"
     if [ "$ecm19_n" -ne 1 ]; then
       say EC-01p "$ecm19_ex" "the sed changed $ecm19_n lines of go.mod, want 1" CNM
     else
@@ -177,7 +177,7 @@ if sel EC-03p ecm19; then
   elif ! ecm19_gofile; then say EC-03p "$ecm19_ex" "$ecm19_nogo" CNM; rm -rf "$ecm19_pd"
   else
     ecm19_apply enginecmp/go.mod \
-      's|^\tgithub\.com/fiberfx/ecd-id/go v0\.11\.0$|\tgithub.com/fiberfx/ecd-id/go v0.11.0 // indirect|'
+      's|^\tcode\.jonnify\.com/ecd-id v0\.12\.1-0\.20261207024118-1037cecd3734$|\tcode.jonnify.com/ecd-id v0.12.1-0.20261207024118-1037cecd3734 // indirect|'
     if [ "$ecm19_n" -ne 1 ]; then
       say EC-03p "$ecm19_ex" "the sed changed $ecm19_n lines of go.mod, want 1" CNM
     else
