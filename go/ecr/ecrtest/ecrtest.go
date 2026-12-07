@@ -7,8 +7,8 @@
 package ecrtest
 
 import (
-	"github.com/fiberfx/ecd-runtime/go/ecr"
-	"github.com/fiberfx/ecd-runtime/go/engine/jacquard/model"
+	"code.jonnify.com/ecd-runtime/ecr"
+	"code.jonnify.com/ecd-runtime/engine/jacquard/model"
 )
 
 // NewModel returns a new model for the catalog, the reference engine of tests. It refuses what model.New refuses,

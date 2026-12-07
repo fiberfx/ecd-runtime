@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"sync"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/rt"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/rt"
 )
 
 // The codes of the kinds of the catalog.

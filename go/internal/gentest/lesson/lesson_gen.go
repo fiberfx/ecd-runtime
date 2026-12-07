@@ -8,9 +8,9 @@ import (
 	"iter"
 	"sync"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/rt"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/rt"
 )
 
 // System is the system of the catalog.

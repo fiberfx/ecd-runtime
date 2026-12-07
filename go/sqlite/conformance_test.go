@@ -4,11 +4,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/sqlite"
-	"github.com/fiberfx/ecd-runtime/go/store"
-	"github.com/fiberfx/ecd-runtime/go/store/mem"
-	"github.com/fiberfx/ecd-runtime/go/store/storetest"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/sqlite"
+	"code.jonnify.com/ecd-runtime/store"
+	"code.jonnify.com/ecd-runtime/store/mem"
+	"code.jonnify.com/ecd-runtime/store/storetest"
 )
 
 // differentialSeeds are the seeds of the histories of TestDifferential.

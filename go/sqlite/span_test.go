@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/sqlite"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/sqlite"
 )
 
 // spanIDs parses a W3C trace id and span id for a test.

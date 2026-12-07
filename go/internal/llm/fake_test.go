@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"testing"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/internal/llm"
-	"github.com/fiberfx/ecd-runtime/go/rt"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/internal/llm"
+	"code.jonnify.com/ecd-runtime/rt"
 )
 
 // bg is the context of the tests' calls that no test cancels.

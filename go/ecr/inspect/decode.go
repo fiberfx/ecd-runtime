@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"unicode/utf8"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/internal/gen"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/internal/gen"
 )
 
 // field is one field of a component value as the catalog declares it, with its offset in the codec.

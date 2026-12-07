@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/store"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/store"
 )
 
 // outcomesAndSeq is row ST-01: one outcome per deed, and a dense seq that advances only when a deed commits. A new

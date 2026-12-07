@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"sync/atomic"
 
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // owner is the owner check of a Runtime in a build with the tag ecrdebug: the id of the goroutine of the first Flush,

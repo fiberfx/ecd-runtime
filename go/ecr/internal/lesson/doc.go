@@ -4,4 +4,4 @@
 // of this package, and TestGolden of the generator, read it; no host imports it.
 package lesson
 
-//go:generate go run github.com/fiberfx/ecd-runtime/go/cmd/gen -import ecr -in ../../../internal/gen/testdata/lesson.catalog.json -out lesson_gen.go
+//go:generate go run code.jonnify.com/ecd-runtime/cmd/gen -import ecr -in ../../../internal/gen/testdata/lesson.catalog.json -out lesson_gen.go

@@ -6,9 +6,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecr"
-	"github.com/fiberfx/ecd-runtime/go/sqlite"
-	"github.com/fiberfx/ecd-runtime/go/store"
+	"code.jonnify.com/ecd-runtime/ecr"
+	"code.jonnify.com/ecd-runtime/sqlite"
+	"code.jonnify.com/ecd-runtime/store"
 )
 
 // TestReaderRead holds criterion A3 of story 49: on a reader that sqlite.OpenReader opened beside the owner of a host,

@@ -9,10 +9,10 @@ import (
 	"slices"
 	"testing"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/engine/jacquard/model"
-	"github.com/fiberfx/ecd-runtime/go/store"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/engine/jacquard/model"
+	"code.jonnify.com/ecd-runtime/store"
 )
 
 // The suite names entities of system tst: kinds aaa and ccc, All kinds in its catalog, and bbb, a Touched kind.

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecr"
+	"code.jonnify.com/ecd-runtime/ecr"
 )
 
 // rebuildDeeds returns n deeds of kind ded, each the spawn of a new entity of kind aaa and a set of its component 1:

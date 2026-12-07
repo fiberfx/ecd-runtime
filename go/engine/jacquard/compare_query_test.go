@@ -5,8 +5,8 @@ import (
 	"slices"
 	"testing"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // jcTouchedQID is the QID of the query of jcQueries that names the Touched kind.

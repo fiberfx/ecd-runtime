@@ -9,8 +9,8 @@ import (
 	"slices"
 	"testing"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // The components that j3Comps declares, by CID. The first three hold a value, the next two are tags, and the

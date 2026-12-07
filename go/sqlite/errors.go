@@ -6,7 +6,7 @@ import (
 
 	sqlite3 "modernc.org/sqlite/lib"
 
-	"github.com/fiberfx/ecd-runtime/go/store"
+	"code.jonnify.com/ecd-runtime/store"
 )
 
 // busyCode reports whether the SQLite result code rc is a busy result: its primary code, the low byte, is

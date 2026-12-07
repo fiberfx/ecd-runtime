@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/internal/gen"
+	"code.jonnify.com/ecd-runtime/internal/gen"
 )
 
 const minimal = `{"format": 1, "package": "tst", "system": "tst", "kinds": [{"code": "aaa", "residency": "all", "budget": 0}], "components": [{"cid": 1, "name": "one", "form": "component", "type": "u64"}, {"cid": 2, "name": "mark", "form": "tag"}]}`

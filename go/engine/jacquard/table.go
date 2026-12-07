@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"unsafe"
 
-	eid "github.com/fiberfx/ecd-id/go"
+	eid "code.jonnify.com/ecd-id"
 )
 
 // chunk holds the rows of one table in two blocks, each an array of one element per slot for every column it

@@ -3,4 +3,4 @@
 // go generate.
 package chat
 
-//go:generate go run github.com/fiberfx/ecd-runtime/go/cmd/gen -import ecr -in chat.catalog.json -out chat_gen.go
+//go:generate go run code.jonnify.com/ecd-runtime/cmd/gen -import ecr -in chat.catalog.json -out chat_gen.go

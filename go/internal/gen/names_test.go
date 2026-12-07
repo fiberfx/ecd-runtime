@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/internal/gen"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/internal/gen"
 )
 
 // generate returns what Generate makes of the catalog file path in mode m.

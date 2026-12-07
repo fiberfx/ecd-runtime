@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // Result is the answer of a flush that reached the store.

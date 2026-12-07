@@ -19,8 +19,8 @@ import (
 	"os"
 	"path/filepath"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/internal/gen"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/internal/gen"
 )
 
 func main() { os.Exit(run(os.Args[1:], os.Stderr)) }

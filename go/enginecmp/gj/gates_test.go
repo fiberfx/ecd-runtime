@@ -8,8 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // This file holds the gates G3 and G5 of the contract (specs/ecd_runtime/ecd_runtime.specs.md#gates), which bind

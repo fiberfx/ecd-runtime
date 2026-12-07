@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/store"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/store"
 )
 
 // catalogRecord is row ST-18: a store records the catalog it was created with. The store is made with the suite's

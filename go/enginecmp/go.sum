@@ -1,4 +1,4 @@
-github.com/fiberfx/ecd-id/go v0.11.0 h1:M8D12NQ8ARnQDZanpFV23/uwC7r7mzzfFNxtRLDl+oE=
-github.com/fiberfx/ecd-id/go v0.11.0/go.mod h1:M5YOPf1cdIPU87e2ZFpmC9OdYXCGRRl24BgWeRGrdOY=
+code.jonnify.com/ecd-id v0.12.1-0.20261207024118-1037cecd3734 h1:xSaSchNFvQCXHRF/e5gTFEglRmWxlB1R6hR72ZDC/g0=
+code.jonnify.com/ecd-id v0.12.1-0.20261207024118-1037cecd3734/go.mod h1:7qTOfoz75jTbwGeX0/KgVBcfavV04Jtn4JGq8bvn7ho=
 github.com/mlange-42/ark v0.8.4-0.20261110114945-723f2ac3186a h1:6B50wyhLYeksv/VUOMDe8NrcnPYoPw1lnyJVnXZrBJ4=
 github.com/mlange-42/ark v0.8.4-0.20261110114945-723f2ac3186a/go.mod h1:gkS9cuklENPTmSjL2z4DcJgJsIVqF1yNwFlx48Hz/Sw=

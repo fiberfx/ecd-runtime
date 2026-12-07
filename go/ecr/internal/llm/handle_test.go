@@ -5,9 +5,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecr"
-	"github.com/fiberfx/ecd-runtime/go/ecr/ecrtest"
-	"github.com/fiberfx/ecd-runtime/go/engine/jacquard"
+	"code.jonnify.com/ecd-runtime/ecr"
+	"code.jonnify.com/ecd-runtime/ecr/ecrtest"
+	"code.jonnify.com/ecd-runtime/engine/jacquard"
 )
 
 // This file is a reduced copy of TestHandles of go/internal/llm, written against package ecr alone: the generated file

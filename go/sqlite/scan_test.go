@@ -5,10 +5,10 @@ import (
 	"slices"
 	"testing"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/rt"
-	"github.com/fiberfx/ecd-runtime/go/sqlite"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/rt"
+	"code.jonnify.com/ecd-runtime/sqlite"
 )
 
 // scanned is what a scan yields: the seq and the rows, in the order of the source.

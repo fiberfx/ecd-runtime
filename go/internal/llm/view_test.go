@@ -6,9 +6,9 @@ import (
 	"slices"
 	"testing"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/internal/llm"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/internal/llm"
 )
 
 // viewStore is a store of the stored values at one seq, for the generated reads over an ecd.View: view opens a

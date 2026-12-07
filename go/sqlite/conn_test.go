@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // bg is the context of the internal tests' calls that no test cancels.

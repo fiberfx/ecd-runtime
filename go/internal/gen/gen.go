@@ -46,8 +46,8 @@ func (m Mode) String() string {
 // The import paths of a generated file are built from these parts, so that no .go file outside go/ecr holds the quoted
 // path of package ecr.
 const (
-	module   = "github.com/fiberfx/ecd-runtime/go"
-	idModule = "github.com/fiberfx/ecd-id/go"
+	module   = "code.jonnify.com/ecd-runtime"
+	idModule = "code.jonnify.com/ecd-id"
 )
 
 // qual returns the qualifier of package pkg ("eid", "ecd" or "rt") in mode m: "ecr." in ModeECR.

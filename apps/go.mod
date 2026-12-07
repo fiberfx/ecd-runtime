@@ -1,18 +1,17 @@
-// Deprecated: use code.jonnify.com/ecd-runtime/apps
-module github.com/fiberfx/ecd-runtime/apps
+module code.jonnify.com/ecd-runtime/apps
 
 go 1.27.4
 
 require (
-	github.com/fiberfx/ecd-id/go v0.11.0
-	github.com/fiberfx/ecd-runtime/go/ecr v0.11.1
+	code.jonnify.com/ecd-id v0.12.1-0.20261207024118-1037cecd3734
+	code.jonnify.com/ecd-runtime/ecr v0.0.0-00010101000000-000000000000
 	modernc.org/sqlite v1.37.0
 )
 
 require (
+	code.jonnify.com/ecd-runtime v0.0.0-00010101000000-000000000000 // indirect
+	code.jonnify.com/ecd-runtime/sqlite v0.0.0-00010101000000-000000000000 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
-	github.com/fiberfx/ecd-runtime/go v0.11.1 // indirect
-	github.com/fiberfx/ecd-runtime/go/sqlite v0.11.1 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/mattn/go-isatty v0.0.20 // indirect
 	github.com/ncruces/go-strftime v0.1.9 // indirect
@@ -25,7 +24,7 @@ require (
 )
 
 replace (
-	github.com/fiberfx/ecd-runtime/go => ../go
-	github.com/fiberfx/ecd-runtime/go/ecr => ../go/ecr
-	github.com/fiberfx/ecd-runtime/go/sqlite => ../go/sqlite
+	code.jonnify.com/ecd-runtime => ../go
+	code.jonnify.com/ecd-runtime/ecr => ../go/ecr
+	code.jonnify.com/ecd-runtime/sqlite => ../go/sqlite
 )

@@ -4,11 +4,11 @@ import (
 	"iter"
 	"testing"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/engine/jacquard"
-	"github.com/fiberfx/ecd-runtime/go/engine/jacquard/model"
-	"github.com/fiberfx/ecd-runtime/go/internal/llm"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/engine/jacquard"
+	"code.jonnify.com/ecd-runtime/engine/jacquard/model"
+	"code.jonnify.com/ecd-runtime/internal/llm"
 )
 
 // This file pins the allocations of the generated reads that lend a buffer of the pool readBufs to the engine, on the

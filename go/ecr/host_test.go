@@ -17,9 +17,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecr"
-	"github.com/fiberfx/ecd-runtime/go/engine/jacquard"
-	"github.com/fiberfx/ecd-runtime/go/store"
+	"code.jonnify.com/ecd-runtime/ecr"
+	"code.jonnify.com/ecd-runtime/engine/jacquard"
+	"code.jonnify.com/ecd-runtime/store"
 )
 
 // The tests of this file are the rows of story 42 (rung 22): Open serves the All kinds on Jacquard. They run on the

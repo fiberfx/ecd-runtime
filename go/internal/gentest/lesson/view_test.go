@@ -5,9 +5,9 @@ import (
 	"errors"
 	"testing"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/internal/gentest/lesson"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/internal/gentest/lesson"
 )
 
 // bodySnapshot is an ecd.Snapshot of the bodies of one seq, for TestGet: Body answers from bodies, a copy that the

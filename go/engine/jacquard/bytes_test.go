@@ -5,8 +5,8 @@ import (
 	"testing"
 	"unsafe"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // j5bIndexCost is the index cost of one entity, written out: a 16-byte record and a 16-byte eid slot, each with 1/8

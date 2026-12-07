@@ -4,4 +4,4 @@
 // TestGolden of the generator, read it; no host imports it.
 package llm
 
-//go:generate go run github.com/fiberfx/ecd-runtime/go/cmd/gen -import ecr -in ../../../internal/llm/llm.catalog.json -out llm_gen.go
+//go:generate go run code.jonnify.com/ecd-runtime/cmd/gen -import ecr -in ../../../internal/llm/llm.catalog.json -out llm_gen.go

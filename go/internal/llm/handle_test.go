@@ -4,12 +4,12 @@ import (
 	"errors"
 	"testing"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/engine/jacquard"
-	"github.com/fiberfx/ecd-runtime/go/engine/jacquard/model"
-	"github.com/fiberfx/ecd-runtime/go/internal/llm"
-	"github.com/fiberfx/ecd-runtime/go/rt"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/engine/jacquard"
+	"code.jonnify.com/ecd-runtime/engine/jacquard/model"
+	"code.jonnify.com/ecd-runtime/internal/llm"
+	"code.jonnify.com/ecd-runtime/rt"
 )
 
 // handleReader is the read side of a generated handle of a component whose value type is T.

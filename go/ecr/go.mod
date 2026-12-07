@@ -1,12 +1,11 @@
-// Deprecated: use code.jonnify.com/ecd-runtime/ecr
-module github.com/fiberfx/ecd-runtime/go/ecr
+module code.jonnify.com/ecd-runtime/ecr
 
 go 1.27.4
 
 require (
-	github.com/fiberfx/ecd-id/go v0.11.0
-	github.com/fiberfx/ecd-runtime/go v0.11.1
-	github.com/fiberfx/ecd-runtime/go/sqlite v0.11.1
+	code.jonnify.com/ecd-id v0.12.1-0.20261207024118-1037cecd3734
+	code.jonnify.com/ecd-runtime v0.0.0-00010101000000-000000000000
+	code.jonnify.com/ecd-runtime/sqlite v0.0.0-00010101000000-000000000000
 )
 
 require (
@@ -24,6 +23,6 @@ require (
 )
 
 replace (
-	github.com/fiberfx/ecd-runtime/go => ../
-	github.com/fiberfx/ecd-runtime/go/sqlite => ../sqlite
+	code.jonnify.com/ecd-runtime => ../
+	code.jonnify.com/ecd-runtime/sqlite => ../sqlite
 )

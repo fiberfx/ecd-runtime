@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/internal/gen"
+	"code.jonnify.com/ecd-runtime/internal/gen"
 )
 
 const kbase = `{"format": 1, "package": "tst", "system": "tst", "kinds": [{"code": "aaa", "residency": "all", "budget": 0, "components": [{"name": "one"}]}], "components": [{"cid": 1, "name": "one", "form": "component", "type": "u64"}, {"cid": 2, "name": "mark", "form": "tag"}, {"cid": 3, "name": "has_one", "form": "component", "type": "u8"}]}`

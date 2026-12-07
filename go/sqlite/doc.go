@@ -180,6 +180,4 @@
 //     reads concurrently opens a Reader of its own. On a store that no owner holds, a Reader makes the -wal and -shm files that a WAL
 //     reader needs when they are absent, and leaves them after Close. In a folder it cannot write, with no -shm file,
 //     OpenReader fails (SQLite answers SQLITE_READONLY_DIRECTORY): a read-only mount is not served.
-//
-// Deprecated: use code.jonnify.com/ecd-runtime/sqlite. This path, github.com/fiberfx/ecd-runtime/go/sqlite, takes no new versions.
 package sqlite

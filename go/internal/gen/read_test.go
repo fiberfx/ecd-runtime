@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/internal/gen"
+	"code.jonnify.com/ecd-runtime/internal/gen"
 )
 
 // TestReadGen holds the text of story 49's typed store reads, as rung 26 shapes them: for each kind that lists

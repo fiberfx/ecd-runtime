@@ -3,8 +3,8 @@ package sqlite
 import (
 	"fmt"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // sqlScan reads the values of one component in an eid range, above a given eid, in eid order. ?1 is the cid, ?2 and

@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/store"
-	"github.com/fiberfx/ecd-runtime/go/store/mem"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/store"
+	"code.jonnify.com/ecd-runtime/store/mem"
 )
 
 // TestClass holds the names of the durability classes, from D0 at 0 to D3 at 3, and "class(N)" above them.

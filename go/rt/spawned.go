@@ -3,8 +3,8 @@ package rt
 import (
 	"fmt"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // spawnSet is what a Result keeps of the spawns of one deed: the buffer and the epoch that issued their

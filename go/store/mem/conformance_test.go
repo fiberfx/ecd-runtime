@@ -3,10 +3,10 @@ package mem_test
 import (
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/store"
-	"github.com/fiberfx/ecd-runtime/go/store/mem"
-	"github.com/fiberfx/ecd-runtime/go/store/storetest"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/store"
+	"code.jonnify.com/ecd-runtime/store/mem"
+	"code.jonnify.com/ecd-runtime/store/storetest"
 )
 
 // TestConformance runs the store conformance suite, rows ST-01 to ST-22, on the store of package mem, of class D0:

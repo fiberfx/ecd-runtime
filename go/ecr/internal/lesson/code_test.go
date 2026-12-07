@@ -3,7 +3,7 @@ package lesson
 import (
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecr"
+	"code.jonnify.com/ecd-runtime/ecr"
 )
 
 // TestCodeConst is R31-10 in the facade mode (audit B5): System and each kind code are typed constants equal to

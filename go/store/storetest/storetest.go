@@ -18,8 +18,8 @@ package storetest
 import (
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/store"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/store"
 )
 
 // Factory makes a new empty store of the catalog cat, owned by the test t, which closes it with t.Cleanup: the store

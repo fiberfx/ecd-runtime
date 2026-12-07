@@ -7,8 +7,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/rt"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/rt"
 )
 
 // on runs f on a new goroutine and waits for it.

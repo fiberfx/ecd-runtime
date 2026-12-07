@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/rt"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/rt"
 )
 
 // systems is the number of systems of the standard input. System s has stage stages[s%4] and registers in the

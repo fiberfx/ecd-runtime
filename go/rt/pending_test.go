@@ -5,8 +5,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/rt"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/rt"
 )
 
 // TestPending holds row R31-14: Pending answers nil while no buffer holds a record and, while one does, each buffer

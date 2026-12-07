@@ -4,7 +4,7 @@ The door of ecr_lake rung 1 (KAN home `specs/ecr_lake/rungs/ecr_lake.rung.1.md`)
 loads its baked `sqlite` extension, attaches a read-only copy of an ECR SQLite owner store `READ_ONLY` as `ecr`,
 turns external access off, locks its configuration, and answers JSON behind bearer tokens. Two modules:
 
-- `lake/` (`github.com/fiberfx/ecd-runtime/lake`): package `lake` (engine, gate, access, routes) and
+- `lake/` (`code.jonnify.com/ecd-runtime/lake`): package `lake` (engine, gate, access, routes) and
   `cmd/ecr-lake`. It never imports ECR.
 - `lake/fixture/`: `go run . OUT_DIR` writes `store.db` with ECR's own `go/sqlite v0.11.0`, then switches it to
   `journal_mode=DELETE`, and writes `store.manifest.json` (store, lineage, seq, deeds, live, gone, components,
@@ -114,13 +114,14 @@ installs the extension and writes the copy (mode 0444). It needs the network. Th
 
 The lake ships only as a Fibervisor app inside mx-team's jonnify image; the stage that builds it is mx-team's. It has
 no `fly.toml` of its own: one that named the app `jonnify` would build the lake alone, and a `fly deploy` from `lake/`
-would replace jonnify's whole image, edge included. `Dockerfile` stays for the box rows only. The stage, at a REF of
-this repository:
+would replace jonnify's whole image, edge included. `Dockerfile` stays for the box rows only. The stage, at a VERSION
+published on code.jonnify.com (its Go proxy serves published versions, not git refs; from a checkout at a REF, build
+`lake/cmd/ecr-lake` and run `lake/fixture` in place with `GOWORK=off`):
 
 ```sh
-CGO_ENABLED=1 GOWORK=off go install github.com/fiberfx/ecd-runtime/lake/cmd/ecr-lake@REF
+CGO_ENABLED=1 GOWORK=off go install code.jonnify.com/ecd-runtime/lake/cmd/ecr-lake@VERSION
 ecr-lake install-extensions /srv/lake/extensions        # needs the network, at image build
-GOWORK=off go run github.com/fiberfx/ecd-runtime/lake/fixture@REF /srv/lake
+GOWORK=off go run code.jonnify.com/ecd-runtime/lake/fixture@VERSION /srv/lake
 chmod 0444 /srv/lake/store.db /srv/lake/store.manifest.json
 ```
 

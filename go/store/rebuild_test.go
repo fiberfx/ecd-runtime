@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/engine/jacquard/model"
-	"github.com/fiberfx/ecd-runtime/go/store"
-	"github.com/fiberfx/ecd-runtime/go/store/mem"
-	"github.com/fiberfx/ecd-runtime/go/store/storetest"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/engine/jacquard/model"
+	"code.jonnify.com/ecd-runtime/store"
+	"code.jonnify.com/ecd-runtime/store/mem"
+	"code.jonnify.com/ecd-runtime/store/storetest"
 )
 
 // The rebuild tests name entities of system tst and kind aaa, an All kind, and deeds of kind ded.

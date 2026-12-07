@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // The components of the tests of the record: score in its declared shape and changed in one field each.

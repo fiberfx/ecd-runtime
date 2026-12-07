@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/engine/jacquard"
-	"github.com/fiberfx/ecd-runtime/go/enginecmp/ark"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/engine/jacquard"
+	"code.jonnify.com/ecd-runtime/enginecmp/ark"
 )
 
 // gjN is the number of entities of a benchmark, and gjSmokeN the number of entities of TestGJSmoke.

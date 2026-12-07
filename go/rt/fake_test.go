@@ -6,11 +6,11 @@ import (
 	"errors"
 	"testing"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/engine/jacquard"
-	"github.com/fiberfx/ecd-runtime/go/engine/jacquard/model"
-	"github.com/fiberfx/ecd-runtime/go/rt"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/engine/jacquard"
+	"code.jonnify.com/ecd-runtime/engine/jacquard/model"
+	"code.jonnify.com/ecd-runtime/rt"
 )
 
 // The tests name entities of system tst: kind aaa is an All kind and kind bbb a Touched kind; kind zzz is declared

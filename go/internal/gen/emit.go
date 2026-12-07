@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	eid "github.com/fiberfx/ecd-id/go"
+	eid "code.jonnify.com/ecd-id"
 )
 
 // The sections of a generated file, but its handles (emit_handle.go). Every section starts with a blank line that

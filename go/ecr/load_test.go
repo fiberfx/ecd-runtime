@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecr"
+	"code.jonnify.com/ecd-runtime/ecr"
 )
 
 // The tests of this file are the rows of rung 31's car D on the Host (audit items B3 and B4): Host.Engine returns the

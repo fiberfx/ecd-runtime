@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecr"
-	"github.com/fiberfx/ecd-runtime/go/engine/jacquard"
+	"code.jonnify.com/ecd-runtime/ecr"
+	"code.jonnify.com/ecd-runtime/engine/jacquard"
 )
 
 // ctxProbe counts the engines that its build, an Engine func of Options, made and the Closes of those engines;

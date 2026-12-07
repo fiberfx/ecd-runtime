@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"sort"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // snapshot is the ecd.Snapshot of a View: one state of the store. Every read reads st, which no commit changes, so a

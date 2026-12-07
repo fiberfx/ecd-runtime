@@ -28,9 +28,9 @@ import (
 	"os"
 	"slices"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/apps/chatlog/chat"
-	"github.com/fiberfx/ecd-runtime/go/ecr"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/apps/chatlog/chat"
+	"code.jonnify.com/ecd-runtime/ecr"
 )
 
 // deedKind is the kind of chatlog's deeds.

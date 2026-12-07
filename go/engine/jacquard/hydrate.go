@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"slices"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // hydStage holds the rows of one hydration as stage reads them, already in the form that the engine keeps: a

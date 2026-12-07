@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/store"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/store"
 )
 
 // sqlSeq is the store's seq: the highest committed deed.seq, or 0. Commit and Hydrate read it.

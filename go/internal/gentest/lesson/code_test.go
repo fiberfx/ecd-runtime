@@ -3,8 +3,8 @@ package lesson_test
 import (
 	"testing"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/internal/gentest/lesson"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/internal/gentest/lesson"
 )
 
 // TestCodeConst is R31-10 in the core mode (audit B5): System and each kind code are typed constants equal to

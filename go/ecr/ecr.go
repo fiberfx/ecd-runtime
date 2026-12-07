@@ -2,8 +2,8 @@
 // Runtime, the owner store and the default engine.
 //
 // Every type of ecr is an alias of the type of the package that defines it: the ids of package eid
-// (github.com/fiberfx/ecd-id/go), the seam package ecd, its View and Outcome among them, the Runtime of package rt
-// and the Store of the module github.com/fiberfx/ecd-runtime/go/sqlite. A value of ecr is therefore a value of that
+// (code.jonnify.com/ecd-id), the seam package ecd, its View and Outcome among them, the Runtime of package rt
+// and the Store of the module code.jonnify.com/ecd-runtime/sqlite. A value of ecr is therefore a value of that
 // package, with no conversion.
 // The constants have the values of the constants they name, and each sentinel holds the error of its package, so
 // errors.Is matches an error of either name; the sentinels of a store's lock, view and commit are those of package
@@ -27,8 +27,6 @@
 // of Entity Component Runtime, and not store/mem: a host that keeps its store in memory imports it. No package of
 // Entity Component Runtime imports ecr. The reference engine of tests is in package ecrtest of this module, which ecr
 // does not import.
-//
-// Deprecated: use code.jonnify.com/ecd-runtime/ecr. This path, github.com/fiberfx/ecd-runtime/go/ecr, takes no new versions.
 package ecr
 
 import (
@@ -36,12 +34,12 @@ import (
 	"errors"
 	"fmt"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/engine/jacquard"
-	"github.com/fiberfx/ecd-runtime/go/rt"
-	"github.com/fiberfx/ecd-runtime/go/sqlite"
-	"github.com/fiberfx/ecd-runtime/go/store"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/engine/jacquard"
+	"code.jonnify.com/ecd-runtime/rt"
+	"code.jonnify.com/ecd-runtime/sqlite"
+	"code.jonnify.com/ecd-runtime/store"
 )
 
 // The ids of package eid.

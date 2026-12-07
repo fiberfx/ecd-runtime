@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecr"
+	"code.jonnify.com/ecd-runtime/ecr"
 )
 
 // The tests of this file are the rows of story 48 (rung 24) through Open and the SQLite store: a lesson's component

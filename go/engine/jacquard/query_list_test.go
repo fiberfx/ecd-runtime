@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // TestJ03 (JI4): four seeds of 2,000 random transactions, as TestCompare runs them. A query with no term, which runs

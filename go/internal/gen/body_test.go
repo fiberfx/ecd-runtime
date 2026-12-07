@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/internal/gen"
+	"code.jonnify.com/ecd-runtime/internal/gen"
 )
 
 // bbase is a catalog of one All kind, one component, one body with no cap and one body with a cap of 131,072 bytes.

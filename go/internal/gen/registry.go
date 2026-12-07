@@ -3,7 +3,7 @@ package gen
 import (
 	"fmt"
 
-	eid "github.com/fiberfx/ecd-id/go"
+	eid "code.jonnify.com/ecd-id"
 )
 
 // GenerateWith is Generate with one more check: a non-nil reg is the registry of ecd-id whose live entity kinds the

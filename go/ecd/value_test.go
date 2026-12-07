@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // TestErrValue checks the text of ErrValue, that a wrapped ErrValue matches it, and that it and the ten seam

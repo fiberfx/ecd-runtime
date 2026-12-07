@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/store"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/store"
 )
 
 // ownership is row ST-22: ownership at open, which package store's doc names a store's duty. While s holds the store

@@ -22,7 +22,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/fiberfx/ecd-runtime/go/ecr/inspect"
+	"code.jonnify.com/ecd-runtime/ecr/inspect"
 )
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }

@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/apps/chatlog/chat"
-	"github.com/fiberfx/ecd-runtime/go/ecr"
-	"github.com/fiberfx/ecd-runtime/go/ecr/ecrtest"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/apps/chatlog/chat"
+	"code.jonnify.com/ecd-runtime/ecr"
+	"code.jonnify.com/ecd-runtime/ecr/ecrtest"
 	_ "modernc.org/sqlite" // the database/sql driver "sqlite", to turn a store into one of user version 1
 )
 

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecr"
-	"github.com/fiberfx/ecd-runtime/go/engine/jacquard"
+	"code.jonnify.com/ecd-runtime/ecr"
+	"code.jonnify.com/ecd-runtime/engine/jacquard"
 )
 
 // bg is the context of the tests' calls that no test cancels.

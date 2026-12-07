@@ -24,6 +24,4 @@
 //
 // Limits: the client fences nothing (two owners or two sidecars on one database are not detected here) and restores
 // nothing; fencing and restore are later rungs, RR2 and RR3.
-//
-// Deprecated: use code.jonnify.com/ecd-runtime/litestream. This path, github.com/fiberfx/ecd-runtime/go/litestream, takes no new versions.
 package litestream

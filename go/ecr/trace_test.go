@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecr"
+	"code.jonnify.com/ecd-runtime/ecr"
 )
 
 // TestParseTraceparent holds criterion A4 of story 47: ParseTraceparent returns the ids that ParseTraceID and

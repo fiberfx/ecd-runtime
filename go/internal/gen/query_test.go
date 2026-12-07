@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/internal/gen"
+	"code.jonnify.com/ecd-runtime/internal/gen"
 )
 
 const qbase = `{"format": 1, "package": "tst", "system": "tst", "kinds": [{"code": "aaa", "residency": "all", "budget": 0}, {"code": "bbb", "residency": "touched", "budget": 0}], "components": [{"cid": 1, "name": "one", "form": "component", "type": "u64", "query": true}, {"cid": 2, "name": "mark", "form": "tag"}], "queries": [{"name": "both", "kinds": ["aaa"], "all": ["one"], "none": ["mark"]}]}`

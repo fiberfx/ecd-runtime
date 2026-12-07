@@ -4,9 +4,9 @@ import (
 	"errors"
 	"testing"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/engine/jacquard/model"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/engine/jacquard/model"
 )
 
 // TestBody holds the engines' half of story 46 on Jacquard and the reference model: a body is held as a tag. Apply takes

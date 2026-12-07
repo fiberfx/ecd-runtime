@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // SP-01: a Deed carries the trace id and span id of the span that made it, as ecd.TraceID and ecd.SpanID, and the

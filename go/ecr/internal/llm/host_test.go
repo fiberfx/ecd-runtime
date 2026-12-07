@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecr"
+	"code.jonnify.com/ecd-runtime/ecr"
 )
 
 // readsAsStore fails the test unless the engine of h is at the store's seq and Engine.Get of each component of the

@@ -33,7 +33,7 @@ func TestAliasDocs(t *testing.T) {
 		}
 		files = append(files, f)
 	}
-	p, err := doc.NewFromFiles(fset, files, "github.com/fiberfx/ecd-runtime/go/ecr")
+	p, err := doc.NewFromFiles(fset, files, "code.jonnify.com/ecd-runtime/ecr")
 	if err != nil {
 		t.Fatalf("go/doc of package ecr: %v", err)
 	}

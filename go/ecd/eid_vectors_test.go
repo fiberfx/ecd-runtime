@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // The vectors of ecd-id v0.11.0 are copied byte for byte into testdata/eid; SHA256SUMS pins them. These tests run

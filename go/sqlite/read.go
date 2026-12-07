@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // sqlRows reads the stored values of an eid range in eid order, then CID order, with a row whose cid and value are

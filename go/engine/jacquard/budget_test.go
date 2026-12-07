@@ -6,8 +6,8 @@ import (
 	"maps"
 	"testing"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // j5pCount is a RowSource that hands out the rows of src and counts them.

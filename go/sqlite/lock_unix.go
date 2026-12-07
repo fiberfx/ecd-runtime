@@ -8,7 +8,7 @@ import (
 	"os"
 	"syscall"
 
-	"github.com/fiberfx/ecd-runtime/go/store"
+	"code.jonnify.com/ecd-runtime/store"
 )
 
 // lockFile opens the lock file at path, making it when it is absent, and takes an exclusive flock on it without

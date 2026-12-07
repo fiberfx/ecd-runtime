@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 
-	eid "github.com/fiberfx/ecd-id/go"
+	eid "code.jonnify.com/ecd-id"
 )
 
 // Kind is the (system, kind) pair of an eid: the scope of one contiguous byte range.

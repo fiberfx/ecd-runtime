@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecr"
-	"github.com/fiberfx/ecd-runtime/go/ecr/ecrtest"
+	"code.jonnify.com/ecd-runtime/ecr"
+	"code.jonnify.com/ecd-runtime/ecr/ecrtest"
 )
 
 // The test names entities of system tst: kind bbb is a Touched kind, whose entities a spawn makes resident, and

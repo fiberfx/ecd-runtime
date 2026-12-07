@@ -18,7 +18,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/fiberfx/ecd-runtime/lake/lake"
+	"code.jonnify.com/ecd-runtime/lake/lake"
 )
 
 const usage = `usage:

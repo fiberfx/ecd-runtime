@@ -9,7 +9,7 @@ import (
 	"iter"
 	"sync"
 
-	"github.com/fiberfx/ecd-runtime/go/ecr"
+	"code.jonnify.com/ecd-runtime/ecr"
 )
 
 // The codes of the kinds of the catalog.

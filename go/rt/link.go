@@ -3,8 +3,8 @@ package rt
 import (
 	"fmt"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // eidTyped reports whether def holds the 16 bytes of an eid: a component or an edge of Size 16 with no pointers. The

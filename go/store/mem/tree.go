@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 
-	eid "github.com/fiberfx/ecd-id/go"
+	eid "code.jonnify.com/ecd-id"
 )
 
 // tree is a persistent ordered map from an eid to a V, in eid order, which is the byte order of the 16 bytes: a

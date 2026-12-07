@@ -1,6 +1,6 @@
 package ecr
 
-import "github.com/fiberfx/ecd-runtime/go/ecd"
+import "code.jonnify.com/ecd-runtime/ecd"
 
 // The body of a component: a value of any length up to its cap that the owner store holds whole and that no engine
 // holds. A View's Body reads it by entity and component at the view's seq; generated code in ecr mode reads it

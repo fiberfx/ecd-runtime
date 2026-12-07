@@ -7,7 +7,7 @@ import (
 	"slices"
 	"sync/atomic"
 
-	eid "github.com/fiberfx/ecd-id/go"
+	eid "code.jonnify.com/ecd-id"
 )
 
 // ErrView is answered by a read of a View after the callback of RunView that received it returned.

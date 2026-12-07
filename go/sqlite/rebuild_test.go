@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/sqlite"
-	"github.com/fiberfx/ecd-runtime/go/store"
-	"github.com/fiberfx/ecd-runtime/go/store/mem"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/sqlite"
+	"code.jonnify.com/ecd-runtime/store"
+	"code.jonnify.com/ecd-runtime/store/mem"
 )
 
 // timedLog returns copies of the deeds that a view of s yields from Log(0), each with its seq and its commit time, in

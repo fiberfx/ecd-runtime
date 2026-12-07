@@ -5,8 +5,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecr"
-	"github.com/fiberfx/ecd-runtime/go/rt"
+	"code.jonnify.com/ecd-runtime/ecr"
+	"code.jonnify.com/ecd-runtime/rt"
 )
 
 // TestClosePending holds criterion A3 of story 44 and row R31-15: while a buffer holds a record that no flush has

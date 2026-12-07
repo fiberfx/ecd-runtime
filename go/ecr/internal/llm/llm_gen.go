@@ -10,7 +10,7 @@ import (
 	"math"
 	"sync"
 
-	"github.com/fiberfx/ecd-runtime/go/ecr"
+	"code.jonnify.com/ecd-runtime/ecr"
 )
 
 // System is the system of the catalog.

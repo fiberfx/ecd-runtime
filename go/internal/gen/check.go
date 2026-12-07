@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	eid "github.com/fiberfx/ecd-id/go"
+	eid "code.jonnify.com/ecd-id"
 )
 
 // The semantic checks of format 1 run on a catalog that passed the strict pass and decoded. For each value they run

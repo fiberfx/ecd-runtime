@@ -9,8 +9,8 @@ import (
 	"reflect"
 	"testing"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // TestJ1_01 (J1-01, L11 part): the declared kinds spawn; an eid of an undeclared kind answers ecd.ErrKind and

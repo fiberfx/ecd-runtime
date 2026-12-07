@@ -2,12 +2,13 @@
 
 A host author copies a working shape from here. Each application is a program written against the facade package
 `ecr` and the code that `go/cmd/gen` generates from its catalog file, and nothing else of the repository. The module
-`github.com/fiberfx/ecd-runtime/apps` lies outside `go/`, so row FC-03, which greps `go/` for imports of `ecr`, does
+`code.jonnify.com/ecd-runtime/apps` lies outside `go/`, so row FC-03, which greps `go/` for imports of `ecr`, does
 not see it. It reaches the runtime through a `replace` of `../go`, `../go/ecr` and `../go/sqlite`, so it builds at
-every commit of the repository; a host of its own writes the plain requirement `github.com/fiberfx/ecd-runtime/go/ecr`
+every commit of the repository; a host of its own writes the plain requirement `code.jonnify.com/ecd-runtime/ecr`
 at a released version instead. Rows AP-01 to AP-08 (`rows/groups/93-ap70.sh`) run it.
-A host outside the repository requires `github.com/fiberfx/ecd-runtime/go/ecr` v0.11.0 or later and needs no `replace`;
-before v0.11.0, whose `Open` takes a context and whose reads go through a `View`, chatlog does not build.
+A host outside the repository requires `code.jonnify.com/ecd-runtime/ecr` at a version published there and needs no
+`replace`; the path took over from `github.com/fiberfx/ecd-runtime/go/ecr` after its v0.11.1. Before that path's
+v0.11.0, whose `Open` takes a context and whose reads go through a `View`, chatlog does not build.
 
 ## chatlog
 

@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	"github.com/fiberfx/ecd-runtime/go/sqlite"
-	"github.com/fiberfx/ecd-runtime/go/store"
+	"code.jonnify.com/ecd-runtime/ecd"
+	"code.jonnify.com/ecd-runtime/sqlite"
+	"code.jonnify.com/ecd-runtime/store"
 )
 
 // The D2 tests measure three targets of D2 (RUL-0439 item 6) that no other row measures: a kill of the owner process

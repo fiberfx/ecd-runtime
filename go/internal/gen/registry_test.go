@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/internal/gen"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/internal/gen"
 )
 
 const regSystems = "code\tname\towner\thome\tstate\tserved_by\n" +

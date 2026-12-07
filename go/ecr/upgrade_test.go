@@ -3,8 +3,8 @@ package ecr_test
 import (
 	"context"
 
-	"github.com/fiberfx/ecd-runtime/go/ecr"
-	"github.com/fiberfx/ecd-runtime/go/sqlite"
+	"code.jonnify.com/ecd-runtime/ecr"
+	"code.jonnify.com/ecd-runtime/sqlite"
 )
 
 // UpgradeStore is sqlite.Upgrade over the facade's aliases, Store and Upgraded are sqlite's, which this declaration

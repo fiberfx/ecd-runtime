@@ -3,7 +3,7 @@ package jacquard
 import (
 	"fmt"
 
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // kindRes is the residency of one kind.

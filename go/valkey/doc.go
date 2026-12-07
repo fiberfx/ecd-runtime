@@ -20,6 +20,4 @@
 // A poisoned writer closes its connection and answers every later send without sending. It never takes another
 // connection under the same handle, so that a store that lost a reply settles it before it writes again. The
 // caller's context is read until the hand-over only; afterwards the replies are awaited for the client's fixed bound.
-//
-// Deprecated: use code.jonnify.com/ecd-runtime/valkey. This path, github.com/fiberfx/ecd-runtime/go/valkey, takes no new versions.
 package valkey

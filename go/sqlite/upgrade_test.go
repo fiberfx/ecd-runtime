@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fiberfx/ecd-runtime/go/sqlite"
-	"github.com/fiberfx/ecd-runtime/go/store"
+	"code.jonnify.com/ecd-runtime/sqlite"
+	"code.jonnify.com/ecd-runtime/store"
 )
 
 // upgradeOf upgrades the store at path with sqlite.Upgrade for storeCatalog and no drop, which must succeed, and

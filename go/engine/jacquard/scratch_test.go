@@ -6,8 +6,8 @@ import (
 	"math/rand/v2"
 	"testing"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // scratchEmpty fails the test when the scratch of en holds an entry after an apply, or a value of a caller.

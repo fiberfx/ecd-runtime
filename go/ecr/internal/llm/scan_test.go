@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecr"
+	"code.jonnify.com/ecd-runtime/ecr"
 )
 
 // TestScanHost holds, on a host that ecr.Open opened over a new owner store, that Turn.Scan of the store yields every

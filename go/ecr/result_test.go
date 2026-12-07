@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecr"
+	"code.jonnify.com/ecd-runtime/ecr"
 )
 
 // TestResultLog holds criterion A5 of story 47 on the SQLite store: given a flush of three deeds whose second the store

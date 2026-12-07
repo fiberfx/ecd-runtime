@@ -1,8 +1,8 @@
 package jacquard
 
 import (
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // New returns a Jacquard engine for the catalog, with the residency policy of the kinds. It refuses what build

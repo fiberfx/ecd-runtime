@@ -3,8 +3,8 @@ package jacquard
 import (
 	"unsafe"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // indexEntityBytes is the fixed cost that every resident entity adds to Bytes for the index. It sums what the

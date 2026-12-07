@@ -7,7 +7,7 @@ package jacquard
 import (
 	"fmt"
 
-	eid "github.com/fiberfx/ecd-id/go"
+	eid "code.jonnify.com/ecd-id"
 )
 
 // exchangePerDeed makes an entity change archetype once per deed, whatever the number of its Set and Unset ops:

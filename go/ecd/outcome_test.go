@@ -3,7 +3,7 @@ package ecd_test
 import (
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // TestOutcome holds the outcomes' values, which rt's Outcome had (Committed is 1, so the zero Outcome names none),

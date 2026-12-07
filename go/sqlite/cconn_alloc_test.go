@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // TestHydrateRowAllocs pins the read path of a hydration: on the connection of a Hydrate, a row that cRows.Next reads

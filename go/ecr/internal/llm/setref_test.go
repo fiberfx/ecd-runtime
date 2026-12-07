@@ -3,9 +3,9 @@ package llm
 import (
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecr"
-	"github.com/fiberfx/ecd-runtime/go/ecr/ecrtest"
-	"github.com/fiberfx/ecd-runtime/go/engine/jacquard"
+	"code.jonnify.com/ecd-runtime/ecr"
+	"code.jonnify.com/ecd-runtime/ecr/ecrtest"
+	"code.jonnify.com/ecd-runtime/engine/jacquard"
 )
 
 // TestSetRefHost is R31-11's host half (audit S5): the generated SetRef of the eid-typed component parent records a set

@@ -7,8 +7,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/fiberfx/ecd-runtime/go/ecr"
-	"github.com/fiberfx/ecd-runtime/go/ecr/ecrtest"
+	"code.jonnify.com/ecd-runtime/ecr"
+	"code.jonnify.com/ecd-runtime/ecr/ecrtest"
 )
 
 // The examples of README.md at the root of the repository. Each Go block of the README is the code of this file:
@@ -32,7 +32,7 @@ func appCatalog() *ecr.Catalog {
 }
 
 // appMinter stands in for the host's Minter: it mints the eids of system app, writer 1, at one fixed time. A real
-// host holds one *eid.Minter of its lease, from github.com/fiberfx/ecd-id/go, and passes it in.
+// host holds one *eid.Minter of its lease, from code.jonnify.com/ecd-id, and passes it in.
 type appMinter struct{ count uint32 }
 
 func (m *appMinter) Mint(kind ecr.Code) (ecr.ID, error) {

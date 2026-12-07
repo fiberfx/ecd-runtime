@@ -3,8 +3,8 @@ package ark
 import (
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	refmodel "github.com/fiberfx/ecd-runtime/go/engine/jacquard/model"
+	"code.jonnify.com/ecd-runtime/ecd"
+	refmodel "code.jonnify.com/ecd-runtime/engine/jacquard/model"
 )
 
 // TestStart: Start brings a new engine to a seq without loading a kind, and counts as its first step; on an engine

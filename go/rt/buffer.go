@@ -1,8 +1,8 @@
 package rt
 
 import (
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
 )
 
 // Ref names the entity of a record: an entity that exists, by its eid, or a placeholder for the entity that a

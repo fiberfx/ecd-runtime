@@ -4,7 +4,7 @@ import (
 	"errors"
 	"strconv"
 
-	eid "github.com/fiberfx/ecd-id/go"
+	eid "code.jonnify.com/ecd-id"
 )
 
 type CID uint16 // a component's id: ecd_component.cid, from 1

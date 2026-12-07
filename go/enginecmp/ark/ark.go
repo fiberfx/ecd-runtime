@@ -24,8 +24,8 @@ import (
 	"slices"
 	"strconv"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
 	"github.com/mlange-42/ark/ecs"
 )
 

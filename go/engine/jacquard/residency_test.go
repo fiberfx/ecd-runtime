@@ -8,9 +8,9 @@ import (
 	"slices"
 	"testing"
 
-	eid "github.com/fiberfx/ecd-id/go"
-	"github.com/fiberfx/ecd-runtime/go/ecd"
-	refmodel "github.com/fiberfx/ecd-runtime/go/engine/jacquard/model"
+	eid "code.jonnify.com/ecd-id"
+	"code.jonnify.com/ecd-runtime/ecd"
+	refmodel "code.jonnify.com/ecd-runtime/engine/jacquard/model"
 )
 
 // j5rDefs declares the kinds of j1Kinds with a residency each: job and evt are All kinds, log is a Touched kind.

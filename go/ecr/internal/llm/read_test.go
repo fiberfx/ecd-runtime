@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/fiberfx/ecd-runtime/go/ecr"
+	"code.jonnify.com/ecd-runtime/ecr"
 )
 
 // TestStoreRead holds story 49's typed read on a host that ecr.Open opened over a new owner store: ReadCnv and ReadArc
