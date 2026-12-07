@@ -1,3 +1,4 @@
+// Deprecated: use code.jonnify.com/ecd-runtime/lake/fixture
 module github.com/fiberfx/ecd-runtime/lake/fixture
 
 go 1.27.4

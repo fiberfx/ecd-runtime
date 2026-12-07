@@ -1,3 +1,4 @@
+// Deprecated: use code.jonnify.com/ecd-runtime/lake
 module github.com/fiberfx/ecd-runtime/lake
 
 go 1.27.4

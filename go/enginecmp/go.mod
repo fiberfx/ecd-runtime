@@ -1,3 +1,4 @@
+// Deprecated: use code.jonnify.com/ecd-runtime/enginecmp
 module github.com/fiberfx/ecd-runtime/go/enginecmp
 
 go 1.27.4

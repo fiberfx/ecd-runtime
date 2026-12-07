@@ -1,3 +1,4 @@
+// Deprecated: use code.jonnify.com/ecd-runtime/sqlite
 module github.com/fiberfx/ecd-runtime/go/sqlite
 
 go 1.27.4

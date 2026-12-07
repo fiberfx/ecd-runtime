@@ -1,3 +1,4 @@
+// Deprecated: use code.jonnify.com/ecd-runtime/ecr
 module github.com/fiberfx/ecd-runtime/go/ecr
 
 go 1.27.4

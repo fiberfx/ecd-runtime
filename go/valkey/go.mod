@@ -1,3 +1,4 @@
+// Deprecated: use code.jonnify.com/ecd-runtime/valkey
 module github.com/fiberfx/ecd-runtime/go/valkey
 
 go 1.27.4

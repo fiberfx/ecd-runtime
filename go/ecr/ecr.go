@@ -27,6 +27,8 @@
 // of Entity Component Runtime, and not store/mem: a host that keeps its store in memory imports it. No package of
 // Entity Component Runtime imports ecr. The reference engine of tests is in package ecrtest of this module, which ecr
 // does not import.
+//
+// Deprecated: use code.jonnify.com/ecd-runtime/ecr. This path, github.com/fiberfx/ecd-runtime/go/ecr, takes no new versions.
 package ecr
 
 import (
