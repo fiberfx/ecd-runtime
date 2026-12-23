@@ -694,7 +694,7 @@ Rung 31 narrows the host's engine to its read side and gives the host its read-t
 - `h.Pending()` answered an error → it answers `[]ecr.Held{{System, Records}}` in flush order, nil when none;
   `h.Close()` still answers an error that matches `ErrPending` and names each system.
 - `h.Engine().Name()` → gone from the host's engine; the name of the engine is the `Engine` func's choice.
-- An All kind that holds an entity with no component value is Warm, no longer Cold with `ErrCold` (S4): the entity
+- An All kind that holds an entity with no component value is Warm (S4): the entity
   hydrates as a presence row and a `Get` of it answers `ErrAbsent`; `Host.Cold()` holds only `ErrBudget` refusals.
 
 ## Reference

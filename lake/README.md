@@ -97,7 +97,7 @@ base64 < t.bin | tr '+/' '-_' | tr -d '=\n'; echo     # the token, given to the 
 sha256sum t.bin | cut -d' ' -f1                       # its token_sha256, for the table
 ```
 
-## Build and gate (win-120; nothing builds on the devbox)
+## Build and gate (the `heavy` lane on ecd-120; nothing builds on the devbox)
 
 ```sh
 S=$(git rev-parse --short=12 HEAD)
