@@ -15,6 +15,9 @@
 //
 // The read is reader-only and reads the store, never an engine: State.Source is "store". The history is read by a
 // scan of the whole deed log, which has no index by entity.
+//
+// InspectSpans goes the other way, from calls to their deeds: it answers every deed whose span id is one of those
+// asked, and the span ids that no deed carries, by the same scan in one View. Its answer is a SpanReport.
 package inspect
 
 import (
@@ -33,24 +36,26 @@ import (
 	"code.jonnify.com/ecd-runtime/store"
 )
 
-// The errors of Inspect, each matched by errors.Is; ExitCode maps them to the command's exit codes.
+// The errors of Inspect and InspectSpans, each matched by errors.Is; ExitCode maps them to the command's exit codes.
 var (
 	ErrParse      = errors.New("inspect: eid does not parse")          // exit 2; wraps the eid refusal
 	ErrCatalog    = errors.New("inspect: catalog")                     // exit 2: the file cannot be read or is refused
 	ErrUndeclared = errors.New("inspect: not declared by the catalog") // exit 2: the eid's system or kind
+	ErrSpan       = errors.New("inspect: span id refused")             // exit 2; wraps the refusal of ecd.ParseSpanID
 	ErrNotFound   = errors.New("inspect: not found")                   // exit 1: neither an entity nor a deed
 	ErrStore      = errors.New("inspect: store")                       // exit 3: the store cannot be opened or read
 )
 
-// ExitCode is the exit code of the command for an error of Inspect: 0 for nil, 1 for ErrNotFound, 2 for ErrParse,
-// ErrCatalog and ErrUndeclared, and 3 for every other error, ErrStore among them.
+// ExitCode is the exit code of the command for an error of Inspect or InspectSpans: 0 for nil, 1 for ErrNotFound, 2 for
+// ErrParse, ErrCatalog, ErrUndeclared and ErrSpan, and 3 for every other error, ErrStore among them.
 func ExitCode(err error) int {
 	switch {
 	case err == nil:
 		return 0
 	case errors.Is(err, ErrNotFound):
 		return 1
-	case errors.Is(err, ErrParse), errors.Is(err, ErrCatalog), errors.Is(err, ErrUndeclared):
+	case errors.Is(err, ErrParse), errors.Is(err, ErrCatalog), errors.Is(err, ErrUndeclared),
+		errors.Is(err, ErrSpan):
 		return 2
 	}
 	return 3
@@ -202,7 +207,7 @@ type Value struct {
 }
 
 // DeedRecord is one committed deed: an entry of an entity's history, whose Ops are those on the entity, or the deed of
-// a deed's Report, whose Ops are all its ops and Entities the entities they touched, in op order.
+// a deed's Report or a SpanReport, whose Ops are all its ops and Entities the entities they touched, in op order.
 type DeedRecord struct {
 	Seq      uint64     `json:"seq"`
 	Ord      uint32     `json:"ord"`
@@ -297,13 +302,7 @@ func Read(ctx context.Context, r store.Viewer, cat *Catalog, id eid.ID, body boo
 		}
 		err = v.Log(0, func(s uint64, ms int64, d ecd.Deed) error {
 			if d.ID == id {
-				rec := cat.record(s, ms, &d)
-				for _, op := range d.Ops {
-					rec.Ops = append(rec.Ops, cat.op(op, true))
-					if e := op.Entity.String(); !slices.Contains(rec.Entities, e) {
-						rec.Entities = append(rec.Entities, e)
-					}
-				}
+				rec := cat.whole(s, ms, &d)
 				deed = &rec
 			}
 			var rec *DeedRecord
@@ -382,6 +381,18 @@ func (c *Catalog) record(s uint64, ms int64, d *ecd.Deed) DeedRecord {
 	if !d.SpanID.IsZero() {
 		p := d.SpanID.String()
 		rec.SpanID = &p
+	}
+	return rec
+}
+
+// whole is record with every op of d and the entities they touched, once each, in op order.
+func (c *Catalog) whole(s uint64, ms int64, d *ecd.Deed) DeedRecord {
+	rec := c.record(s, ms, d)
+	for _, op := range d.Ops {
+		rec.Ops = append(rec.Ops, c.op(op, true))
+		if e := op.Entity.String(); !slices.Contains(rec.Entities, e) {
+			rec.Entities = append(rec.Entities, e)
+		}
 	}
 	return rec
 }

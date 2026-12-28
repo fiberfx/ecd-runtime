@@ -79,6 +79,10 @@ curl 127.0.0.1:8080/rooms/3cl_rom_…/messages -d '{"text":"hello"}' \
 /tmp/ecr inspect 3cl_msg_… --store /tmp/chatd.db --catalog ../chatlog/chat/chat.catalog.json --json
                                                            # history: the deed, with its trace_id and its span_id
 fv show 6c7325ae66627eab                                   # that span_id: the request's route, status, cor and link
+
+# and back: every deed of the flow, and its requests that made none
+fv calls last --json | jq -r 'select(.call.cor == "3cl_cor_2n2oahe7u2222kn2226o") | .node' |
+  /tmp/ecr inspect --span - --store /tmp/chatd.db --catalog ../chatlog/chat/chat.catalog.json
 ```
 
 ### Which ids a deed carries
@@ -113,7 +117,7 @@ Two mistakes give no error, only a deed that names the wrong request:
 
 ### What checks it
 
-Rows CD-01 to CD-07 (`rows/groups/9q-cd.sh`), each with a plant. The tests start chatd under a real `fv`, which the
+Rows CD-01 to CD-07 and CD-15 (`rows/groups/9q-cd.sh`), each with a plant. The tests start chatd under a real `fv`, which the
 variable `FV` names or `PATH` holds; without one they are skipped, but for `TestAlone`, and their rows measure nothing.
 Build `fv` from the mx repository. chatd listens on a loopback address only and asks nobody who they are, so it is a
 shape to copy and not a service to publish.

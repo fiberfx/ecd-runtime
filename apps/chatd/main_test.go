@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"code.jonnify.com/ecd-runtime/ecr"
+	"code.jonnify.com/ecd-runtime/ecr/inspect"
 )
 
 // serveEnv makes the test binary chatd itself, so that a test runs the code it was built with as fv's leaf.
@@ -346,8 +347,10 @@ func TestAtOnce(t *testing.T) {
 	if len(deeds) != n || len(callers) != n {
 		t.Fatalf("%d requests made %d rooms and %d deeds", n, len(callers), len(deeds))
 	}
-	s.show(deeds[n-1])
-	links := s.links()
+	links := make(map[string]string, n) // the traceparent that each call carried, by its node
+	for _, c := range s.calls(n) {
+		links[c.Node] = c.Call.Link
+	}
 	for _, d := range deeds {
 		want := callers[d.Ops[0].Entity]
 		if got := links[d.SpanID.String()]; got != want || !strings.Contains(want, d.TraceID.String()) {
@@ -356,24 +359,66 @@ func TestAtOnce(t *testing.T) {
 	}
 }
 
-// links returns the link of each call that fv holds of the run, by its node.
-func (s *server) links() map[string]string {
-	s.t.Helper()
-	out, err := s.ask("calls", "last", "--json")
-	if err != nil {
-		s.t.Fatal(err)
+// TestFlow holds that the calls of a correlation id lead to what the flow changed, and to nothing of another flow.
+func TestFlow(t *testing.T) {
+	s := held(t)
+	s.ok("POST", "/rooms", `{"name":"another flow"}`, 201)
+	room := s.ok("POST", "/rooms", `{"name":"flow"}`, 201, "X-Correlation-ID", flow)
+	s.ok("GET", "/rooms/"+room.ID.String(), "", 200, "X-Correlation-ID", flow)
+	msg := s.ok("POST", "/rooms/"+room.ID.String()+"/messages", `{"text":"hello"}`, 201, "X-Correlation-ID", flow)
+	var nodes []string
+	var read string
+	for _, c := range s.calls(4) {
+		if c.Call.Cor == flow {
+			nodes = append(nodes, c.Node)
+		}
+		if c.Call.Method == "GET" {
+			read = c.Node
+		}
 	}
-	links := map[string]string{}
-	for dec := json.NewDecoder(bytes.NewReader(out)); ; {
-		var c struct {
-			Node string
-			Call line
+	rep, err := inspect.InspectSpans(nodes, inspect.Options{Store: s.store, Catalog: "../chatlog/chat/chat.catalog.json"})
+	if err != nil {
+		t.Fatalf("the deeds of the calls %v: %v", nodes, err)
+	}
+	if len(rep.Deeds) != 2 || !slices.Equal(rep.Deeds[0].Entities, []string{room.ID.String()}) ||
+		!slices.Equal(rep.Deeds[1].Entities, []string{msg.ID.String(), room.ID.String()}) {
+		t.Errorf("the flow's deeds are %+v, want the room's and the message's", rep.Deeds)
+	}
+	if !slices.Equal(rep.Without, []string{read}) {
+		t.Errorf("the calls with no deed are %v, want the read %s", rep.Without, read)
+	}
+}
+
+// callLine is one line of `fv calls --json`.
+type callLine struct {
+	Node string
+	Call line
+}
+
+// calls returns the lines of the calls that fv holds of the run, once there are n: a line reaches fv after the client
+// has its answer.
+func (s *server) calls(n int) []callLine {
+	s.t.Helper()
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		out, err := s.ask("calls", "last", "--json")
+		if err != nil {
+			s.t.Fatal(err)
 		}
-		if err := dec.Decode(&c); err == io.EOF {
-			return links
-		} else if err != nil {
-			s.t.Fatalf("fv calls: %v", err)
+		var all []callLine
+		for dec := json.NewDecoder(bytes.NewReader(out)); ; {
+			var c callLine
+			if err := dec.Decode(&c); err == io.EOF {
+				break
+			} else if err != nil {
+				s.t.Fatalf("fv calls: %v", err)
+			}
+			all = append(all, c)
 		}
-		links[c.Node] = c.Call.Link
+		if len(all) >= n {
+			return all
+		}
+		if time.Now().After(end) {
+			s.t.Fatalf("fv holds %d calls, want %d", len(all), n)
+		}
 	}
 }

@@ -65,9 +65,12 @@ func store(t *testing.T) (path string, x, d eid.ID) {
 	return path, x, d
 }
 
-func call(args ...string) (int, string, string) {
+func call(args ...string) (int, string, string) { return pipe("", args...) }
+
+// pipe runs the command with stdin as its standard input.
+func pipe(stdin string, args ...string) (int, string, string) {
 	var o, e bytes.Buffer
-	code := run(args, &o, &e)
+	code := run(args, strings.NewReader(stdin), &o, &e)
 	return code, o.String(), e.String()
 }
 
@@ -121,6 +124,69 @@ func TestCommand(t *testing.T) {
 		code, out, errs := call(c.args...)
 		if code != c.code || out != "" || !strings.Contains(errs, c.msg) {
 			t.Fatalf("%v: exit %d, stdout %q, stderr %q; want exit %d naming %q", c.args, code, out, errs, c.code, c.msg)
+		}
+	}
+	if _, err := os.Stat(missing); !os.IsNotExist(err) {
+		t.Fatalf("the command made %s", missing)
+	}
+}
+
+// TestSpanCommand: ecr inspect --span answers the deeds of a span id, and with - those of the ids on stdin, as JSON with
+// --json and as sections without, and exits 1, 2 and 3 as for an eid, with nothing on stdout.
+func TestSpanCommand(t *testing.T) {
+	path, x, d := store(t)
+	const wrote, read = "b7ad6b7169203331", "00f067aa0ba902b7" // the span of d, and one that no deed has
+	args := []string{"inspect", "--store", path, "--catalog", catalog, "--span"}
+	for _, c := range []struct {
+		stdin, span string
+		without     int
+	}{{"", wrote, 0}, {read + "\n" + wrote + "\n", "-", 1}} {
+		code, out, errs := pipe(c.stdin, append(args, c.span, "--json")...)
+		var m struct {
+			Is    string
+			Seq   int
+			Store string
+			Deeds []struct {
+				Deed     string
+				Span     string `json:"span_id"`
+				Entities []string
+			}
+			Without []string `json:"without_deed"`
+		}
+		if err := json.Unmarshal([]byte(out), &m); code != 0 || errs != "" || err != nil {
+			t.Fatalf("--span %s: exit %d, stderr %q, %v\n%s", c.span, code, errs, err, out)
+		}
+		if m.Is != "spans" || m.Seq != 1 || m.Store != path || len(m.Deeds) != 1 || m.Deeds[0].Deed != d.String() ||
+			m.Deeds[0].Span != wrote || len(m.Deeds[0].Entities) != 1 || m.Deeds[0].Entities[0] != x.String() ||
+			m.Without == nil || len(m.Without) != c.without {
+			t.Fatalf("--span %s: %s", c.span, out)
+		}
+	}
+	code, out, _ := pipe(read+"\n"+wrote, append(args, "-")...)
+	if code != 0 || !strings.HasPrefix(out, "find\n") || !strings.Contains(out, "\ndiagnose\n  seq 1 ord 0  ") ||
+		!strings.HasSuffix(out, "\nwithout a deed\n  "+read+"\n") {
+		t.Fatalf("text: exit %d\n%s", code, out)
+	}
+	missing := filepath.Join(t.TempDir(), "none.db")
+	for _, c := range []struct {
+		stdin string
+		args  []string
+		code  int
+		msg   string
+	}{
+		{"", append(args, read), 1, "not found"},
+		{"", append(args, "-"), 2, "no span id"},
+		{wrote + "\n\n", append(args, "-"), 2, "length"},
+		{"null\n", append(args, "-"), 2, `"null"`},
+		{"", append(args, ""), 2, "usage"},
+		{"", append(args, wrote, x.String()), 2, "usage"},
+		{"", append(args, wrote, "--body"), 2, "usage"},
+		{"", []string{"inspect", "--span", wrote, "--store", missing, "--catalog", catalog}, 3, "no such file"},
+	} {
+		code, out, errs := pipe(c.stdin, c.args...)
+		if code != c.code || out != "" || !strings.Contains(errs, c.msg) {
+			t.Fatalf("%q | %v: exit %d, stdout %q, stderr %q; want exit %d naming %q", c.stdin, c.args, code, out, errs,
+				c.code, c.msg)
 		}
 	}
 	if _, err := os.Stat(missing); !os.IsNotExist(err) {

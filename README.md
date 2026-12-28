@@ -1250,3 +1250,33 @@ owner's `Store`), are its steps; `WriteText` prints the
 three sections. The history is read by one scan of the deed log, which has no index by entity. Naming the `llm` turn
 behind a trace id is not done yet: the command prints the trace ids. The rows of group in43 (`rows/groups/9z-in43.sh`)
 check it.
+
+### From a request to its deeds
+
+A server that gives each deed Fibervisor's node of its request as the span id, as [`apps/chatd`](apps/README.md#chatd)
+does, is read the other way too: which deeds did this request make, and what did a whole flow change?
+
+    ecr inspect --span <span id>|- --store <path> --catalog <file> [--json]
+
+`--span` takes one span id, the node that `fv calls` prints; `--span -` reads them from standard input, one a line, so
+the calls of a correlation id are piped in:
+
+```sh
+fv calls last --json | jq -r 'select(.call.cor == "3cl_cor_2n2oahe7u2222kn2226o") | .node' |
+  ecr inspect --span - --store chat.db --catalog chat.catalog.json
+```
+
+The answer is every deed that carries one of the ids, in seq and ord order, as a deed is shown above: its seq, commit
+time, trace id and span id, its ops and the entities they touched. The span ids that no deed carries stand apart: a call
+that only read, one that was refused, or one that wrote to another store. With `--json` the answer is one object whose
+`"is"` is `"spans"`, with `seq`, `store`, `catalog`, `deeds` and `without_deed`.
+
+The exit codes are those above. 1 says that no deed up to the seq it names carries any of the ids. 2 also says that an
+id is not 16 lowercase hex digits, is all zeros, or that standard input held none: an empty list is no evidence that a
+flow changed nothing, since a mistyped correlation id gives one too. `--span` goes with neither an eid nor `--body`.
+
+The functions are `inspect.InspectSpans(texts, Options)`, which returns a `*SpanReport`, `ReadSpans(ctx, r, cat, ids)`
+on a store the caller holds, and `WriteSpansText`; `ErrSpan` is the refusal of an id. Like the history, the answer comes
+from one scan of the deed log in one view, with no index: 1.3 seconds for one id or for 2,000 on a store of 300,000
+deeds and 70 MB, on a cloud machine. Rows CD-10 to CD-16 (`rows/groups/9q-cd.sh`) check it, CD-15 on a flow of chatd
+under a real `fv`.
