@@ -42,7 +42,7 @@ var (
 	ErrCatalog    = errors.New("inspect: catalog")                     // exit 2: the file cannot be read or is refused
 	ErrUndeclared = errors.New("inspect: not declared by the catalog") // exit 2: the eid's system or kind
 	ErrSpan       = errors.New("inspect: span id refused")             // exit 2; wraps the refusal of ecd.ParseSpanID
-	ErrNotFound   = errors.New("inspect: not found")                   // exit 1: neither an entity nor a deed
+	ErrNotFound   = errors.New("inspect: not found")                   // exit 1: no entity and no deed
 	ErrStore      = errors.New("inspect: store")                       // exit 3: the store cannot be opened or read
 )
 
@@ -61,7 +61,7 @@ func ExitCode(err error) int {
 	return 3
 }
 
-// Options are the inputs of Inspect besides the eid.
+// Options are the inputs of Inspect besides the eid, and of InspectSpans besides the span ids.
 type Options struct {
 	Store   string // the path of the owner store; it must exist, and no file is made
 	Catalog string // the path of the catalog file, format 1

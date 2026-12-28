@@ -16,8 +16,9 @@
 //
 // Exit 0: found, printed to stdout. Exit 1: not found, neither an entity nor a deed at the store's seq, or no deed of
 // any of the span ids. Exit 2: a usage error, an eid or a span id that does not parse, no span id on stdin, a catalog
-// that cannot be read or is refused, or an eid whose system or kind the catalog does not declare. Exit 3: the store cannot be opened or read, a store path that does not exist among them;
-// no file is made. Every message other than the answer goes to stderr.
+// that cannot be read or is refused, or an eid whose system or kind the catalog does not declare. Exit 3: the store
+// cannot be opened or read, a store path that does not exist among them; no file is made. Every message other than the
+// answer goes to stderr.
 package main
 
 import (

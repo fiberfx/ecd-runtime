@@ -108,19 +108,22 @@ Copy three functions of `chatd/main.go` into a host that serves requests:
 - `do(f)` hands a request's work to the owner's goroutine, since a `Host` is used on that goroutine only. In chatd it
   is the goroutine of `run`, while the service runs on another.
 
-Three mistakes give no error, only a deed that names the wrong request, or one that nothing answers for:
+Four mistakes give no error, only a deed that names the wrong request, or one that nothing answers for:
 
 - **The ids are set for some units of work only.** A request that records nothing, such as a second pin, leaves its ids
   in the buffer, and the next deed carries them. `commit` sets them every time (row CD-03).
 - **The ids are set on the request's goroutine.** Another request then overwrites them before the flush. `commit` runs
   on the owner's goroutine (row CD-07).
+- **The flush is bounded by the request's context.** When that client has gone, the flush is refused and keeps its
+  records, and the next deed carries them under the next request's ids. `commit` flushes with `context.Background()`; a
+  host that bounds the flush calls `Discard` when it fails.
 - **`service.Config.Stderr` is set.** The requests' lines then go there and not to Fibervisor, so `fv calls` holds no
   request and `fv show` finds no node of a deed. chatd leaves it unset, which means the call channel under
   `fv run --calls lines` and standard error otherwise.
 
 ### What checks it
 
-Rows CD-01 to CD-07 and CD-15 (`rows/groups/9q-cd.sh`), each with a plant. The tests start chatd under a real `fv`, which the
-variable `FV` names or `PATH` holds; without one they are skipped, but for `TestAlone`, and their rows measure nothing.
-Build `fv` from the mx repository. chatd listens on a loopback address only and asks nobody who they are, so it is a
-shape to copy and not a service to publish.
+Rows CD-01 to CD-07 and CD-15 (`rows/groups/9q-cd.sh`), each with a plant. The tests start chatd under a real `fv`,
+which the variable `FV` names or `PATH` holds; without one they are skipped, but for `TestAlone`, and their rows measure
+nothing. Build `fv` from the mx repository. chatd listens on a loopback address only and asks nobody who they are, so it
+is a shape to copy and not a service to publish.
