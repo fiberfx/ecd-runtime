@@ -287,6 +287,9 @@ It prints:
     1 4bf92f3577b34da6a3ce929d0e0e4736 00f067aa0ba902b7
     2 00000000000000000000000000000000 0000000000000000
 
+A server under Fibervisor gives each deed the node of the request that made it as its span id, so that `fv show SPAN`
+answers the request. The reference server [`apps/chatd`](apps/README.md#chatd) does it, with a recipe to copy.
+
 ### Testing a host
 
 Package `ecrtest` gives a host's tests the reference engine, the model: pass `ecrtest.NewModel` as `Options.Engine`. A
