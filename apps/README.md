@@ -108,12 +108,15 @@ Copy three functions of `chatd/main.go` into a host that serves requests:
 - `do(f)` hands a request's work to the owner's goroutine, since a `Host` is used on that goroutine only. In chatd it
   is the goroutine of `run`, while the service runs on another.
 
-Two mistakes give no error, only a deed that names the wrong request:
+Three mistakes give no error, only a deed that names the wrong request, or one that nothing answers for:
 
 - **The ids are set for some units of work only.** A request that records nothing, such as a second pin, leaves its ids
   in the buffer, and the next deed carries them. `commit` sets them every time (row CD-03).
 - **The ids are set on the request's goroutine.** Another request then overwrites them before the flush. `commit` runs
   on the owner's goroutine (row CD-07).
+- **`service.Config.Stderr` is set.** The requests' lines then go there and not to Fibervisor, so `fv calls` holds no
+  request and `fv show` finds no node of a deed. chatd leaves it unset, which means the call channel under
+  `fv run --calls lines` and standard error otherwise.
 
 ### What checks it
 
